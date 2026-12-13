@@ -505,7 +505,8 @@
     try {
       micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
-      setMode('error', 'MICROPHONE UNAVAILABLE');
+      note('Microphone unavailable. Press / to type instead.');
+      setMode('idle', baseText());
       return;
     }
     chunks = [];
@@ -720,7 +721,7 @@
       panelContent().append(el('p', 'The key stays on this machine, in the server. It is never sent back to this page.'));
 
       section('WAKE WORD');
-      const wk = await fetch('/api/wake').then((r) => r.json()).catch(() => ({ enabled: false, phrase: 'hey jarvis' }));
+      const wk = await fetch('/api/wake').then((r) => r.json()).catch(() => ({ enabled: false, phrase: 'hey robin' }));
       button(wk.enabled ? `Wake word · on ("${wk.phrase}")` : `Wake word · off ("${wk.phrase}")`, async () => {
         const next = !wk.enabled;
         await post('/api/wake', { enabled: next });
@@ -815,7 +816,7 @@
     const badge = document.getElementById('wakeBadge');
     if (!badge) return;
     const label = badge.querySelector('span:last-child');
-    if (label) label.textContent = phrase ? `WAKE: "${String(phrase).toUpperCase()}" // LISTENING` : `WAKE: "${String(phrase || 'hey jarvis').toUpperCase()}" // OFF`;
+    if (label) label.textContent = phrase ? `WAKE: "${String(phrase).toUpperCase()}" // LISTENING` : `WAKE: "${String(phrase || 'hey robin').toUpperCase()}" // OFF`;
     badge.classList.toggle('active', Boolean(phrase));
     badge.style.borderColor = phrase ? 'rgba(232,121,249,0.55)' : '';
   }

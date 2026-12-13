@@ -228,7 +228,17 @@ async function runHermesJob(job) {
 // and recorded before the next one starts, so a queue cannot interleave.
 // Wake word: an offline listener process, started only when he turns it on.
 // While it runs the microphone stays open; that is the whole cost of it.
-const wake = { child: null, enabled: false, subscribers: new Set(), model: process.env.ROBIN_WAKE_MODEL || 'hey_jarvis', phrase: process.env.ROBIN_WAKE_PHRASE || 'hey jarvis' };
+// The phrase is text, not a borrowed model: sherpa-onnx keyword spotting
+// detects "hey robin" with no account and no training. openWakeWord stays as
+// the second engine for anyone who wants its pretrained models.
+const wake = {
+  child: null,
+  enabled: false,
+  subscribers: new Set(),
+  engine: process.env.ROBIN_WAKE_ENGINE || 'kws',
+  model: process.env.ROBIN_WAKE_MODEL || 'hey_jarvis',
+  phrase: process.env.ROBIN_WAKE_PHRASE || 'hey robin',
+};
 
 function wakeSay(line) {
   for (const fn of wake.subscribers) { try { fn(line); } catch {} }
@@ -237,7 +247,7 @@ function wakeSay(line) {
 function startWake() {
   if (wake.child) return { ok: true };
   const script = path.join(ROOT, 'tools', 'wakeword.py');
-  const args = [script, '--model', wake.model];
+  const args = [script, '--engine', wake.engine, '--phrase', wake.phrase, '--model', wake.model];
   if (process.env.ROBIN_WAKE_WAV) args.push('--wav', process.env.ROBIN_WAKE_WAV);
   const child = spawn(process.env.ROBIN_PYTHON || 'python3', args, { stdio: ['ignore', 'pipe', 'pipe'] });
   wake.child = child;
@@ -471,7 +481,7 @@ const server = http.createServer(async (req, res) => {
         if (body.enabled) startWake();
         else stopWake();
       }
-      return json(res, 200, { enabled: Boolean(wake.child), phrase: wake.phrase, model: wake.model });
+      return json(res, 200, { enabled: Boolean(wake.child), phrase: wake.phrase, engine: wake.engine, model: wake.model });
     }
 
     if (url.pathname === '/api/wake/events') {
