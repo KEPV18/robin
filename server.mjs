@@ -17,6 +17,9 @@ import { streamChat, listModels, ollamaStatus } from './lib/ollama.mjs';
 import { sttStatus, transcribe } from './lib/voice.mjs';
 import { recall, recentJobs, recordJob, formatFacts, formatJobs, memorySnapshot } from './lib/memory.mjs';
 import { skillsIndex, ensureSkills, listSkills } from './lib/skills.mjs';
+import { loadSettings, saveSettings, publicSettings } from './lib/settings.mjs';
+import { hermesStatus, startRun, streamRun, approve as hermesApprove, stopRun } from './lib/hermes.mjs';
+import { listModelsWithContext, contextVerdict } from './lib/models.mjs';
 
 const execFileAsync = promisify(execFile);
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -82,6 +85,9 @@ function createJob({ prompt, model, lang }) {
     events: [],                  // {event, data}
     answer: '',
     subscribers: new Set(),
+    brain: 'native',             // 'native' = our loop, 'hermes' = Hermes Agent
+    hermesRunId: null,
+    pendingApproval: null,       // {requestId, generation} while Hermes waits
     session: getSession(`job-${id}`),
   };
   job.session.controller = new AbortController();
@@ -165,6 +171,51 @@ async function runJob(job) {
   try {
     await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer });
   } catch {}
+  emitTo(job, 'job_end', { status: job.status });
+}
+
+// The Hermes brain: hand the prompt to Hermes, then translate its stream into
+// the events this interface already speaks. Hermes owns tools, approvals,
+// memory and skills here; we only carry them across.
+async function runHermesJob(job) {
+  const emit = (event, data) => emitTo(job, event, data);
+  try {
+    const settings = await loadSettings();
+    job.brain = 'hermes';
+    job.status = 'running';
+    emit('context', { facts: 0, jobs: 0, skills: 0, factList: [], brain: 'hermes', model: settings.model });
+    const { id } = await startRun(job.prompt, { model: job.model });
+    job.hermesRunId = id;
+    for await (const ev of streamRun(id, job.session.controller.signal)) {
+      if (job.session.aborted) break;
+      if (ev.type === 'token') emit('token', { text: ev.text });
+      else if (ev.type === 'tool_start') { job.status = 'running'; emit('tool_start', { id: ev.id, name: ev.name, args: ev.args }); }
+      else if (ev.type === 'tool_result') emit('tool_result', { id: ev.id, name: ev.name, result: ev.result });
+      else if (ev.type === 'approval') {
+        job.status = 'waiting';
+        job.pendingApproval = { requestId: ev.requestId, generation: ev.generation };
+        emit('approval_required', {
+          id: ev.requestId,
+          name: ev.name,
+          args: ev.args,
+          risk: ev.risk || 'Hermes is waiting for your decision on this step.',
+        });
+      } else if (ev.type === 'done') {
+        job.status = 'done';
+        if (ev.answer && !job.answer) emit('token', { text: String(ev.answer) });
+        emit('done', { aborted: false });
+      } else if (ev.type === 'error') {
+        job.status = 'failed';
+        emit('error', { message: ev.message });
+      }
+    }
+    if (job.session.aborted) job.status = 'stopped';
+  } catch (err) {
+    if (job.session.aborted) job.status = 'stopped';
+    else { job.status = 'failed'; emit('error', { message: String(err?.message || err) }); }
+  }
+  if (job.status === 'running' || job.status === 'waiting') job.status = 'done';
+  try { await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer }); } catch {}
   emitTo(job, 'job_end', { status: job.status });
 }
 
@@ -331,6 +382,19 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (url.pathname === '/api/settings') {
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        await saveSettings(body);
+        return json(res, 200, await publicSettings());
+      }
+      return json(res, 200, await publicSettings());
+    }
+
+    if (url.pathname === '/api/hermes') {
+      return json(res, 200, await hermesStatus());
+    }
+
     if (url.pathname === '/api/memory') {
       const snap = await memorySnapshot();
       return json(res, 200, snap);
@@ -342,8 +406,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/models') {
-      const models = await listModels(CFG.mock);
-      return json(res, 200, { models, default: CFG.model });
+      if (CFG.mock) return json(res, 200, { models: [{ id: 'demo:offline', context: null, passes: null, why: 'demo model' }], default: CFG.model });
+      const listed = await listModelsWithContext();
+      const settings = await loadSettings();
+      listed.models = listed.models.map((m) => ({ ...m, why: contextVerdict(m.context, listed.min_context) }));
+      return json(res, 200, { ...listed, default: settings.model });
     }
 
     if (url.pathname === '/api/metrics') {
@@ -520,8 +587,10 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const prompt = String(body.prompt || '').trim();
       if (!prompt) return json(res, 400, { error: 'Empty request.' });
-      const job = createJob({ prompt, model: body.model, lang: body.lang });
-      runJob(job).catch(() => {});
+      const settings = await loadSettings();
+      const job = createJob({ prompt, model: body.model || settings.model, lang: body.lang });
+      if (settings.brain === 'hermes') runHermesJob(job).catch(() => {});
+      else runJob(job).catch(() => {});
       return json(res, 200, { job: publicJob(job) });
     }
 
@@ -557,12 +626,29 @@ const server = http.createServer(async (req, res) => {
 
       if (action === 'approve' && req.method === 'POST') {
         const body = await readBody(req);
+        if (job.brain === 'hermes') {
+          const pending = job.pendingApproval || {};
+          try {
+            await hermesApprove(job.hermesRunId, {
+              requestId: body.id || pending.requestId,
+              generation: pending.generation,
+              approved: Boolean(body.approved),
+            });
+            job.pendingApproval = null;
+            job.status = 'running';
+            emitTo(job, 'approval_resolved', { id: body.id, approved: Boolean(body.approved) });
+            return json(res, 200, { ok: true, resolved: true });
+          } catch (err) {
+            return json(res, 502, { error: String(err?.message || err) });
+          }
+        }
         const fn = job.session.pending.get(body.id);
         if (fn) fn(Boolean(body.approved));
         return json(res, 200, { ok: true, resolved: Boolean(fn) });
       }
 
       if (action === 'stop' && req.method === 'POST') {
+        if (job.brain === 'hermes' && job.hermesRunId) { await stopRun(job.hermesRunId).catch(() => {}); }
         job.session.aborted = true;
         try { job.session.controller?.abort(); } catch {}
         for (const [id, fn] of job.session.pending) { fn(false); job.session.pending.delete(id); }

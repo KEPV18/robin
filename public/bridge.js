@@ -491,20 +491,68 @@
     }
 
     if (key === 'models') {
+      // Brain first: Hermes does the work, or our own loop does.
+      let settings = {};
+      let hermes = { up: false };
+      try {
+        settings = await fetch('/api/settings').then((r) => r.json());
+        hermes = await fetch('/api/hermes').then((r) => r.json());
+      } catch {}
+      section('BRAIN');
+      button(`Hermes Agent · ${hermes.up ? 'connected' : 'not answering'}`, () => setBrain('hermes'), settings.brain === 'hermes' ? 'primary' : 'module');
+      button('Built-in loop · always works', () => setBrain('native'), settings.brain === 'native' ? 'primary' : 'module');
+      if (settings.brain === 'hermes' && !hermes.up) {
+        panelContent().append(el('p', `Hermes is not answering at ${settings.hermes_url || 'its address'}. Start it with: hermes gateway`));
+      }
+
+      section('PROVIDER');
+      const select = document.createElement('select');
+      for (const p of settings.providers || []) {
+        const o = document.createElement('option');
+        o.value = p.id;
+        o.textContent = p.label;
+        if (p.id === settings.provider) o.selected = true;
+        select.append(o);
+      }
+      select.addEventListener('change', async () => {
+        const chosen = (settings.providers || []).find((p) => p.id === select.value);
+        await post('/api/settings', { provider: select.value, base_url: chosen?.base_url || '' });
+        refreshPanel();
+      });
+      panelContent().append(select);
+
+      const keyWrap = el('div');
+      keyWrap.style.cssText = 'display:flex;gap:6px;margin-top:6px';
+      const keyInput = document.createElement('input');
+      keyInput.type = 'password';
+      keyInput.placeholder = settings.has_key ? `key saved (${settings.key_hint}) - paste a new one to replace` : 'paste the provider key';
+      keyInput.style.cssText = 'flex:1;min-width:0;font:inherit;color:#eee5fc;background:#ad83ed0b;border:1px solid #b18ce327;border-radius:5px;padding:10px 11px';
+      const keySave = el('button', 'Save', 'primary');
+      keySave.type = 'button';
+      keySave.addEventListener('click', async () => {
+        const value = keyInput.value.trim();
+        if (!value) return;
+        keyInput.value = '';
+        await post('/api/settings', { api_key: value });
+        refreshPanel();
+      });
+      keyWrap.append(keyInput, keySave);
+      panelContent().append(keyWrap);
+      panelContent().append(el('p', 'The key stays on this machine, in the server. It is never sent back to this page.'));
+
       section(t('modelsTitle'));
       try {
         const d = await fetch('/api/models').then((r) => r.json());
-        const current = MODEL || d.default || info.model;
+        const current = settings.model || d.default;
         for (const m of d.models || []) {
-          button(m === current ? `${m} · in use` : m, () => {
-            MODEL = m;
-            try { localStorage.setItem('robin.model', m); } catch {}
-            info.model = m;
-            setTrack();
-            refreshPanel();
-          }, m === current ? 'primary' : 'module');
+          const id = typeof m === 'string' ? m : m.id;
+          const why = typeof m === 'string' ? '' : m.why || '';
+          const passes = typeof m === 'string' ? null : m.passes;
+          const label = `${id === current ? id + ' · in use' : id}${why ? ' — ' + why : ''}`;
+          const b = button(label, () => setModel(id), id === current ? 'primary' : 'module');
+          if (passes === false) b.style.opacity = '0.55';
         }
-        panelContent().append(el('p', `${current || '—'} · ollama ${info.ollama?.ok ? 'up' : 'down'}`));
+        if (d.error) panelContent().append(el('p', `Could not list models: ${d.error}`));
       } catch {
         panelContent().append(el('p', t('noBridge')));
       }
@@ -569,6 +617,29 @@
     if (!metrics) return t('noBridge');
     const up = metrics.uptime ? `${Math.round(metrics.uptime / 3600)}h` : '—';
     return `${t('cores')} ${metrics.cores} · ${t('uptime')} ${up} · ${t('root')} ${info.root || '—'}`;
+  }
+
+  async function post(path, body) {
+    try {
+      return await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+    } catch {
+      return null;
+    }
+  }
+
+  async function setBrain(brain) {
+    await post('/api/settings', { brain });
+    setTrack();
+    refreshPanel();
+  }
+
+  async function setModel(model) {
+    MODEL = model;
+    try { localStorage.setItem('robin.model', model); } catch {}
+    info.model = model;
+    await post('/api/settings', { model });
+    setTrack();
+    refreshPanel();
   }
 
   /* ------------------------------- requests ------------------------------ */
