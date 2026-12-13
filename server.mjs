@@ -7,16 +7,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 import { TOOL_SCHEMAS, executeTool } from './lib/tools.mjs';
 import { requiresApproval, blockedReason, describeRisk } from './lib/safety.mjs';
 import { streamChat, listModels, ollamaStatus } from './lib/ollama.mjs';
-import { sttStatus, transcribe, ttsStatus, speak } from './lib/voice.mjs';
+import { sttStatus, transcribe, ttsStatus, speak, ensureVoice, ackAudio } from './lib/voice.mjs';
 import { recall, recentJobs, recordJob, formatFacts, formatJobs, memorySnapshot } from './lib/memory.mjs';
-import { skillsIndex, ensureSkills, listSkills } from './lib/skills.mjs';
+import { skillsIndex, ensureSkills, listSkills, SKILLS_DIR } from './lib/skills.mjs';
 import { loadSettings, saveSettings, publicSettings } from './lib/settings.mjs';
 import { hermesStatus, startRun, streamRun, approve as hermesApprove, stopRun } from './lib/hermes.mjs';
 import { listModelsWithContext, contextVerdict } from './lib/models.mjs';
@@ -226,6 +226,46 @@ async function runHermesJob(job) {
 
 // One instruction at a time, in the order he gave them. Each job is finished
 // and recorded before the next one starts, so a queue cannot interleave.
+// Wake word: an offline listener process, started only when he turns it on.
+// While it runs the microphone stays open; that is the whole cost of it.
+const wake = { child: null, enabled: false, subscribers: new Set(), model: process.env.ROBIN_WAKE_MODEL || 'hey_jarvis', phrase: process.env.ROBIN_WAKE_PHRASE || 'hey jarvis' };
+
+function wakeSay(line) {
+  for (const fn of wake.subscribers) { try { fn(line); } catch {} }
+}
+
+function startWake() {
+  if (wake.child) return { ok: true };
+  const script = path.join(ROOT, 'tools', 'wakeword.py');
+  const args = [script, '--model', wake.model];
+  if (process.env.ROBIN_WAKE_WAV) args.push('--wav', process.env.ROBIN_WAKE_WAV);
+  const child = spawn(process.env.ROBIN_PYTHON || 'python3', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  wake.child = child;
+  wake.enabled = true;
+  let buf = '';
+  child.stdout.on('data', (chunk) => {
+    buf += chunk.toString();
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      if (line.startsWith('WAKE')) wakeSay({ type: 'wake', score: line.split(' ')[1] || '' });
+      else if (line === 'READY') wakeSay({ type: 'ready' });
+    }
+  });
+  child.on('exit', () => { wake.child = null; wake.enabled = false; wakeSay({ type: 'stopped' }); });
+  return { ok: true };
+}
+
+function stopWake() {
+  if (!wake.child) { wake.enabled = false; return { ok: true }; }
+  try { wake.child.kill(); } catch {}
+  wake.child = null;
+  wake.enabled = false;
+  return { ok: true };
+}
+
 const queue = [];
 let pumping = false;
 
@@ -425,6 +465,23 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, await publicSettings());
     }
 
+    if (url.pathname === '/api/wake') {
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        if (body.enabled) startWake();
+        else stopWake();
+      }
+      return json(res, 200, { enabled: Boolean(wake.child), phrase: wake.phrase, model: wake.model });
+    }
+
+    if (url.pathname === '/api/wake/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      const fn = (data) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(data)}\n\n`); };
+      wake.subscribers.add(fn);
+      req.on('close', () => wake.subscribers.delete(fn));
+      return;
+    }
+
     if (url.pathname === '/api/hermes') {
       return json(res, 200, await hermesStatus());
     }
@@ -447,6 +504,27 @@ const server = http.createServer(async (req, res) => {
       }
       const snap = await memorySnapshot();
       return json(res, 200, { ...snap, source: 'native' });
+    }
+
+    if (url.pathname === '/api/skills' && req.method === 'POST') {
+      const body = await readBody(req);
+      const name = String(body.name || '').trim();
+      const useWhen = String(body.use_when || '').trim();
+      const steps = String(body.steps || '').trim();
+      if (!name || !steps) return json(res, 400, { error: 'A skill needs a name and its steps.' });
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'skill';
+      const settings = await loadSettings();
+      const home = process.env.HERMES_HOME || path.join(os.homedir(), '.hermes');
+      const dir = settings.brain === 'hermes' ? path.join(home, 'skills', 'custom') : SKILLS_DIR;
+      const file = path.join(dir, `${slug}.md`);
+      const text = `# ${name}\n\n**Use when:** ${useWhen || name}\n\n${steps}\n`;
+      try {
+        await fsp.mkdir(dir, { recursive: true });
+        await fsp.writeFile(file, text, 'utf8');
+        return json(res, 200, { ok: true, name: slug, path: file, brain: settings.brain });
+      } catch (err) {
+        return json(res, 500, { error: String(err?.message || err) });
+      }
     }
 
     if (url.pathname === '/api/skills') {
@@ -633,8 +711,18 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/tts' && req.method === 'POST') {
       const body = await readBody(req);
       try {
-        const wav = await speak(body.text);
+        const wav = await speak(body.text, body.kind || 'normal');
         res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' });
+        return res.end(wav);
+      } catch (err) {
+        return json(res, 503, { error: String(err?.message || err) });
+      }
+    }
+
+    if (url.pathname === '/api/ack') {
+      try {
+        const wav = await ackAudio(url.searchParams.get('i') || 0);
+        res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'public, max-age=86400' });
         return res.end(wav);
       } catch (err) {
         return json(res, 503, { error: String(err?.message || err) });
@@ -781,6 +869,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(CFG.port, CFG.host, () => {
+  // Her voice is part of the install, not a setting to find: first run fetches
+  // it into the data folder in the background. If it cannot, piper takes over.
+  ensureVoice();
   const line = `ROBIN  →  http://${CFG.host}:${CFG.port}`;
   console.log('\n  ' + line);
   console.log(`  model: ${CFG.model}${CFG.mock ? '  (وضع التجربة بدون Ollama)' : ''}`);

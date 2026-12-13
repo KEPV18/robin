@@ -21,20 +21,23 @@ function ping() {
 }
 
 async function ensureServer() {
-  if (await ping()) return;
-  server = spawn('node', ['server.mjs'], {
-    cwd: APP_DIR,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined },
-    stdio: 'ignore',
-  });
+  if (await ping()) return true;
+  if (!server) {
+    server = spawn('node', ['server.mjs'], {
+      cwd: APP_DIR,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined },
+      stdio: 'ignore',
+    });
+    server.on('exit', () => { server = null; });
+  }
   for (let i = 0; i < 80; i++) {
-    if (await ping()) return;
+    if (await ping()) return true;
     await new Promise((r) => setTimeout(r, 250));
   }
+  return false;
 }
 
 async function createWindow() {
-  await ensureServer();
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -46,7 +49,16 @@ async function createWindow() {
     icon: path.join(__dirname, '..', 'robin.svg'),
     webPreferences: { contextIsolation: true, nodeIntegration: false },
   });
-  win.loadURL(`http://127.0.0.1:${PORT}/`);
+  // The window exists first, the server second: if she is not answering, the
+  // window says so and keeps checking instead of showing a blank page.
+  const up = await ensureServer();
+  if (up) win.loadURL(`http://127.0.0.1:${PORT}/`);
+  else win.loadFile(path.join(__dirname, 'offline.html'), { query: { port: String(PORT) } });
+
+  win.webContents.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
+    if (!isMainFrame) return;
+    win.loadFile(path.join(__dirname, 'offline.html'), { query: { port: String(PORT) } });
+  });
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: 'deny' };

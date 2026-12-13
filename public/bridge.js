@@ -55,28 +55,128 @@
   const setTranscript = (text) => window.robinSetTranscript && window.robinSetTranscript(text);
   const openPanel = (key) => window.robinOpenPanel && window.robinOpenPanel(key);
   // Local voice first (no network, no key), browser voice as the fallback.
-  async function speak(text) {
-    const clean = String(text || '').trim();
-    if (!clean) return;
+  // She speaks as the answer arrives: a sentence starts playing while the next
+  // one is still being made. A new command cuts her off mid-sentence.
+  let speechRun = 0;
+  let playing = null;
+  let speechCtx = null;
+  let speakBusy = false;
+  let spokenChars = 0;
+  const speakQueue = [];
+
+  function hush() {
+    speechRun++;
+    speakQueue.length = 0;
+    speakBusy = false;
+    if (playing) { try { playing.pause(); } catch {} playing = null; }
+    if (window.robinSetEnergy) window.robinSetEnergy(0);
+  }
+
+  function kindFor(index, text) {
+    if (window.robinEclipseMode) return 'eclipse';
+    if (index === 0) return 'normal';
+    return text.length > 260 ? 'detailed' : 'normal';
+  }
+
+  async function synth(text, kind) {
     try {
       const r = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text: clean.slice(0, 600) }),
+        body: JSON.stringify({ text: String(text).slice(0, 600), kind }),
       });
-      if (r.ok) {
-        const blob = await r.blob();
-        if (blob.size > 1000) {
-          const url = URL.createObjectURL(blob);
-          const audio = new Audio(url);
-          setMode('speaking', 'R.O.B.I.N. // SPEAKING');
-          audio.onended = () => { URL.revokeObjectURL(url); setMode('idle', baseText()); };
-          await audio.play();
-          return;
-        }
-      }
+      if (!r.ok) return null;
+      const blob = await r.blob();
+      return blob.size > 1000 ? blob : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function play(blob, token, keepMode) {
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      playing = audio;
+      if (!keepMode) setMode('speaking', 'R.O.B.I.N. // SPEAKING');
+      let raf = 0;
+      try {
+        speechCtx = speechCtx || new (window.AudioContext || window.webkitAudioContext)();
+        if (speechCtx.state === 'suspended') speechCtx.resume().catch(() => {});
+        const src = speechCtx.createMediaElementSource(audio);
+        const analyser = speechCtx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        analyser.connect(speechCtx.destination);
+        const data = new Uint8Array(analyser.fftSize);
+        const tick = () => {
+          if (token !== speechRun) return;
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (const v of data) { const x = (v - 128) / 128; sum += x * x; }
+          // real loudness out of the audio, straight into the core
+          if (window.robinSetEnergy) window.robinSetEnergy(Math.min(1, Math.sqrt(sum / data.length) * 3.4));
+          raf = requestAnimationFrame(tick);
+        };
+        tick();
+      } catch {}
+      const done = () => {
+        cancelAnimationFrame(raf);
+        URL.revokeObjectURL(url);
+        if (playing === audio) playing = null;
+        if (window.robinSetEnergy) window.robinSetEnergy(0);
+        resolve();
+      };
+      audio.onended = done;
+      audio.onerror = done;
+      audio.play().catch(done);
+    });
+  }
+
+  async function pump() {
+    if (speakBusy) return;
+    speakBusy = true;
+    const token = speechRun;
+    let index = 0;
+    while (speakQueue.length && token === speechRun) {
+      const item = speakQueue.shift();
+      const blob = await synth(item.text, kindFor(index++, item.text));
+      if (token !== speechRun) break;
+      if (blob) await play(blob, token);
+      else if (window.robinSpeak) { window.robinSpeak(item.text); break; }
+    }
+    speakBusy = false;
+    if (token === speechRun) setMode('idle', baseText());
+  }
+
+  function queueSpeech(text, final) {
+    const rest = text.slice(spokenChars);
+    const parts = rest.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [];
+    let used = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const piece = parts[i];
+      const last = i === parts.length - 1;
+      if (last && !final && !/[.!?]["')\]]*\s*$/.test(piece)) break;   // the sentence is still being written
+      used += piece.length;
+      if (piece.trim().length > 1) speakQueue.push({ text: piece.trim() });
+    }
+    spokenChars += used;
+    pump();
+  }
+
+  async function speak(text, final = true) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    queueSpeech(clean, final);
+  }
+
+  async function playAck() {
+    try {
+      const r = await fetch('/api/ack?i=' + Math.floor(Math.random() * 4));
+      if (!r.ok) return;
+      const blob = await r.blob();
+      if (blob.size > 1000) await play(blob, speechRun, true);
     } catch {}
-    if (window.robinSpeak) window.robinSpeak(clean);
   }
 
   function el(tag, text, cls) {
@@ -218,10 +318,13 @@
 
   async function runPrompt(prompt) {
     if (!prompt) return;
+    hush();
     stopJob();
     answer = '';
+    spokenChars = 0;
     setTranscript('');
     setMode('thinking', t('thinking'));
+    playAck();
     try {
       const r = await fetch('/api/jobs', {
         method: 'POST',
@@ -257,6 +360,7 @@
       setTranscript(answer);
       const j = jobs.get(id);
       if (j) j.answer = answer;
+      if (answer.trim()) speak(answer, false);
     });
 
     es.addEventListener('notice', (e) => {
@@ -321,7 +425,7 @@
         setMode('idle', baseText());
       } else {
         setMode('success', t('done'));
-        if (answer.trim()) speak(answer.trim());
+        if (answer.trim()) speak(answer, true);
         setTimeout(() => {
           if (!current) setMode('idle', baseText());
         }, 2400);
@@ -519,6 +623,34 @@
         }
       } catch {}
       if (memSource) panelContent().append(el('p', memSource === 'hermes' ? 'From Hermes’ own store.' : 'From the built-in store.'));
+
+      section('ADD A SKILL');
+      const fieldStyle = 'width:100%;box-sizing:border-box;font:inherit;color:#eee5fc;background:#ad83ed0b;border:1px solid #b18ce327;border-radius:5px;padding:10px 11px;margin-top:6px';
+      const skName = document.createElement('input');
+      skName.placeholder = 'name it, e.g. weekly backup';
+      const skWhen = document.createElement('input');
+      skWhen.placeholder = 'use it when ...';
+      const skSteps = document.createElement('textarea');
+      skSteps.rows = 4;
+      skSteps.placeholder = 'the steps, one per line';
+      for (const f of [skName, skWhen, skSteps]) {
+        f.style.cssText = fieldStyle;
+        panelContent().append(f);
+      }
+      button('Save skill', async () => {
+        const name = skName.value.trim();
+        const steps = skSteps.value.trim();
+        if (!name || !steps) return note('A skill needs a name and its steps.');
+        const d = await post('/api/skills', { name, use_when: skWhen.value.trim(), steps });
+        if (d && d.ok) {
+          skName.value = '';
+          skWhen.value = '';
+          skSteps.value = '';
+          refreshPanel();
+        } else {
+          note((d && d.error) || 'Could not save it.');
+        }
+      }, 'primary');
       return;
     }
 
@@ -586,6 +718,17 @@
       keyWrap.append(keyInput, keySave);
       panelContent().append(keyWrap);
       panelContent().append(el('p', 'The key stays on this machine, in the server. It is never sent back to this page.'));
+
+      section('WAKE WORD');
+      const wk = await fetch('/api/wake').then((r) => r.json()).catch(() => ({ enabled: false, phrase: 'hey jarvis' }));
+      button(wk.enabled ? `Wake word · on ("${wk.phrase}")` : `Wake word · off ("${wk.phrase}")`, async () => {
+        const next = !wk.enabled;
+        await post('/api/wake', { enabled: next });
+        paintWake(next ? wk.phrase : null);
+        refreshPanel();
+      }, wk.enabled ? 'primary' : 'module');
+      panelContent().append(el('p', 'While this is on, the microphone stays open so she can hear the phrase. Off by default.'));
+      paintWake(wk.enabled ? wk.phrase : null);
 
       section(t('modelsTitle'));
       try {
@@ -664,6 +807,17 @@
     if (!metrics) return t('noBridge');
     const up = metrics.uptime ? `${Math.round(metrics.uptime / 3600)}h` : '—';
     return `${t('cores')} ${metrics.cores} · ${t('uptime')} ${up} · ${t('root')} ${info.root || '—'}`;
+  }
+
+  // The badge at the top is the honest indicator: it says LISTENING only while
+  // the listener really runs, and it names the phrase that is configured.
+  function paintWake(phrase) {
+    const badge = document.getElementById('wakeBadge');
+    if (!badge) return;
+    const label = badge.querySelector('span:last-child');
+    if (label) label.textContent = phrase ? `WAKE: "${String(phrase).toUpperCase()}" // LISTENING` : `WAKE: "${String(phrase || 'hey jarvis').toUpperCase()}" // OFF`;
+    badge.classList.toggle('active', Boolean(phrase));
+    badge.style.borderColor = phrase ? 'rgba(232,121,249,0.55)' : '';
   }
 
   async function post(path, body) {
@@ -757,6 +911,21 @@
         setTimeout(() => panelContent().querySelector('input')?.focus(), 60);
       }
     });
+
+    // A detected phrase opens the microphone path the same way the button does.
+    try {
+      const wakeStream = new EventSource('/api/wake/events');
+      wakeStream.addEventListener('message', (m) => {
+        let d = {};
+        try { d = JSON.parse(m.data); } catch {}
+        if (d.type === 'wake') {
+          logLine('Wake word heard');
+          setMode('listening', t('listening'));
+          listen();
+        }
+        if (d.type === 'stopped') paintWake(null);
+      });
+    } catch {}
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && recording()) finishRecording();

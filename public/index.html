@@ -428,7 +428,7 @@
       // Native host integration surface. No automatic connections or privileged actions.
       window.RobinUI=Object.freeze({receive(message){if(!message||typeof message!=='object')return false;if(message.type==='state'&&Object.hasOwn(PALETTES,message.mode)){setMode(message.mode,String(message.label||('HOST // '+message.mode)).slice(0,180));return true;}if(message.type==='transcript'){setTranscript(String(message.text||'').slice(0,500));return true;}return false;}});
       // ROBIN BRIDGE: the primitives the local backend drives.
-      window.robinSpeak=triggerResponse;window.robinSetMode=setMode;window.robinOpenPanel=openPanel;window.robinSetTranscript=setTranscript;
+      window.robinSpeak=triggerResponse;window.robinSetMode=setMode;window.robinOpenPanel=openPanel;window.robinSetTranscript=setTranscript;window.robinSetEnergy=v=>{const x=Math.max(0,Math.min(1,Number(v)||0));state.speakEnergy=Math.max(x,state.speakEnergy*0.82);};
       log('Singularity V3 initialized · standalone preview');
       let orbitNodeScreenPos = [];
       let telemetryHitBoxes = [];
@@ -437,6 +437,7 @@
 
       function toggleEclipse() {
         state.eclipseMode = !state.eclipseMode;
+        window.robinEclipseMode = state.eclipseMode;
         document.body.classList.toggle('eclipse-active', state.eclipseMode);
         eclipseToggle.classList.toggle('active', state.eclipseMode);
         eclipseLabel.textContent = state.eclipseMode ? 'ECLIPSE: ON' : 'ECLIPSE';
