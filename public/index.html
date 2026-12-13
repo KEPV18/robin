@@ -1305,6 +1305,30 @@
           ctx.restore();
         }
 
+        // Subagents: small satellites on a wider ring, only while they run.
+        if (Array.isArray(window.robinSatellites) && window.robinSatellites.length && !state.eclipseMode) {
+          const n = window.robinSatellites.length;
+          const srx = R * 2.02, sry = R * 0.6, stilt = -0.24;
+          window.robinSatellites.forEach((sat, i) => {
+            const a = state.orbitPhase * 1.35 + (i / n) * Math.PI * 2;
+            const lx2 = Math.cos(a) * srx, ly2 = Math.sin(a) * sry;
+            const sx = orbitCx + lx2 * Math.cos(stilt) - ly2 * Math.sin(stilt);
+            const sy = orbitCy + lx2 * Math.sin(stilt) + ly2 * Math.cos(stilt);
+            const front = Math.sin(a) >= 0;
+            ctx.save();
+            ctx.globalAlpha = front ? 0.95 : 0.42;
+            ctx.beginPath(); ctx.arc(sx, sy, 3.1, 0, Math.PI * 2);
+            ctx.fillStyle = rgbStr(state.curAccent, 0.95); ctx.fill();
+            ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2);
+            ctx.strokeStyle = rgbStr(state.curPrimary, 0.34); ctx.lineWidth = 1; ctx.stroke();
+            ctx.font = '400 8.5px "Cascadia Mono", Consolas, monospace';
+            ctx.fillStyle = 'rgba(233, 213, 255, 0.85)';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(String(sat.name || 'agent').toUpperCase().slice(0, 14), sx, sy - 15);
+            ctx.restore();
+          });
+        }
+
         drawPanelLink(baseCx,baseCy,R);
         requestAnimationFrame(render);
       }

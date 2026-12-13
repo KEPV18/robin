@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { TOOL_SCHEMAS, executeTool } from './lib/tools.mjs';
 import { requiresApproval, blockedReason, describeRisk } from './lib/safety.mjs';
 import { streamChat, listModels, ollamaStatus } from './lib/ollama.mjs';
-import { sttStatus, transcribe } from './lib/voice.mjs';
+import { sttStatus, transcribe, ttsStatus, speak } from './lib/voice.mjs';
 import { recall, recentJobs, recordJob, formatFacts, formatJobs, memorySnapshot } from './lib/memory.mjs';
 import { skillsIndex, ensureSkills, listSkills } from './lib/skills.mjs';
 import { loadSettings, saveSettings, publicSettings } from './lib/settings.mjs';
@@ -35,7 +35,7 @@ const CFG = {
   workRoot: process.env.ROBIN_ROOT || os.homedir(),
 };
 
-const PERSONA_FILE = path.join(ROOT, 'persona.md');
+const PERSONA_FILE = path.join(ROOT, 'SOUL.md');   // her tone lives here; persona.md is the older fallback
 const FALLBACK_PERSONA = 'You are ROBIN: calm, competent, dry. Report outcomes, not process. One line before acting, then act. Never flatter, never use exclamation marks. Say plainly when you do not know or cannot do something, and never invent a result. Ask once, in one sentence, before anything risky. Do not repeat back what the user said. If a job will take a while, say so once and then stay quiet.';
 
 let personaCache = { text: null, mtime: 0 };
@@ -43,6 +43,7 @@ let personaCache = { text: null, mtime: 0 };
 async function loadPersona() {
   try {
     const st = await fsp.stat(PERSONA_FILE);
+    if (!st.size) throw new Error('empty');
     if (personaCache.text && personaCache.mtime === st.mtimeMs) return personaCache.text;
     const text = await fsp.readFile(PERSONA_FILE, 'utf8');
     personaCache = { text: text.trim(), mtime: st.mtimeMs };
@@ -200,6 +201,10 @@ async function runHermesJob(job) {
           args: ev.args,
           risk: ev.risk || 'Hermes is waiting for your decision on this step.',
         });
+      } else if (ev.type === 'subagent_start') {
+        emit('subagent_start', { id: ev.id, name: ev.name });
+      } else if (ev.type === 'subagent_done') {
+        emit('subagent_done', { id: ev.id });
       } else if (ev.type === 'done') {
         job.status = 'done';
         if (ev.answer && !job.answer) emit('token', { text: String(ev.answer) });
@@ -217,6 +222,35 @@ async function runHermesJob(job) {
   if (job.status === 'running' || job.status === 'waiting') job.status = 'done';
   try { await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer }); } catch {}
   emitTo(job, 'job_end', { status: job.status });
+}
+
+// One instruction at a time, in the order he gave them. Each job is finished
+// and recorded before the next one starts, so a queue cannot interleave.
+const queue = [];
+let pumping = false;
+
+async function pumpQueue() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    while (queue.length) {
+      const job = queue.shift();
+      if (job.status === 'stopped') continue;
+      const settings = await loadSettings();
+      try {
+        if (settings.brain === 'hermes') await runHermesJob(job);
+        else await runJob(job);
+      } catch (err) {
+        job.status = 'failed';
+        emitTo(job, 'error', { message: String(err?.message || err) });
+        emitTo(job, 'job_end', { status: job.status });
+      }
+      // the next item only starts once this one is recorded
+      try { await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer }); } catch {}
+    }
+  } finally {
+    pumping = false;
+  }
 }
 
 function getSession(id) {
@@ -396,13 +430,49 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/memory') {
+      const settings = await loadSettings();
+      if (settings.brain === 'hermes') {
+        const home = process.env.HERMES_HOME || path.join(os.homedir(), '.hermes');
+        const dir = path.join(home, 'memories');
+        const facts = [];
+        try {
+          const files = (await fsp.readdir(dir)).filter((f) => !f.startsWith('.')).slice(0, 40);
+          for (const f of files) {
+            const body = await fsp.readFile(path.join(dir, f), 'utf8').catch(() => '');
+            const first = body.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2).join(' ');
+            if (first) facts.push({ id: f, text: first.slice(0, 180), at: null });
+          }
+        } catch {}
+        return json(res, 200, { source: 'hermes', facts, jobs: [] });
+      }
       const snap = await memorySnapshot();
-      return json(res, 200, snap);
+      return json(res, 200, { ...snap, source: 'native' });
     }
 
     if (url.pathname === '/api/skills') {
+      const settings = await loadSettings();
+      if (settings.brain === 'hermes') {
+        const home = process.env.HERMES_HOME || path.join(os.homedir(), '.hermes');
+        const root = path.join(home, 'skills');
+        const out = [];
+        try {
+          for (const group of (await fsp.readdir(root)).filter((f) => !f.startsWith('.'))) {
+            const sub = path.join(root, group);
+            const st = await fsp.stat(sub).catch(() => null);
+            if (!st) continue;
+            if (st.isDirectory()) {
+              for (const skill of (await fsp.readdir(sub)).slice(0, 20)) {
+                out.push({ name: `${group}/${skill}`, description: '' });
+              }
+            } else if (group.endsWith('.md')) {
+              out.push({ name: group.replace(/\.md$/, ''), description: '' });
+            }
+          }
+        } catch {}
+        return json(res, 200, { source: 'hermes', skills: out.slice(0, 60) });
+      }
       const list = await listSkills();
-      return json(res, 200, { skills: list });
+      return json(res, 200, { source: 'native', skills: list });
     }
 
     if (url.pathname === '/api/models') {
@@ -556,7 +626,19 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/voice') {
-      return json(res, 200, { stt: await sttStatus() });
+      const tts = await ttsStatus();
+      return json(res, 200, { stt: await sttStatus(), tts });
+    }
+
+    if (url.pathname === '/api/tts' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const wav = await speak(body.text);
+        res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' });
+        return res.end(wav);
+      } catch (err) {
+        return json(res, 503, { error: String(err?.message || err) });
+      }
     }
 
     if (url.pathname === '/api/transcribe' && req.method === 'POST') {
@@ -589,8 +671,9 @@ const server = http.createServer(async (req, res) => {
       if (!prompt) return json(res, 400, { error: 'Empty request.' });
       const settings = await loadSettings();
       const job = createJob({ prompt, model: body.model || settings.model, lang: body.lang });
-      if (settings.brain === 'hermes') runHermesJob(job).catch(() => {});
-      else runJob(job).catch(() => {});
+      job.status = 'queued';
+      queue.push(job);
+      pumpQueue().catch(() => {});
       return json(res, 200, { job: publicJob(job) });
     }
 

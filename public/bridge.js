@@ -54,7 +54,30 @@
   const setMode = (mode, label) => window.robinSetMode && window.robinSetMode(mode, label);
   const setTranscript = (text) => window.robinSetTranscript && window.robinSetTranscript(text);
   const openPanel = (key) => window.robinOpenPanel && window.robinOpenPanel(key);
-  const speak = (text) => window.robinSpeak && window.robinSpeak(text);
+  // Local voice first (no network, no key), browser voice as the fallback.
+  async function speak(text) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    try {
+      const r = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: clean.slice(0, 600) }),
+      });
+      if (r.ok) {
+        const blob = await r.blob();
+        if (blob.size > 1000) {
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          setMode('speaking', 'R.O.B.I.N. // SPEAKING');
+          audio.onended = () => { URL.revokeObjectURL(url); setMode('idle', baseText()); };
+          await audio.play();
+          return;
+        }
+      }
+    } catch {}
+    if (window.robinSpeak) window.robinSpeak(clean);
+  }
 
   function el(tag, text, cls) {
     const e = document.createElement(tag);
@@ -182,6 +205,8 @@
 
   /* -------------------------------- jobs -------------------------------- */
 
+  window.robinSatellites = window.robinSatellites || [];   // live subagents on the orbit
+
   const jobs = new Map();          // id -> {id, prompt, status, answer, at}
   let current = null;              // {id, es}
   let pending = null;              // {jobId, id, name, args, risk}
@@ -242,6 +267,20 @@
       }
     });
 
+    es.addEventListener('subagent_start', (e) => {
+      const d = JSON.parse(e.data || '{}');
+      if (!d.id) return;
+      if (!window.robinSatellites.some((x) => x.id === d.id)) {
+        window.robinSatellites.push({ id: d.id, name: d.name || 'agent' });
+        logLine(`Subagent: ${d.name || d.id}`);
+      }
+    });
+
+    es.addEventListener('subagent_done', (e) => {
+      const d = JSON.parse(e.data || '{}');
+      window.robinSatellites = window.robinSatellites.filter((x) => x.id !== d.id);
+    });
+
     es.addEventListener('tool_start', (e) => {
       const d = JSON.parse(e.data || '{}');
       const scans = ['read_file', 'list_dir', 'search_files', 'screenshot'];
@@ -300,6 +339,7 @@
     });
 
     es.addEventListener('job_end', () => {
+      window.robinSatellites = [];
       es.close();
       if (current && current.id === id) current = null;
       refreshPanel();
@@ -459,9 +499,11 @@
     }
 
     if (key === 'memory') {
+      let memSource = '';
       section(t('memoryTitle'));
       try {
         const d = await fetch('/api/memory').then((r) => r.json());
+        memSource = d.source || '';
         if (!d.facts?.length) panelContent().append(el('p', t('noFacts')));
         for (const f of (d.facts || []).slice(0, 8)) panelContent().append(el('div', f.text, 'result'));
       } catch {
@@ -470,8 +512,13 @@
       section(t('skillsTitle'));
       try {
         const d = await fetch('/api/skills').then((r) => r.json());
-        for (const s of (d.skills || []).slice(0, 8)) button(`${s.name} — ${s.description || ''}`, () => runPrompt(`Use the skill ${s.name}`));
+        if (memSource === 'hermes' || d.source === 'hermes') memSource = 'hermes';
+        for (const s of (d.skills || []).slice(0, 10)) {
+          if (d.source === 'hermes') panelContent().append(el('div', s.name, 'result'));
+          else button(`${s.name} — ${s.description || ''}`, () => runPrompt(`Use the skill ${s.name}`));
+        }
       } catch {}
+      if (memSource) panelContent().append(el('p', memSource === 'hermes' ? 'From Hermes’ own store.' : 'From the built-in store.'));
       return;
     }
 
