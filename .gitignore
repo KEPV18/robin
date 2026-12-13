@@ -14,3 +14,9 @@ hermes/
 config.local.yaml
 *.key
 *.pem
+
+# the data folder holds the key and the memory: never in the tree, wherever it points
+data/
+.robin-data/
+secrets.json
+settings.json
