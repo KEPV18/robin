@@ -1,0 +1,9 @@
+{
+  "name": "robin-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Optional Electron shell for ROBIN",
+  "main": "main.cjs",
+  "scripts": { "start": "electron ." },
+  "devDependencies": { "electron": "^33.0.0" }
+}

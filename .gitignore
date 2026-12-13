@@ -1,0 +1,16 @@
+node_modules/
+.env
+.env.local
+*.log
+.DS_Store
+screenshots/
+robin-notes.md
+
+# local provider keys and Hermes config never belong in the repo
+.env.*
+!.env.example
+.hermes/
+hermes/
+config.local.yaml
+*.key
+*.pem

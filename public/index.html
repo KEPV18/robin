@@ -1,0 +1,1317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>R.O.B.I.N. // Singularity V3</title>
+  <link rel="icon" href="data:," />
+  
+  <style>
+
+
+    :root {
+      --bg-void: #030108;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-void);
+      color: #e9d5ff;
+      font-family: 'Inter', sans-serif;
+      overflow: hidden;
+    }
+
+    .font-mono-precision {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .void-backdrop {
+      position: fixed;
+      inset: 0;
+      background:
+        radial-gradient(circle at 50% 46%, rgba(126, 34, 206, 0.14) 0%, rgba(59, 7, 100, 0.06) 38%, rgba(3, 1, 8, 1) 76%);
+      pointer-events: none;
+      z-index: 0;
+      transition: opacity 0.6s ease;
+    }
+
+    body.eclipse-active .void-backdrop {
+      opacity: 0.25;
+    }
+
+    .micro-weave {
+      position: fixed;
+      inset: 0;
+      background-image:
+        radial-gradient(rgba(216, 180, 254, 0.03) 1px, transparent 0);
+      background-size: 24px 24px;
+      pointer-events: none;
+      z-index: 1;
+      opacity: 0.65;
+    }
+
+    #orbCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+      position: relative;
+      z-index: 2;
+    }
+
+    /* Subtle Top Micro-Alert, Wake Word Badge & Eclipse Toggle */
+    .hud-top-bar {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+      width: min(94vw, 520px);
+    }
+
+    .top-pills-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .wake-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(12, 6, 24, 0.45);
+      border: 1px solid rgba(192, 132, 252, 0.18);
+      backdrop-filter: blur(8px);
+      transition: opacity 0.5s ease;
+    }
+
+    body.eclipse-active .wake-badge {
+      opacity: 0.35;
+    }
+
+    .eclipse-btn {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: rgba(12, 6, 24, 0.5);
+      border: 1px solid rgba(192, 132, 252, 0.22);
+      color: rgba(233, 213, 255, 0.78);
+      backdrop-filter: blur(8px);
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+
+    .eclipse-btn:hover {
+      border-color: rgba(232, 121, 249, 0.55);
+      color: #ffffff;
+    }
+
+    .eclipse-btn.active {
+      background: rgba(88, 28, 135, 0.35);
+      border-color: rgba(216, 180, 254, 0.5);
+      color: #f5d0fe;
+    }
+
+    .micro-alert {
+      padding: 5px 14px;
+      border-radius: 999px;
+      background: rgba(24, 10, 28, 0.72);
+      border: 1px solid rgba(251, 146, 60, 0.42);
+      color: #fed7aa;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 0 18px rgba(251, 146, 60, 0.18);
+      opacity: 0;
+      transform: translateY(-6px);
+      transition: opacity 0.4s ease, transform 0.4s ease;
+    }
+
+    .micro-alert.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .hud-whisper-wrap {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      width: min(92vw, 560px);
+      pointer-events: none;
+      transition: opacity 0.5s ease;
+    }
+
+    body.eclipse-active .hud-whisper-wrap {
+      opacity: 0.35;
+    }
+    /* Singularity: only the core, two original pills and status stay visible. */
+    :root{--ink:#f1e8ff;--muted:#a899bd;--edge:rgba(198,162,255,.26);--accent:#c8a5ff}
+    body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#030108;color:var(--ink)}
+    .void-backdrop{background:radial-gradient(ellipse at 50% 44%,#160a28 0%,#080410 38%,#030108 76%)}
+    .micro-weave{opacity:.28;background-size:28px 28px}
+    .hud-top-bar{top:22px;width:min(96vw,620px)}
+    .hud-top-bar,.hud-whisper-wrap{font:10px ui-monospace,'Cascadia Mono',Consolas,monospace;letter-spacing:1.5px;text-align:center}
+    .top-pills-row{gap:10px}.wake-badge,.eclipse-btn{font:inherit;letter-spacing:1.3px;padding:7px 13px;color:#cdbddd;background:#0b0615b0;border:1px solid #aa83eb33;border-radius:99px;cursor:pointer}
+    .wake-badge span:first-child{display:block;width:5px;height:5px;border-radius:50%;background:#9b84c4;box-shadow:0 0 8px #bb8aff77}.wake-badge:hover,.eclipse-btn:hover{color:#fff;border-color:#c5a0ff88}.wake-badge:focus-visible,.eclipse-btn:focus-visible,#orbCanvas:focus-visible{outline:1px solid #cba9ff;outline-offset:4px}
+    .micro-alert{font:inherit;letter-spacing:1px}.hud-whisper-wrap{bottom:26px;gap:9px;width:min(94vw,720px)}
+    #statusWhisper{color:#d9c8ec;line-height:1.5;max-width:100%;overflow-wrap:anywhere}.status-track{display:flex;align-items:center;gap:9px;color:#8f7ca9;font-size:9px;letter-spacing:2px}.status-track::before,.status-track::after{content:'';width:30px;height:1px;background:linear-gradient(90deg,transparent,#9f7bc45e)}.status-track::after{transform:rotate(180deg)}
+    #transcript{font:13px system-ui,sans-serif;color:#e5d8f6;max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.5;user-select:text}#transcript:empty{display:none}
+    #hologram{position:fixed;z-index:20;top:50%;right:24px;width:min(318px,calc(100vw - 32px));max-height:78vh;overflow:auto;transform:translateY(-50%);background:linear-gradient(135deg,rgba(26,14,44,.97),rgba(8,5,17,.97) 72%);border:1px solid var(--edge);border-top-color:#c3a0ff80;border-radius:3px 16px 3px 16px;padding:19px;box-shadow:0 22px 75px #0009,0 0 30px #7131c71c,inset 0 1px 14px #b186ff09;backdrop-filter:blur(20px);font:13px system-ui,sans-serif;animation:materialize .28s cubic-bezier(.2,.8,.2,1);user-select:text;scrollbar-width:thin;scrollbar-color:#76549e #11091e}
+    @keyframes materialize{from{opacity:0;transform:translateY(-50%) translateX(-16px) scale(.97);clip-path:inset(0 65% 0 0)}to{opacity:1;transform:translateY(-50%);clip-path:inset(0)}}
+    #hologram[data-side=left]{right:auto;left:24px}#hologram:before{content:'';position:absolute;left:0;top:0;width:50px;height:2px;background:#d2b3ff;box-shadow:0 0 12px #c79fff}
+    #hologram header{display:flex;align-items:flex-start;gap:8px;margin-bottom:16px;padding-bottom:15px;border-bottom:1px solid #bca0f329}#hologram header>div{flex:1;min-width:0}.eyebrow{font:9px ui-monospace,monospace;letter-spacing:1.7px;color:#ac91d0;margin-bottom:7px}#panelTitle{display:block;font-size:19px;letter-spacing:.3px;font-weight:500;line-height:1.2;color:#f1e5ff}#panelContent{display:grid;gap:7px}#panelNotice{margin-top:14px;color:#a999bd;font-size:11px;line-height:1.55;overflow-wrap:anywhere}#panelNotice:empty{display:none}
+    #hologram button,#hologram select,#hologram a.action{font:inherit;color:#eee5fc;background:#ad83ed0b;border:1px solid #b18ce327;border-radius:5px;padding:10px 11px;cursor:pointer;text-decoration:none;text-align:left;transition:background .15s,border-color .15s;line-height:1.35}#hologram button:hover,#hologram button:focus-visible,#hologram a.action:hover{border-color:#c09aff9c;background:#ab83eb20;outline:none}#hologram button.primary{background:#ac7deb24;border-color:#c59bff7d}#hologram button.danger{color:#ffc8ce;border-color:#ff8e9c55}#hologram button.module{display:flex;align-items:center;justify-content:space-between;gap:12px}#hologram button.module::after{content:'›';color:#b899de;font-size:17px;line-height:1}#hologram button:disabled{opacity:.4;cursor:default}#hologram #closePanel,#hologram #backPanel{padding:4px 9px;font-size:18px;line-height:1;border:0;background:transparent;color:#c7b5e1}#hologram p{margin:0;color:#c9bbd8;font-size:12px;line-height:1.6}#hologram label{font-size:12px;line-height:1.5;color:#cbbcdc}#hologram select{width:100%;margin:4px 0;background:#170e26}#hologram input{accent-color:#ba94f2}#hologram input[type=range]{width:100%}.setting{padding:8px 0;border-bottom:1px solid #aa8bd51b}.check{display:flex;align-items:flex-start;gap:8px}.check input{margin-top:3px;flex-shrink:0}.metricrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}.metricbox{border:1px solid #b99be72b;padding:12px 10px;border-radius:5px;background:#b78de909}.metricbox small{display:block;font:9px monospace;letter-spacing:1px;color:#b6a2d1}.metricbox strong{display:block;font:26px ui-monospace,monospace;color:#e3caff;margin-top:7px;letter-spacing:-1px}.graph{width:100%;height:88px;display:block;margin-top:8px}.tagline{font:9px ui-monospace,monospace;color:#b9a2db;letter-spacing:1.2px}.timeline{padding:9px 0 9px 12px;border-left:1px solid #aa7ce17a;color:#d0c3df;font-size:12px;line-height:1.5}.timeline small{display:block;color:#9987b2;font:9px monospace;margin-bottom:3px}.result{white-space:pre-wrap;overflow-wrap:anywhere;color:#e1d1f5;font:12px/1.65 system-ui,sans-serif;border-left:2px solid #ba94f2;padding:8px 10px;background:#c08bff08}.two{display:flex;gap:7px}.two>*{flex:1}#hologram progress{width:100%;height:6px;accent-color:#b68ce9}#hologram .state-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:9px;background:var(--dot);box-shadow:0 0 8px var(--dot)}[hidden]{display:none!important}
+    @media(max-width:950px){#hologram,#hologram[data-side=left]{top:auto;bottom:72px;left:50%;right:auto;transform:translateX(-50%);max-height:58vh;width:min(350px,calc(100vw - 24px));animation:none}.hud-whisper-wrap{bottom:16px}.hud-top-bar{top:14px}}
+    @media(max-width:450px){.top-pills-row{gap:6px}.wake-badge,.eclipse-btn{font-size:8px;letter-spacing:.8px;padding:7px 9px}.hud-whisper-wrap{font-size:9px}.status-track{font-size:8px;letter-spacing:1px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  </style>
+</head>
+<body>
+  <div class="void-backdrop"></div>
+  <div class="micro-weave"></div>
+
+  <!-- Top Wake-Word, Eclipse Toggle & Smart Micro-Alert -->
+  <div class="hud-top-bar">
+    <div class="top-pills-row">
+      <button type="button" id="wakeBadge" class="wake-badge font-mono-precision" title="Voice settings">
+        <span class="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-pulse"></span>
+        <span>WAKE: "HEY ROBIN" // OFFLINE</span>
+      </button>
+      <button type="button" id="eclipseToggle" class="eclipse-btn font-mono-precision text-[10px] tracking-[0.15em] uppercase" title="Toggle Eclipse Night Mode">
+        <span>☾</span>
+        <span id="eclipseLabel">ECLIPSE</span>
+      </button>
+    </div>
+    <div id="microAlert" class="micro-alert font-mono-precision text-[10px] tracking-[0.14em] uppercase">
+      ▲ DEMO THERMAL WATCH: GPU 1 AT 67°C
+    </div>
+  </div>
+
+  <canvas id="orbCanvas" tabindex="0" aria-label="R.O.B.I.N. core. Enter opens menu. Keys 1 to 8 select modules. Escape stops. I opens help."></canvas>
+
+  <!-- Minimal Status Whisper -->
+  <div class="hud-whisper-wrap">
+    <div id="statusWhisper" role="status" aria-live="polite" class="font-mono-precision text-[11px] tracking-[0.2em] text-purple-200/80 uppercase text-center">
+      R.O.B.I.N. // STANDBY — TAP CORE FOR AGENT MENU
+    </div>
+    <div id="transcript" aria-live="polite"></div>
+    <div class="status-track">SINGULARITY V3 · DEMO TELEMETRY · LOCAL BRIDGE OFFLINE</div>
+  </div>
+
+  <aside id="hologram" hidden role="region" aria-label="Orbital hologram">
+    <header><button id="backPanel" aria-label="Back" hidden>‹</button><div><div class="eyebrow" id="panelCode">ORBITAL LINK / 01</div><strong id="panelTitle"></strong></div><button id="closePanel" aria-label="Close hologram">×</button></header>
+    <div id="panelContent"></div><div id="panelNotice" role="status"></div>
+  </aside>
+  <input type="file" id="filePicker" accept=".txt,.md,.csv,.json,.log,.html,.js,.py,.xml,text/*" hidden>
+  <script>
+    (function () {
+      const canvas = document.getElementById('orbCanvas');
+      const ctx = canvas.getContext('2d');
+      const statusWhisper = document.getElementById('statusWhisper');
+      const microAlert = document.getElementById('microAlert');
+      const eclipseToggle = document.getElementById('eclipseToggle');
+      const eclipseLabel = document.getElementById('eclipseLabel');
+
+      const PALETTES = {
+        idle:      { primary: [192, 132, 252], secondary: [126, 34, 206],  accent: [232, 121, 249] },
+        listening: { primary: [240, 171, 252], secondary: [192, 38, 211],  accent: [250, 232, 255] },
+        thinking:  { primary: [103, 232, 249], secondary: [79, 70, 229],   accent: [165, 243, 252] },
+        speaking:  { primary: [233, 213, 255], secondary: [147, 51, 234],  accent: [245, 208, 254] },
+        executing: {primary:[96,165,250],secondary:[37,99,235],accent:[191,219,254]},
+        scanning: {primary:[45,212,191],secondary:[13,148,136],accent:[153,246,228]},
+        permission: {primary:[251,191,36],secondary:[180,83,9],accent:[254,243,199]},
+        success: {primary:[52,211,153],secondary:[5,150,105],accent:[167,243,208]},
+        error: {primary:[248,113,113],secondary:[185,28,28],accent:[254,202,202]},
+        alert:     { primary: [251, 146, 60],  secondary: [190, 24, 93],   accent: [253, 186, 116] }
+      };
+
+      const state = {
+        width: 0,
+        height: 0,
+        dpr: Math.min(window.devicePixelRatio || 1, 2),
+        targetMouseX: 0,
+        targetMouseY: 0,
+        mouseX: 0,
+        mouseY: 0,
+        pointerAngle: -Math.PI / 2,
+        isHoveringOrb: false,
+        hoverStrength: 0,
+        hoveredNodeIndex: -1,
+        hoveredTelemetryIndex: -1,
+        hoveredMenuIndex: -1,
+        mode: 'idle',
+        alertActive: false,
+        eclipseMode: false,
+        eclipseLevel: 0, // 0 = normal, 1 = deep night eclipse
+        menuOpen: false,
+        menuFocus: 0,
+        voiceEnabled: true,
+        speakEnergy: 0,
+        listenEnergy: 0,
+        thinkEnergy: 0,
+        time: 0,
+        lastFrame: performance.now(),
+        ringAngleOffset: 0,
+        orbitPhase: 0.4,
+        orbitRipple: 0,
+        flowTimer: null,
+        batteryPct: 86,
+        wifiPct: 94,
+        curPrimary: [...PALETTES.idle.primary],
+        curSecondary: [...PALETTES.idle.secondary],
+        curAccent: [...PALETTES.idle.accent]
+      };
+
+      const stars = Array.from({ length: 205 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        size: Math.random() < 0.90 ? (0.35 + Math.random() * 0.65) : (1.1 + Math.random() * 0.55),
+        alpha: 0.2 + Math.random() * 0.65,
+        depth: -1.1 + Math.random() * 0.7,
+        tint: Math.random() < 0.3 ? '#e9d5ff' : Math.random() < 0.5 ? '#c084fc' : '#ffffff',
+        twinkleOffset: Math.random() * Math.PI * 2
+      }));
+
+      // Soft Nebula Mist Clouds behind the orb
+      const nebulaClouds = [
+        { ox: -0.22, oy: -0.14, rScale: 1.55, depth: -0.85, color: [107, 33, 168], alpha: 0.14 },
+        { ox:  0.26, oy:  0.16, rScale: 1.4,  depth: -0.75, color: [134, 25, 143], alpha: 0.11 },
+        { ox:  0.04, oy: -0.24, rScale: 1.25, depth: -0.95, color: [67, 56, 202],  alpha: 0.10 }
+      ];
+
+      const telemetryNodes = [
+        { id: 'cpu',  symbol: '◈', label: 'CPU',     angle: -Math.PI * 0.76, usage: 28, temp: 46, detail: 'Processor Core' },
+        { id: 'ram',  symbol: '◇', label: 'RAM',     angle: -Math.PI * 0.24, usage: 54, temp: 39, detail: 'Memory Matrix' },
+        { id: 'gpu1', symbol: '⟁', label: 'GPU 1',   angle:  Math.PI * 0.08, usage: 42, temp: 53, detail: 'Discrete Graphics' },
+        { id: 'gpu2', symbol: '⌖', label: 'GPU 2',   angle:  Math.PI * 0.34, usage: 18, temp: null, detail: 'Integrated Graphics' },
+        { id: 'disk', symbol: '◎', label: 'STORAGE', angle:  Math.PI * 0.74, usage: 68, temp: 37, detail: 'NVMe Array' }
+      ];
+
+      const orbitNodes = [
+        { name: 'ORBITAL-ALPHA', offset: 0, radius: 5.5 },
+        { name: 'ORBITAL-BETA', offset: Math.PI, radius: 4.2 }
+      ];
+
+      const radialMenuItems = [
+        {id:'voice',label:'VOICE CMD',sub:'Speak to Robin'}, {id:'apps',label:'FILES & APPS',sub:'Launch / Find'},
+        {id:'web',label:'WEB SEARCH',sub:'Live Lookup'}, {id:'script',label:'RUN SCRIPT',sub:'Terminal Task'},
+        {id:'system',label:'PC CONTROL',sub:'System Settings'}, {id:'clean',label:'OPTIMIZE PC',sub:'Resources / Temp'},
+        {id:'notes',label:'SUMMARIZE',sub:'Docs / Notes'}, {id:'mute',label:'VOICE: ON',sub:'Audio Output'}
+      ];
+
+      let sleep=false, recognition=null, language='en-US', voiceRate=1, browserConsent=false, soundEnabled=false, history=[], panelKey='', metricItem=null, demoTimer=null, transcriptTimer=null, voiceEpoch=0, panelStack=[], micStream=null, audioContext=null, analyser=null, micData=null, micLevel=0, micEpoch=0, micTimer=null, lastTranscript='', selectedFile=null, pendingDemo=null, searchIntent=false, speechVoice='', panelAnchor=null, taskProgress=0;
+      const $=id=>document.getElementById(id);
+      const motionReduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const panel=$('hologram'), content=$('panelContent'), notice=$('panelNotice');
+      const baseStatus=()=>sleep?'R.O.B.I.N. // DEEP SLEEP — CLICK CORE TO WAKE':state.eclipseMode?'R.O.B.I.N. // ECLIPSE STEALTH MODE':'R.O.B.I.N. // STANDBY — TAP CORE FOR AGENT MENU';
+      const log=(t)=>{history.unshift({time:new Date().toLocaleTimeString(),text:String(t)});history=history.slice(0,60);window.dispatchEvent(new CustomEvent('robin:log',{detail:{text:String(t)}}));};
+      telemetryNodes.forEach(n=>n.samples=[n.usage]);
+      const titles={voice:'Voice interface',apps:'Files & applications',web:'Web research',script:'Script console',system:'System control',optimize:'System optimization',notes:'Document synthesis',mute:'Voice output',guardian:'System guardian',memory:'Cognitive satellite',history:'Session history',demo:'State laboratory',security:'Privacy & permissions',sleep:'Power & sleep',about:'Singularity',models:'Local model bridge',tasks:'Task monitor',metric:'Deep telemetry',file:'Local file',search:'Search preview',permission:'Authorization',help:'Orbital controls'};
+      const groups={apps:['Find files','Launch application','Organize files','Recent documents'],web:['Quick search','Deep research','Compare sources','Summarize website'],script:['Python','Terminal','Saved scripts'],system:['Display & audio','Power profile','Connectivity','Running processes'],optimize:['Resource analysis','Thermal monitor','Storage analysis','Battery optimization'],notes:['Document','Clipboard','Current screen','Selected file']};
+      const colors={idle:'#c084fc',listening:'#f0abfc',thinking:'#67e8f9',speaking:'#e9d5ff',executing:'#60a5fa',scanning:'#2dd4bf',permission:'#fbbf24',success:'#34d399',error:'#f87171',alert:'#fb923c'};
+      function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
+      function p(text){content.append(el('p',text));}
+      function button(label,fn,cls='module',parent=content){const b=el('button',label,cls);b.type='button';b.addEventListener('click',fn);parent.append(b);return b;}
+      function section(label){content.append(el('div',label,'eyebrow'));}
+      function route(key,item){openPanel(key,item,true);}
+      function closePanel(restore=true){panel.hidden=true;panelStack=[];panelKey='';metricItem=null;panelAnchor=null;if(pendingDemo){pendingDemo=null;if(state.mode==='permission')setMode('idle',baseStatus());}if(restore)canvas.focus({preventScroll:true});}
+      function openPanel(key,item=null,push=false){
+        if(push&&panelKey)panelStack.push([panelKey,metricItem]);else if(!push)panelStack=[];
+        state.menuOpen=false;panelKey=key;metricItem=item;panel.hidden=false;
+        if(!push){panel.dataset.side=panelAnchor&&panelAnchor.x>state.width/2?'left':'right';}
+        $('backPanel').hidden=panelStack.length===0;renderPanel();
+      }
+      function renderPanel(){
+        const key=panelKey,item=metricItem;content.replaceChildren();notice.textContent='';
+        $('panelCode').textContent=key==='metric'?'SENSOR ARRAY / DEMO':key==='guardian'?'ORBITAL-ALPHA / 01':key==='memory'?'ORBITAL-BETA / 02':'SINGULARITY / '+(key||'LINK').toUpperCase();
+        $('panelTitle').textContent=key==='metric'?(item.label+' / '+item.detail):titles[key]||'Orbital link';
+        if(key==='voice'||key==='mute'){
+          p('Voice-only interaction. Browser speech is optional and may use online services. No always-on microphone.');
+          button(state.voiceEnabled?'Voice output · ON':'Voice output · OFF',()=>{state.voiceEnabled=!state.voiceEnabled;radialMenuItems[7].label=state.voiceEnabled?'VOICE: ON':'VOICE: OFF';if(!state.voiceEnabled){voiceEpoch++;if(window.speechSynthesis)speechSynthesis.cancel();if(state.mode==='speaking')setMode('idle',baseStatus());}renderPanel();});
+          const l=el('label','Recognition language','setting');const s=el('select');[['en-US','English (US)'],['ar-EG','Arabic (Egypt)']].forEach(([v,t])=>{const o=el('option',t);o.value=v;s.append(o)});s.value=language;s.onchange=()=>{language=s.value;speechVoice='';renderPanel();};l.append(s);content.append(l);
+          const voices=window.speechSynthesis?speechSynthesis.getVoices().filter(v=>v.lang.startsWith(language.slice(0,2))):[];
+          const vl=el('label','Output voice','setting'),vs=el('select');const auto=el('option','Automatic (prefer female voice)');auto.value='';vs.append(auto);voices.forEach(v=>{const o=el('option',v.name+(v.localService?' · local':''));o.value=v.voiceURI;vs.append(o);});vs.value=speechVoice;vs.onchange=()=>speechVoice=vs.value;vl.append(vs);content.append(vl);
+          const rl=el('label','Speaking speed · '+voiceRate.toFixed(1)+'×','setting'),range=el('input');range.type='range';range.min=.7;range.max=1.4;range.step=.1;range.value=voiceRate;range.oninput=()=>{voiceRate=+range.value;rl.firstChild.textContent='Speaking speed · '+voiceRate.toFixed(1)+'×';};rl.append(range);content.append(rl);
+          const cl=el('label',null,'check'),chk=el('input');chk.type='checkbox';chk.checked=browserConsent;chk.onchange=()=>{browserConsent=chk.checked;if(!browserConsent)stop(false);};cl.append(chk,el('span','Allow browser speech recognition and non-local speech voices for this session.'));content.append(cl);
+          button('Start listening',()=>startVoiceCommand(),'primary');button('Test microphone / live waveform',calibrateMic);button('Test voice output',()=>triggerResponse('Hello. I am Robin.'));button('Privacy & permissions',()=>route('security'));
+          notice.textContent='Wake word engine: not connected. Ctrl + Space starts listening while this page is focused.';
+        }else if(key==='metric'){
+          const m=el('div',null,'metricrow');const a=el('div',null,'metricbox'),b=el('div',null,'metricbox');a.append(el('small','UTILIZATION'),el('strong',item.usage==null?'—':item.usage+'%'));b.append(el('small','TEMPERATURE'),el('strong',item.temp==null?'—':item.temp+'°C'));m.append(a,b);content.append(m);
+          const g=document.createElement('canvas');g.className='graph';g.width=560;g.height=176;content.append(g);drawMetricGraph(g,item);p('Recent simulated utilization · last '+item.samples.length+' samples.');button('Refresh reading',renderPanel);button('All sensors',()=>route('guardian'));notice.textContent='SIMULATION · no access to OS hardware sensors. Temperatures are illustrative, not safety thresholds.';
+        }else if(key==='guardian'){
+          p('Orbital-Alpha monitors the demonstration sensor array.');telemetryNodes.forEach(n=>button(n.label+' · '+(n.usage==null?'—':n.usage+'%')+' / '+(n.temp==null?'—':n.temp+'°C'),()=>route('metric',n)));button('Battery · '+state.batteryPct+'% (demo)',()=>{notice.textContent='Simulated battery reading. No hardware bridge.';});button('Wi-Fi · '+state.wifiPct+'% (demo)',()=>{notice.textContent='Simulated network reading. No hardware bridge.';});button('Power & sleep',()=>route('sleep'));button('Thermal alert preview',()=>previewMode('alert'));notice.textContent='All telemetry is simulated.';
+        }else if(key==='memory'){
+          p('Orbital-Beta brings session context and current work into focus.');button('Session history',()=>route('history'));button('Task monitor',()=>route('tasks'));button('Personal memory / daily routines',()=>offline('Persistent memory and routines'));button('Local AI models',()=>route('models'));button('State laboratory',()=>route('demo'));
+        }else if(key==='history'){
+          if(!history.length)p('No session events yet.');history.slice(0,30).forEach(h=>{const t=el('div',null,'timeline');t.append(el('small',h.time),el('div',h.text));content.append(t);});button('Clear session history',()=>{history=[];lastTranscript='';selectedFile=null;setTranscript('');renderPanel();},'danger');notice.textContent='Held in this page memory only. Reloading clears the history.';
+        }else if(key==='demo'){
+          p('Preview the optical states without microphone or device access.');Object.entries(colors).forEach(([k,c])=>{const b=button(k==='idle'?'Standby':k==='permission'?'Awaiting permission':k==='alert'?'Thermal alert':k[0].toUpperCase()+k.slice(1),()=>previewMode(k));const d=el('span',null,'state-dot');d.style.setProperty('--dot',c);b.prepend(d);});button('Preview task / approval flow',()=>requestDemo('Run a sample task'));notice.textContent='All states in this lab are visual simulations.';
+        }else if(key==='security'){
+          p('No local agent, wake-word service, terminal or hardware bridge is connected. This file does not send data automatically.');section('PERMISSIONS');p('Microphone: requested only for listening or calibration. Browser recognition may use online processing if you opt in.');p('Files: only the text files you manually select. No unrestricted file access.');p('Device actions: disabled. Demo approval does not execute a real command.');button('Revoke browser speech consent',()=>{browserConsent=false;stop(false);notice.textContent='Browser speech consent cleared for this session.';});button('Emergency stop · Esc',()=>{stop(false);notice.textContent='All active preview flows stopped.';},'danger');
+        }else if(key==='sleep'){
+          p('Normal keeps the full optical detail. Eclipse lowers illumination and render frequency. Deep Sleep reduces drawing further.');button(state.eclipseMode?'Exit Eclipse':'Activate Eclipse',()=>{if(sleep)sleep=false;toggleEclipse();renderPanel();});button(sleep?'Wake core':'Enter Deep Sleep',()=>{toggleSleep();closePanel();},'primary');notice.textContent='Target frame rates: active 60 fps, standby 30, Eclipse 15, Deep Sleep 5. Actual rate depends on device.';
+        }else if(key==='models'){
+          p('Local model bridge: offline. The browser cannot launch Ollama, run scripts or inspect device sensors on its own.');p('Integration point: window.RobinUI.receive(message) for approved native-host events; robin:request for UI intent notifications.');button('Preview execution states',()=>route('demo'));notice.textContent='No server address or automatic network connection is configured.';
+        }else if(key==='tasks'){
+          p(pendingDemo?'Approval pending.':state.mode==='executing'?'Visual task is running.':'No active local agent tasks.');const pr=el('progress');pr.max=100;pr.value=taskProgress;content.append(pr);button('Try a sample approval',()=>requestDemo('Sample task'));button('Stop current preview',()=>{stop(false);renderPanel();},'danger');button('Session history',()=>route('history'));
+        }else if(key==='permission'){
+          const live=window.robinBridge&&window.robinBridge.pending();
+          if(live){
+            section('LOCAL AUTHORIZATION');content.append(el('div',live.name,'eyebrow'));content.append(el('div',JSON.stringify(live.args||{},null,2),'result'));p(live.risk||'This step runs on this machine and waits for your decision.');const row=el('div',null,'two');content.append(row);button('Approve',()=>{closePanel();window.robinBridge.approve(true);},'primary',row);button('Deny',()=>{closePanel();window.robinBridge.approve(false);},'danger',row);
+          }else{
+          p('SIMULATED AUTHORIZATION');content.append(el('div',pendingDemo||'Sample task','result'));p('The next step only plays an execution animation. It will not run a script, modify files or change system settings.');const row=el('div',null,'two');content.append(row);button('Approve demo',()=>{const label=pendingDemo;pendingDemo=null;closePanel();runDemoTask(label);},'primary',row);button('Deny',()=>{log('Demo denied');pendingDemo=null;stop();},'danger',row);
+          }
+        }else if(key==='file'){
+          if(selectedFile){section('LOCAL TEXT EXTRACT');content.append(el('div',selectedFile.name,'result'));p(selectedFile.count+' words · '+selectedFile.size+' bytes');content.append(el('div',selectedFile.excerpt,'result'));button('Read excerpt aloud',()=>triggerResponse(selectedFile.excerpt.slice(0,350)));notice.textContent='Extractive preview, not an AI-generated summary. The file stays in page memory.';}else p('No text file selected.');button('Choose text file',chooseFile,'primary');
+        }else if(key==='search'){
+          p('Spoken search query:');content.append(el('div',lastTranscript||'No query','result'));if(lastTranscript){const a=el('a','Open search in browser','action');a.href='https://www.google.com/search?q='+encodeURIComponent(lastTranscript);a.target='_blank';a.rel='noopener noreferrer';content.append(a);}button('Speak another query',()=>{searchIntent=true;startVoiceCommand(true);});notice.textContent='Opening search sends the query to the search provider.';
+        }else if(key==='help'||key==='about'){
+          p('R.O.B.I.N. / SINGULARITY · V3');p('Click core: eight agent modules. Long press or right-click core: this command hub. Click a moon or sensor for details.');p('Ctrl + Space: listen · Esc: stop · E: Eclipse · M: radial menu · H: history · D: Deep Sleep · 1–8: select open radial item.');button('State laboratory',()=>route('demo'));button('Session history',()=>route('history'));button('Power & sleep',()=>route('sleep'));button('Privacy & permissions',()=>route('security'));button('Task monitor',()=>route('tasks'));button('Local model bridge',()=>route('models'));button('Emergency stop',()=>stop(),'danger');
+        }else if(groups[key]){
+          p(key==='web'?'Use a spoken query, then explicitly open the search. Other research functions need a local model.':'Agent module ready for a native backend. Available preview actions are marked below.');
+          if(key==='apps'||key==='notes')button('Choose local text file / preview',chooseFile,'primary');
+          if(key==='web')button('Speak search query',()=>{searchIntent=true;startVoiceCommand(true);},'primary');
+          groups[key].forEach(n=>button(n,()=>{
+            if(n==='Resource analysis'||n==='Thermal monitor')return route('guardian');if(n==='Power profile'||n==='Battery optimization')return route('sleep');if(n==='Storage analysis')return route('metric',telemetryNodes[4]);if(n==='Document'||n==='Selected file')return chooseFile();if(n==='Quick search'){searchIntent=true;return startVoiceCommand(true);}offline(n);
+          }));
+          if(key==='script'){button('Preview permission flow',()=>requestDemo('Example script — visual only'));button('Execution history',()=>route('history'));}
+          if(key==='system'){button('Power & sleep',()=>route('sleep'));button('Local AI models',()=>route('models'));button('Privacy & permissions',()=>route('security'));button('State laboratory',()=>route('demo'));}
+          notice.textContent='OS and AI actions are not executed in this standalone preview.';
+        }
+        // ROBIN BRIDGE: panels ask the local backend for their live data.
+        window.dispatchEvent(new CustomEvent('robin:panel',{detail:{key}}));
+      }
+      function offline(name){
+        // ROBIN BRIDGE: every module action is a real job on the local agent.
+        const handled = window.robinBridge && window.robinBridge.request(name, panelKey);
+        log((handled ? 'Requested: ' : 'Requested (offline): ') + name);
+        notice.textContent = handled ? 'Sent to the local agent.' : name + ' needs the local backend, which did not answer.';
+        window.dispatchEvent(new CustomEvent('robin:request',{detail:{action:name,preview:!handled}}));
+      }
+      function drawMetricGraph(c,item){const x=c.getContext('2d'),w=c.width,h=c.height;for(let i=1;i<5;i++){x.strokeStyle='#b491df25';x.beginPath();x.moveTo(0,i*h/5);x.lineTo(w,i*h/5);x.stroke();}const a=item.samples;let points=a.map((v,i)=>[a.length===1?w/2:i*w/(a.length-1),h-10-v*(h-20)/100]);if(points.length===1)points=[[0,points[0][1]],[w,points[0][1]]];x.beginPath();points.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py));x.lineTo(w,h);x.lineTo(0,h);x.closePath();const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#b88bf240');g.addColorStop(1,'#b88bf200');x.fillStyle=g;x.fill();x.beginPath();points.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py));x.strokeStyle='#d9baff';x.lineWidth=2;x.stroke();}
+      function setTranscript(t){clearTimeout(transcriptTimer);$('transcript').textContent=t; if(t)transcriptTimer=setTimeout(()=>$('transcript').textContent='',11000);}
+      function stopMic(){micEpoch++;clearTimeout(micTimer);if(micStream)micStream.getTracks().forEach(t=>t.stop());micStream=null;analyser=null;micData=null;micLevel=0;if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}}
+      function stop(close=true){window.robinBridge&&window.robinBridge.stop();voiceEpoch++;clearFlowTimer();clearTimeout(demoTimer);demoTimer=null;taskProgress=0;pendingDemo=null;searchIntent=false;if(recognition){const r=recognition;recognition=null;try{r.abort()}catch{}}stopMic();if(window.speechSynthesis)speechSynthesis.cancel();state.menuOpen=false;setTranscript('');setMode('idle',baseStatus());if(close)closePanel();}
+      function wake(){if(sleep){sleep=false;if(state.eclipseMode)toggleEclipse();}setMode('idle',baseStatus());}
+      function toggleSleep(){if(sleep){wake();return;}stop(false);sleep=true;if(!state.eclipseMode)toggleEclipse();setMode('idle',baseStatus());log('Deep Sleep enabled');}
+      function previewMode(mode){stop(false);wake();closePanel();setMode(mode,'STATE LAB // '+mode.toUpperCase());if(mode==='executing')taskProgress=48;log('Preview state: '+mode);demoTimer=setTimeout(()=>{taskProgress=0;setMode('idle',baseStatus());},5200);}
+      function requestDemo(name){stop(false);wake();pendingDemo=name;setMode('permission','DEMO // AWAITING AUTHORIZATION');openPanel('permission',null,true);}
+      function runDemoTask(label){log('Demo approved: '+label);setMode('executing','DEMO // EXECUTING VISUAL TASK');let start=performance.now();function tick(){taskProgress=Math.min(100,(performance.now()-start)/40);statusWhisper.textContent='DEMO // EXECUTION '+Math.floor(taskProgress)+'%';if(taskProgress<100){demoTimer=setTimeout(tick,120);}else{log('Demo animation completed; no OS changes');setMode('success','DEMO // COMPLETE — NO DEVICE CHANGES');demoTimer=setTimeout(()=>{taskProgress=0;setMode('idle',baseStatus());},2200);}}tick();}
+      async function calibrateMic(){stop(false);wake();closePanel();if(!navigator.mediaDevices?.getUserMedia){setMode('error','MICROPHONE API UNAVAILABLE');return;}const token=++micEpoch;try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});if(token!==micEpoch){stream.getTracks().forEach(t=>t.stop());return;}micStream=stream;audioContext=new (window.AudioContext||window.webkitAudioContext)();await audioContext.resume();if(token!==micEpoch)return;analyser=audioContext.createAnalyser();analyser.fftSize=256;audioContext.createMediaStreamSource(stream).connect(analyser);micData=new Uint8Array(analyser.fftSize);setMode('listening','LIVE MIC CALIBRATION // SPEAK NORMALLY');log('Microphone calibration started');micTimer=setTimeout(()=>{stopMic();setMode('success','MIC CALIBRATION COMPLETE');demoTimer=setTimeout(()=>setMode('idle',baseStatus()),1800);},8000);}catch(e){stopMic();setMode('error','MICROPHONE UNAVAILABLE / PERMISSION DENIED');log('Mic calibration unavailable');}}
+      function chooseFile(){ $('filePicker').value='';$('filePicker').click(); }
+      $('filePicker').onchange=async e=>{const f=e.target.files[0];if(!f)return;stop(false);wake();if(f.size>2*1024*1024){notice.textContent='Choose a text file under 2 MB.';return;}const epoch=voiceEpoch;setMode('scanning','LOCAL FILE // READING');try{const text=await f.text();if(epoch!==voiceEpoch)return;const clean=text.replace(/\s+/g,' ').trim();selectedFile={name:f.name,size:f.size,count:clean?clean.split(/\s+/).length:0,excerpt:clean.slice(0,750)+(clean.length>750?'…':'')||'(Empty file)'};log('Opened local text file: '+f.name);window.dispatchEvent(new CustomEvent('robin:file',{detail:{name:f.name,excerpt:selectedFile.excerpt}}));setMode('success','LOCAL FILE // EXTRACT READY');openPanel('file');demoTimer=setTimeout(()=>setMode('idle',baseStatus()),2200);}catch{setMode('error','FILE READ FAILED');}};
+      radialMenuItems.forEach((m,i)=>{m.action=()=>openPanel(['voice','apps','web','script','system','optimize','notes','mute'][i]);});
+      $('closePanel').onclick=()=>closePanel();$('backPanel').onclick=()=>{const previous=panelStack.pop();if(previous){[panelKey,metricItem]=previous;$('backPanel').hidden=!panelStack.length;if(pendingDemo){pendingDemo=null;setMode('idle',baseStatus());}renderPanel();}};
+      $('wakeBadge').onclick=()=>{if(sleep)wake();openPanel('voice');};
+      // Native host integration surface. No automatic connections or privileged actions.
+      window.RobinUI=Object.freeze({receive(message){if(!message||typeof message!=='object')return false;if(message.type==='state'&&Object.hasOwn(PALETTES,message.mode)){setMode(message.mode,String(message.label||('HOST // '+message.mode)).slice(0,180));return true;}if(message.type==='transcript'){setTranscript(String(message.text||'').slice(0,500));return true;}return false;}});
+      // ROBIN BRIDGE: the primitives the local backend drives.
+      window.robinSpeak=triggerResponse;window.robinSetMode=setMode;window.robinOpenPanel=openPanel;window.robinSetTranscript=setTranscript;
+      log('Singularity V3 initialized · standalone preview');
+      let orbitNodeScreenPos = [];
+      let telemetryHitBoxes = [];
+      let menuHitBoxes = [];
+      let alertTimeout = null;
+
+      function toggleEclipse() {
+        state.eclipseMode = !state.eclipseMode;
+        document.body.classList.toggle('eclipse-active', state.eclipseMode);
+        eclipseToggle.classList.toggle('active', state.eclipseMode);
+        eclipseLabel.textContent = state.eclipseMode ? 'ECLIPSE: ON' : 'ECLIPSE';
+        if (state.mode === 'idle') statusWhisper.textContent = baseStatus();
+      }
+
+      eclipseToggle.addEventListener('click',()=>{if(sleep)wake();else toggleEclipse();});
+
+      function showMicroAlert(text, duration = 4000, isThermalAlert = true) {
+        if (state.eclipseMode) return;
+        microAlert.textContent = text;
+        microAlert.classList.add('visible');
+        state.alertActive = isThermalAlert;
+        if (alertTimeout) clearTimeout(alertTimeout);
+        alertTimeout = setTimeout(() => {
+          microAlert.classList.remove('visible');
+          state.alertActive = false;
+        }, duration);
+      }
+
+      const noiseCanvas = document.createElement('canvas');
+      noiseCanvas.width = 160;
+      noiseCanvas.height = 160;
+      const nCtx = noiseCanvas.getContext('2d');
+      const imgData = nCtx.createImageData(160, 160);
+      for (let i = 0; i < imgData.data.length; i += 4) {
+        const v = Math.random() * 255;
+        imgData.data[i] = 216;
+        imgData.data[i + 1] = 180;
+        imgData.data[i + 2] = 254;
+        imgData.data[i + 3] = v > 180 ? 14 : 0;
+      }
+      nCtx.putImageData(imgData, 0, 0);
+      const noisePattern = ctx.createPattern(noiseCanvas, 'repeat');
+
+      function resize() {
+        state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+        state.width = window.innerWidth;
+        state.height = window.innerHeight;
+        canvas.width = state.width * state.dpr;
+        canvas.height = state.height * state.dpr;
+        ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+      }
+
+      window.addEventListener('resize', resize);
+      resize();
+
+      setInterval(() => {
+        if(sleep||document.hidden)return;
+        // ROBIN BRIDGE: real sensors feed these nodes. The random walk stays
+        // only as a fallback for when the local backend is not answering.
+        if(!(window.robinTelemetry&&window.robinTelemetry(telemetryNodes,state))){
+          const loadBoost = state.mode === 'thinking' ? 14 : state.mode === 'listening' ? 8 : 0;
+          telemetryNodes.forEach(n => {
+            if (n.id === 'disk') {
+              n.temp = Math.max(33, Math.min(44, Math.round(n.temp + (Math.random() * 2 - 1))));
+            } else {
+              const deltaU = Math.round(Math.random() * 6 - 3);
+              n.usage = Math.max(8, Math.min(96, n.usage + deltaU + (loadBoost ? 1 : 0)));
+              const baseTemp = n.id.startsWith('gpu') ? 42 : 38;
+              n.temp = Math.round(baseTemp + (n.usage / 100) * 28 + (Math.random() * 2 - 1));
+            }
+          });
+        }
+        telemetryNodes.forEach(n=>{if(n.usage!=null){n.samples.push(n.usage);if(n.samples.length>40)n.samples.shift();}});
+        if(panelKey==='metric'&&!panel.hidden){const nums=content.querySelectorAll('.metricbox strong');if(nums.length===2){nums[0].textContent=metricItem.usage==null?'—':metricItem.usage+'%';nums[1].textContent=metricItem.temp==null?'—':metricItem.temp+'°C';const g=content.querySelector('.graph');if(g){g.getContext('2d').clearRect(0,0,g.width,g.height);drawMetricGraph(g,metricItem);}}}
+        if(!window.robinLive)state.wifiPct = Math.max(82, Math.min(99, Math.round(state.wifiPct + (Math.random() * 2 - 1))));
+
+        const gpu1 = telemetryNodes[2];
+        const gpuLimit = window.robinGpuLimit || 64;
+        if (gpu1.temp != null && gpu1.temp >= gpuLimit && !state.alertActive && !state.menuOpen) {
+          showMicroAlert(`▲ THERMAL WATCH: ${gpu1.label} AT ${gpu1.temp}°C`, 4500, true);
+        }
+      }, 2800);
+
+      function getBaseRadius() {
+        return Math.max(36,Math.min(state.height*.218,state.width*(state.width<640?.155:.215), (state.height-110)*.29));
+      }
+
+      function updatePointer(clientX, clientY) {
+        const cx = state.width / 2;
+        const cy = state.height * 0.46;
+        const baseR = getBaseRadius();
+        const dx = clientX - cx;
+        const dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+
+        state.targetMouseX = Math.max(-1, Math.min(1, dx / (state.width * 0.42)));
+        state.targetMouseY = Math.max(-1, Math.min(1, dy / (state.height * 0.42)));
+        state.pointerAngle = Math.atan2(dy, dx);
+        state.isHoveringOrb = dist < baseR * 1.45;
+
+        state.hoveredMenuIndex = -1;
+        if (state.menuOpen) {
+          menuHitBoxes.forEach((box, idx) => {
+            if (Math.hypot(clientX - box.x, clientY - box.y) <= box.r) {
+              state.hoveredMenuIndex = idx;
+            }
+          });
+          state.hoveredNodeIndex = -1;
+          state.hoveredTelemetryIndex = -1;
+          return;
+        }
+
+        state.hoveredNodeIndex = -1;
+        orbitNodeScreenPos.forEach((pos, idx) => {
+          if (Math.hypot(clientX - pos.x, clientY - pos.y) < 17 && (pos.z>=0 || Math.hypot(pos.x-cx,pos.y-cy)>baseR*1.08)) {
+            state.hoveredNodeIndex = idx;
+          }
+        });
+
+        state.hoveredTelemetryIndex = -1;
+        telemetryHitBoxes.forEach((box, idx) => {
+          if (clientX >= box.x1 && clientX <= box.x2 && clientY >= box.y1 && clientY <= box.y2) {
+            state.hoveredTelemetryIndex = idx;
+          }
+        });
+      }
+
+      window.addEventListener('mousemove', e => updatePointer(e.clientX, e.clientY));
+      window.addEventListener('touchmove', e => {
+        if (e.touches[0]) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+
+      window.addEventListener('mouseleave', () => {
+        state.targetMouseX = 0;
+        state.targetMouseY = 0;
+        state.isHoveringOrb = false;
+        state.hoveredNodeIndex = -1;
+        state.hoveredTelemetryIndex = -1;
+        state.hoveredMenuIndex = -1;
+      });
+
+      function clearFlowTimer() {
+        if (state.flowTimer) {
+          clearTimeout(state.flowTimer);
+          state.flowTimer = null;
+        }
+      }
+
+      function setMode(newMode, whisperText) {
+        state.mode = newMode;statusWhisper.textContent = whisperText;
+        document.body.dataset.mode=newMode;
+      }
+      function runThinkingThenSpeak(replyText, thinkingMs = 700) {
+        clearFlowTimer();setMode('thinking','R.O.B.I.N. // THINKING');state.flowTimer=setTimeout(()=>triggerResponse(replyText),thinkingMs);
+      }
+      function triggerResponse(text){
+        clearFlowTimer();clearTimeout(demoTimer);stopMic();if(recognition){const r=recognition;recognition=null;try{r.abort()}catch{}}
+        const epoch=++voiceEpoch;if(window.speechSynthesis)speechSynthesis.cancel();
+        const voices=window.speechSynthesis?speechSynthesis.getVoices().filter(v=>v.lang.startsWith(language.slice(0,2))&&(v.localService||browserConsent)):[];
+        const v=voices.find(v=>v.voiceURI===speechVoice)||voices.find(v=>/female|samantha|victoria|karen|zira|google us english|salma|hoda/i.test(v.name))||voices[0];
+        setTranscript(text);log('Response: '+text.slice(0,180));
+        if(!state.voiceEnabled||!v){setMode('idle',state.voiceEnabled?'TEXT RESPONSE // NO PERMITTED VOICE AVAILABLE':baseStatus());return;}
+        setMode('speaking','R.O.B.I.N. // SPEAKING');const finish=()=>{if(epoch===voiceEpoch){clearFlowTimer();setMode('idle',baseStatus());}};
+        try{const u=new SpeechSynthesisUtterance(text);u.voice=v;u.lang=language;u.rate=voiceRate;u.pitch=1.04;u.onend=finish;u.onerror=finish;speechSynthesis.speak(u);state.flowTimer=setTimeout(finish,Math.min(45000,Math.max(5000,text.length*130)));}catch{finish();}
+      }
+      function startVoiceCommand(asSearch=false){
+        stop(false);wake();searchIntent=asSearch;
+        // ROBIN BRIDGE: record here, transcribe on this machine with Whisper.
+        if(!asSearch&&window.robinBridge&&window.robinBridge.listen())return;
+        if(!browserConsent){openPanel('voice');notice.textContent='Enable browser speech consent, then start listening.';if(asSearch){button('Start spoken search',()=>startVoiceCommand(true),'primary');}return;}
+        const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){setMode('error','BROWSER SPEECH RECOGNITION UNAVAILABLE');return;}
+        closePanel();try{const r=new SR();recognition=r;r.lang=language;r.interimResults=true;r.continuous=false;setMode('listening','R.O.B.I.N. // LISTENING · BROWSER SPEECH');
+          r.onresult=e=>{if(recognition!==r)return;const t=e.results[e.results.length-1];setTranscript(t[0].transcript);if(!t.isFinal)return;const q=t[0].transcript.trim();lastTranscript=q;log('Heard: '+q);recognition=null;try{r.stop()}catch{}if(searchIntent){searchIntent=false;setMode('idle',baseStatus());openPanel('search');return;}const lower=q.toLowerCase();if(/\bstop\b/.test(lower)){stop();return;}if(/\b(status|temperature|battery)\b/.test(lower)){const reply=`Simulated readings only. CPU at ${telemetryNodes[0].usage} percent.`;runThinkingThenSpeak(reply);return;}if(/\b(history)\b/.test(lower)){openPanel('history');setMode('idle',baseStatus());return;}if(/\b(eclipse)\b/.test(lower)){toggleEclipse();setMode('idle',baseStatus());return;}window.dispatchEvent(new CustomEvent('robin:request',{detail:{action:'voice',text:q,preview:true}}));runThinkingThenSpeak('I heard you. The local AI model is not connected.');};
+          r.onerror=e=>{if(recognition===r){recognition=null;setMode('error','VOICE // '+e.error.toUpperCase());log('Speech error: '+e.error);}};
+          r.onend=()=>{if(recognition===r){recognition=null;if(state.mode==='listening')setMode('idle',baseStatus());}};r.start();
+        }catch(e){recognition=null;setMode('error','VOICE START FAILED');}
+      }
+      function toggleMenu(){if(sleep){wake();return;}if(!panel.hidden)closePanel(false);state.menuOpen=!state.menuOpen;statusWhisper.textContent=state.menuOpen?'ORBITAL COMMAND // SELECT A MODULE':baseStatus();}
+      window.addEventListener('keydown',e=>{if(e.repeat)return;if(e.key==='Escape'){e.preventDefault();stop();return;}if(e.ctrlKey&&e.code==='Space'){e.preventDefault();startVoiceCommand();return;}if(/INPUT|SELECT|TEXTAREA|BUTTON|A/.test(e.target.tagName)&&e.target!==canvas)return;if(e.key.toLowerCase()==='e'){if(sleep){wake();return;}toggleEclipse();}if(e.key.toLowerCase()==='m'||(e.target===canvas&&['Enter',' '].includes(e.key))){e.preventDefault();toggleMenu();}if(e.key.toLowerCase()==='h')openPanel('history');if(e.key.toLowerCase()==='d')toggleSleep();if(e.key==='?'||e.key.toLowerCase()==='i')openPanel('help');if(state.menuOpen&&/^[1-8]$/.test(e.key)){state.menuOpen=false;radialMenuItems[+e.key-1].action();}});
+      let pressStart=null,pressTimer=null,suppressClick=false;
+      function coreHit(x,y){return Math.hypot(x-state.width/2,y-state.height*.46)<getBaseRadius()*.86;}
+      canvas.addEventListener('pointerdown',e=>{suppressClick=false;if(e.button!==0||!coreHit(e.clientX,e.clientY)||sleep)return;pressStart=[e.clientX,e.clientY];pressTimer=setTimeout(()=>{if(pressStart){suppressClick=true;panelAnchor={x:e.clientX,y:e.clientY};openPanel('help');}},650);});
+      canvas.addEventListener('pointermove',e=>{if(pressStart&&Math.hypot(e.clientX-pressStart[0],e.clientY-pressStart[1])>12){clearTimeout(pressTimer);pressStart=null;}});
+      ['pointerup','pointercancel','pointerleave'].forEach(k=>canvas.addEventListener(k,()=>{clearTimeout(pressTimer);pressStart=null;}));
+      canvas.addEventListener('contextmenu',e=>{if(coreHit(e.clientX,e.clientY)){e.preventDefault();panelAnchor={x:e.clientX,y:e.clientY};openPanel('help');}});
+      canvas.addEventListener('click',e=>{
+        if(suppressClick){suppressClick=false;return;}if(sleep){wake();return;}updatePointer(e.clientX,e.clientY);panelAnchor={x:e.clientX,y:e.clientY};
+        if(!panel.hidden){closePanel(false);return;}
+        if(state.menuOpen){if(state.hoveredMenuIndex!==-1){const chosen=radialMenuItems[state.hoveredMenuIndex];state.menuOpen=false;state.orbitRipple=.9;chosen.action();return;}toggleMenu();return;}
+        if(!state.eclipseMode&&state.hoveredNodeIndex!==-1){state.orbitRipple=1;openPanel(state.hoveredNodeIndex===0?'guardian':'memory');return;}
+        if(!state.eclipseMode&&state.hoveredTelemetryIndex!==-1){state.orbitRipple=.75;openPanel('metric',telemetryNodes[state.hoveredTelemetryIndex]);return;}
+        if(coreHit(e.clientX,e.clientY)){toggleMenu();}
+      });
+      document.addEventListener('visibilitychange',()=>{if(document.hidden&& (recognition||micStream))stop(false);});
+
+      function lerpRGB(cur, target, factor) {
+        cur[0] += (target[0] - cur[0]) * factor;
+        cur[1] += (target[1] - cur[1]) * factor;
+        cur[2] += (target[2] - cur[2]) * factor;
+      }
+
+      function rgbStr(c, a = 1) {
+        return `rgba(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])}, ${a})`;
+      }
+
+      function drawPrecisionTicks(cx, cy, radius, count, majorEvery, lenMinor, lenMajor, color, alpha) {
+        if (alpha <= 0.01) return;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.strokeStyle = color;
+        for (let i = 0; i < count; i++) {
+          const angle = (i / count) * Math.PI * 2;
+          const isMajor = i % majorEvery === 0;
+          const len = isMajor ? lenMajor : lenMinor;
+          ctx.globalAlpha = isMajor ? alpha : alpha * 0.45;
+          ctx.lineWidth = isMajor ? 1.25 : 0.75;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(angle) * (radius - len), Math.sin(angle) * (radius - len));
+          ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function getOrbitPoint(cx, cy, rx, ry, tilt, angle) {
+        const lx = Math.cos(angle) * rx;
+        const ly = Math.sin(angle) * ry;
+        const cosT = Math.cos(tilt);
+        const sinT = Math.sin(tilt);
+        return {
+          x: cx + lx * cosT - ly * sinT,
+          y: cy + lx * sinT + ly * cosT,
+          z: Math.sin(angle)
+        };
+      }
+
+      function drawOrbitHalf(cx, cy, rx, ry, tilt, isFront, ripple, visibility, colorArr) {
+        if (visibility <= 0.01) return;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(tilt);
+        ctx.beginPath();
+        if (isFront) {
+          ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
+        } else {
+          ctx.ellipse(0, 0, rx, ry, 0, Math.PI, Math.PI * 2);
+        }
+        const baseAlpha = isFront ? 0.34 : 0.14;
+        ctx.strokeStyle = rgbStr(colorArr, (baseAlpha + ripple * 0.35 + state.hoverStrength * 0.12) * visibility);
+        ctx.lineWidth = isFront ? (1.4 + ripple * 1.2) : 0.9;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Glass Refraction specular arc helper
+      function drawGlassRefraction(cx, cy, radius, angle, span, alpha) {
+        if (alpha <= 0.01) return;
+        ctx.save();
+        const grad = ctx.createRadialGradient(
+          cx + Math.cos(angle) * radius,
+          cy + Math.sin(angle) * radius,
+          2,
+          cx + Math.cos(angle) * radius,
+          cy + Math.sin(angle) * radius,
+          radius * 0.7
+        );
+        grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+        grad.addColorStop(0.5, rgbStr(state.curAccent, alpha * 0.5));
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, angle - span, angle + span);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Optical additions use Canvas only, preserving the original orbital layers.
+      function arcStroke(x,y,r,a,b,color,width=1){ctx.beginPath();ctx.arc(x,y,r,a,b);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();}
+      function drawLensAssembly(x,y,r,dim){
+        ctx.save();ctx.translate(x,y);const p=state.pointerAngle;
+        const g=ctx.createRadialGradient(-r*.17,-r*.22,r*.16,0,0,r*1.06);g.addColorStop(0,rgbStr(state.curSecondary,.055*dim));g.addColorStop(.67,'rgba(6,3,15,.35)');g.addColorStop(.89,rgbStr(state.curSecondary,.09*dim));g.addColorStop(.965,rgbStr(state.curPrimary,.16*dim));g.addColorStop(1,'rgba(3,1,8,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r*1.06,0,Math.PI*2);ctx.fill();
+        const edge=ctx.createLinearGradient(-r,-r,r,r);edge.addColorStop(0,'rgba(255,244,255,.45)');edge.addColorStop(.26,rgbStr(state.curPrimary,.11));edge.addColorStop(.64,rgbStr(state.curPrimary,.06));edge.addColorStop(1,rgbStr(state.curAccent,.35));ctx.globalAlpha=dim;
+        arcStroke(0,0,r*1.035,0,Math.PI*2,edge,.8);arcStroke(0,0,r*1.014,0,Math.PI*2,rgbStr(state.curPrimary,.15),.6);
+        // Two fixed, bevelled highlights and an adaptive optical reflection.
+        arcStroke(0,0,r*1.032,-2.83,-1.87,rgbStr(state.curAccent,.39),1.3);arcStroke(0,0,r*1.028,.33,1.12,rgbStr(state.curPrimary,.35),1.2);
+        for(let i=0;i<12;i++){const a=i*Math.PI/6;arcStroke(0,0,r*1.065,a-.03,a+.03,rgbStr(state.curPrimary,.20),1);}
+        const reflection=ctx.createLinearGradient(Math.cos(p)*r,Math.sin(p)*r,-Math.cos(p)*r,-Math.sin(p)*r);reflection.addColorStop(0,'rgba(255,245,255,.29)');reflection.addColorStop(.32,rgbStr(state.curAccent,.08));reflection.addColorStop(.62,'rgba(0,0,0,0)');ctx.beginPath();ctx.arc(0,0,r*.985,p-.42,p+.42);ctx.strokeStyle=reflection;ctx.lineWidth=3;ctx.stroke();ctx.restore();
+      }
+      function drawCoreOptics(x,y,r,dim){
+        ctx.save();ctx.translate(x,y);ctx.globalAlpha=dim;const a=state.pointerAngle;
+        const volume=ctx.createRadialGradient(-r*.28,-r*.35,r*.035,0,0,r);volume.addColorStop(0,rgbStr(state.curAccent,.22));volume.addColorStop(.30,rgbStr(state.curPrimary,.08));volume.addColorStop(.68,'rgba(9,4,24,.18)');volume.addColorStop(.89,'rgba(5,2,13,.55)');volume.addColorStop(.97,rgbStr(state.curAccent,.22));volume.addColorStop(1,'rgba(3,1,8,0)');ctx.fillStyle=volume;ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();
+        ctx.save();ctx.beginPath();ctx.arc(0,0,r*.94,0,Math.PI*2);ctx.clip();const flare=ctx.createLinearGradient(-r,-r,r,r);flare.addColorStop(0,'rgba(255,247,255,.10)');flare.addColorStop(.28,'rgba(255,247,255,.025)');flare.addColorStop(.51,'rgba(255,247,255,0)');ctx.beginPath();ctx.ellipse(-r*.18,-r*.23,r*.84,r*.34,-.6,0,Math.PI*2);ctx.fillStyle=flare;ctx.fill();ctx.restore();
+        arcStroke(0,0,r*.98,0,Math.PI*2,rgbStr(state.curPrimary,.24),.65);arcStroke(0,0,r*.94,-2.78,-1.60,'rgba(255,243,255,.38)',1);arcStroke(0,0,r*.94,.37,1.13,rgbStr(state.curAccent,.26),.9);
+        const neural=state.thinkEnergy; if(neural>.02){ctx.save();ctx.beginPath();ctx.arc(0,0,r*.83,0,Math.PI*2);ctx.clip();for(let k=0;k<13;k++){const phi=k*Math.PI*2/13;const t=state.time;const p0=phi+t*.18,p1=phi+.95+Math.sin(t*1.3+k)*.35;ctx.beginPath();ctx.moveTo(Math.cos(p0)*r*.28,Math.sin(p0)*r*.28);ctx.bezierCurveTo(Math.cos(p1)*r*.65,Math.sin(p1)*r*.65,Math.cos(phi-.65)*r*.82,Math.sin(phi-.65)*r*.82,Math.cos(phi)*r*.91,Math.sin(phi)*r*.91);ctx.strokeStyle=rgbStr(state.curAccent,(.12+.13*Math.sin(t*2+k)**2)*neural);ctx.lineWidth=.7;ctx.stroke();const u=(t*.45+k*.13)%1,rr=r*(.26+.6*u),aa=phi+Math.sin(u*Math.PI)*.45;ctx.beginPath();ctx.arc(Math.cos(aa)*rr,Math.sin(aa)*rr,1.3,0,Math.PI*2);ctx.fillStyle=rgbStr(state.curAccent,neural*.8*(1-u));ctx.fill();}ctx.restore();}
+        ctx.restore();
+      }
+      function drawStateDetails(x,y,r,dim){ctx.save();ctx.globalAlpha=dim;const t=state.time;
+        if(state.mode==='scanning'){ctx.save();ctx.translate(x,y);ctx.rotate(t*1.5);const g=ctx.createConicGradient(-.55,0,0);g.addColorStop(0,'rgba(45,212,191,0)');g.addColorStop(.08,'rgba(45,212,191,.13)');g.addColorStop(.09,'rgba(45,212,191,0)');g.addColorStop(1,'rgba(45,212,191,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r*.93,0,Math.PI*2);ctx.fill();ctx.restore();}
+        if(state.mode==='permission'){for(let i=0;i<4;i++)arcStroke(x,y,r*1.11,i*Math.PI/2+.14,i*Math.PI/2+.44,rgbStr(state.curAccent,.75),2);}
+        if(state.mode==='executing'){arcStroke(x,y,r*1.10,-Math.PI/2,-Math.PI/2+Math.PI*2*(taskProgress||30)/100,rgbStr(state.curAccent,.72),2);}
+        if(state.mode==='success'||state.mode==='error'){const f=.46+.2*Math.sin(t*4);arcStroke(x,y,r*1.08,0,Math.PI*2,rgbStr(state.curAccent,f),1.8);}
+        ctx.restore();}
+      const iconPaths=[['M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3','M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3 M8 22h8'],['M3 7h7l2 2h9v11H3Z','M3 7V4h7l2 3'],['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18','M3 12h18 M12 3C7 8 7 16 12 21 M12 3c5 5 5 13 0 18'],['M4 5h16v14H4Z','M7 9l4 3-4 3 M13 15h4'],['M4 5h16v12H4Z','M8 21h8 M12 17v4 M7 9h10 M7 12h6'],['M13 2L5 14h6l-1 8 9-13h-7Z'],['M6 3h8l4 4v14H6Z','M14 3v5h4 M9 12h6 M9 16h6'],['M3 9h4l5-4v14l-5-4H3Z','M15 9q4 3 0 6 M18 6q7 6 0 12']];
+      function drawMenuIcon(i,x,y,size,active){ctx.save();ctx.translate(x-size/2,y-size/2);ctx.scale(size/24,size/24);ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=1.5;ctx.strokeStyle=active?'#fff':rgbStr(state.curAccent,.92);const paths=i===7&&!state.voiceEnabled?['M3 9h4l5-4v14l-5-4H3Z','M16 9l5 6 M21 9l-5 6']:iconPaths[i];paths.forEach(d=>ctx.stroke(new Path2D(d)));ctx.restore();}
+      function drawPanelLink(x,y,r){if(panel.hidden||state.width<=950)return;const rect=panel.getBoundingClientRect(),right=panel.dataset.side!=='left';const end=right?rect.left:rect.right;const yy=Math.max(rect.top+30,Math.min(rect.bottom-30,panelAnchor?panelAnchor.y:y));const ax=x+(right?1:-1)*r*1.43,ay=y+(yy-y)*.22;const middle=end+(right?-1:1)*20;if((right&&middle<ax)||(!right&&middle>ax))return;ctx.save();ctx.strokeStyle=rgbStr(state.curPrimary,.32);ctx.lineWidth=.8;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(middle,yy);ctx.lineTo(end,yy);ctx.stroke();ctx.beginPath();ctx.arc(ax,ay,2.2,0,Math.PI*2);ctx.fillStyle=rgbStr(state.curAccent,.7);ctx.fill();ctx.restore();}
+
+      function render(now) {
+        if (document.hidden || now-state.lastFrame < (sleep ? 190 : state.eclipseMode ? 62 : state.mode==='idle' ? 30 : 15)) { requestAnimationFrame(render); return; }
+        const dt = Math.min((now - state.lastFrame) / 1000, 0.2);
+        state.lastFrame = now;
+        if (state.mode !== 'idle' && !motionReduced) state.time += dt;
+        if(analyser&&micData){analyser.getByteTimeDomainData(micData);let sum=0;for(const v of micData)sum+=((v-128)/128)**2;micLevel=micLevel*.7+Math.min(1,Math.sqrt(sum/micData.length)*5)*.3;}
+
+        state.mouseX += (state.targetMouseX - state.mouseX) * 0.08;
+        state.mouseY += (state.targetMouseY - state.mouseY) * 0.08;
+        state.hoverStrength += ((state.isHoveringOrb ? 1 : 0) - state.hoverStrength) * 0.08;
+        state.menuFocus += ((state.menuOpen ? 1 : 0) - state.menuFocus) * 0.12;
+        state.eclipseLevel += ((state.eclipseMode ? 1 : 0) - state.eclipseLevel) * 0.06;
+
+        state.listenEnergy += ((state.mode === 'listening' ? 1 : 0) - state.listenEnergy) * 0.08;
+        state.thinkEnergy += ((['thinking','executing','scanning'].includes(state.mode) ? 1 : 0) - state.thinkEnergy) * 0.1;
+        state.speakEnergy += ((state.mode === 'speaking' ? 1 : 0) - state.speakEnergy) * 0.1;
+        state.orbitRipple = Math.max(0, state.orbitRipple - dt * 1.4);
+
+        const targetPalKey = state.alertActive && state.mode === 'idle'
+          ? 'alert'
+          : PALETTES[state.mode] ? state.mode : 'idle';
+        const targetPal = PALETTES[targetPalKey];
+        lerpRGB(state.curPrimary, targetPal.primary, 0.07);
+        lerpRGB(state.curSecondary, targetPal.secondary, 0.07);
+        lerpRGB(state.curAccent, targetPal.accent, 0.07);
+
+        // Eclipse mode dims outer telemetry & rings smoothly unless menu is open
+        const eclipseDim = 1 - state.eclipseLevel * 0.88;
+        const bgVisibility = (1 - state.menuFocus) * eclipseDim * (panel.hidden?1:.64);
+
+        const orbitSpeed = 0.28 + state.hoverStrength * 0.18 + state.listenEnergy * 0.35 + state.thinkEnergy * 0.75 + state.orbitRipple * 0.6;
+        if(!sleep&&!motionReduced)state.orbitPhase += dt * orbitSpeed;
+
+        if (!motionReduced && ['thinking','scanning','executing'].includes(state.mode)) {
+          state.ringAngleOffset += dt * 1.15;
+        } else if (state.mode === 'listening') {
+          state.ringAngleOffset += dt * 0.35;
+        } else if (state.mode === 'speaking') {
+          state.ringAngleOffset += dt * 0.22;
+        }
+
+        const w = state.width;
+        const h = state.height;
+        ctx.clearRect(0, 0, w, h);
+
+        const baseCx = w / 2;
+        const baseCy = h * 0.46;
+        const R = getBaseRadius();
+
+        const px = (depth) => baseCx + state.mouseX * depth * 22;
+        const py = (depth) => baseCy + state.mouseY * depth * 22;
+
+        // LAYER -1: NEBULA MIST (Soft deep-space clouds)
+        const nebulaVis = (1 - state.eclipseLevel * 0.75) * (1 - state.menuFocus * 0.4);
+        if (nebulaVis > 0.02) {
+          nebulaClouds.forEach(cloud => {
+            const nx = px(cloud.depth) + cloud.ox * R * 2.2;
+            const ny = py(cloud.depth) + cloud.oy * R * 2.2;
+            const nr = R * cloud.rScale;
+            const ng = ctx.createRadialGradient(nx, ny, 4, nx, ny, nr);
+            ng.addColorStop(0, `rgba(${cloud.color[0]}, ${cloud.color[1]}, ${cloud.color[2]}, ${cloud.alpha * nebulaVis})`);
+            ng.addColorStop(0.55, `rgba(${cloud.color[0]}, ${cloud.color[1]}, ${cloud.color[2]}, ${cloud.alpha * 0.35 * nebulaVis})`);
+            ng.addColorStop(1, 'rgba(3, 1, 8, 0)');
+            ctx.fillStyle = ng;
+            ctx.beginPath();
+            ctx.arc(nx, ny, nr, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+
+        // LAYER 0: STARFIELD
+        const starDim = (1 - state.menuFocus * 0.55) * (1 - state.eclipseLevel * 0.45);
+        stars.forEach(s => {
+          let sx = s.x * w + state.mouseX * s.depth * 18;
+          let sy = s.y * h + state.mouseY * s.depth * 18;
+          const dx=sx-baseCx,dy=sy-baseCy,dd=Math.hypot(dx,dy);if(dd>R*.8&&dd<R*1.6){const lens=R*.055*Math.exp(-Math.pow((dd-R*1.15)/(R*.22),2));sx+=dx/dd*lens;sy+=dy/dd*lens;}
+          const twinkle = state.mode === 'idle' ? 0.92 : 0.85 + 0.15 * Math.sin(state.time * 0.8 + s.twinkleOffset);
+          ctx.globalAlpha = s.alpha * twinkle * starDim;
+          ctx.fillStyle = s.tint;
+          ctx.beginPath();
+          ctx.arc(sx, sy, s.size, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+
+        const breath = state.mode === 'idle' ? 0.5 : Math.sin(state.time * 0.9) * 0.5 + 0.5;
+        const thinkPulse = state.thinkEnergy * (Math.sin(state.time * 4.5) * 0.5 + 0.5);
+        const speakPulse = state.speakEnergy * (Math.sin(state.time * 14) * 0.5 + Math.cos(state.time * 9.5) * 0.5) * 0.12;
+
+        const orbitCx = px(0.1);
+        const orbitCy = py(0.1);
+        const orbitRx = R * 1.65;
+        const orbitRy = R * (0.41 + state.mouseY * 0.12);
+        const orbitTilt = -0.32 + state.mouseX * 0.12;
+
+        orbitNodeScreenPos = orbitNodes.map(node => {
+          const angle = state.orbitPhase + node.offset;
+          return {
+            ...getOrbitPoint(orbitCx, orbitCy, orbitRx, orbitRy, orbitTilt, angle),
+            node
+          };
+        });
+
+        // LAYER 1: ADAPTIVE OUTER HALO (Eclipse dims halo into a quiet lunar rim)
+        const hX = px(-0.6);
+        const hY = py(-0.6);
+        const haloR = R * (1.9 + state.hoverStrength * 0.08 + state.listenEnergy * 0.1 + thinkPulse * 0.12 + state.menuFocus * 0.18);
+        const haloStrength = 1 - state.eclipseLevel * 0.62;
+        const haloGrad = ctx.createRadialGradient(hX, hY, R * 0.25, hX, hY, haloR);
+        haloGrad.addColorStop(0, rgbStr(state.curPrimary, (0.24 + state.hoverStrength * 0.08 + breath * 0.03 + thinkPulse * 0.1) * haloStrength));
+        haloGrad.addColorStop(0.45, rgbStr(state.curSecondary, (0.14 + state.listenEnergy * 0.06) * haloStrength));
+        haloGrad.addColorStop(0.75, rgbStr(state.curSecondary, 0.04 * haloStrength));
+        haloGrad.addColorStop(1, 'rgba(3, 1, 8, 0)');
+        ctx.fillStyle = haloGrad;
+        ctx.beginPath();
+        ctx.arc(hX, hY, haloR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // BACK HALF OF PLANETARY ORBIT
+        drawOrbitHalf(orbitCx, orbitCy, orbitRx, orbitRy, orbitTilt, false, state.orbitRipple, bgVisibility, state.curPrimary);
+        if (bgVisibility > 0.02) {
+          orbitNodeScreenPos.forEach((pos, idx) => {
+            if (pos.z < 0) {
+              const isHov = state.hoveredNodeIndex === idx;
+              ctx.save();
+              ctx.beginPath();
+              ctx.arc(pos.x, pos.y, pos.node.radius * (isHov ? 1.35 : 0.85), 0, Math.PI * 2);
+              ctx.fillStyle = rgbStr(state.curAccent, 1);
+              ctx.globalAlpha = (isHov ? 0.95 : 0.55) * bgVisibility;
+              ctx.fill();
+              ctx.restore();
+            }
+          });
+        }
+
+        // LAYER 2: OUTER CALIBRATION RING + BATTERY/WI-FI ARCS + HARDWARE TELEMETRY
+        const oX = px(-0.25);
+        const oY = py(-0.25);
+        const outerR = R * (1.22 + state.menuFocus * 0.14);
+        const ringEclipseAlpha = 1 - state.eclipseLevel * 0.72;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(oX, oY, outerR, 0, Math.PI * 2);
+        ctx.strokeStyle = rgbStr(state.curPrimary, (0.14 + state.hoverStrength * 0.1 + state.menuFocus * 0.12) * ringEclipseAlpha);
+        ctx.lineWidth = state.menuFocus > 0.1 ? (10 - state.menuFocus * 7) : 10;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(oX, oY, outerR + 5, 0, Math.PI * 2);
+        ctx.strokeStyle = rgbStr(state.curPrimary, (0.22 + state.hoverStrength * 0.15) * ringEclipseAlpha);
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+
+        // Glass Refraction Glint on outer ring
+        drawGlassRefraction(oX, oY, outerR + 5, state.pointerAngle + 0.4, 0.55, (0.28 + state.hoverStrength * 0.3) * ringEclipseAlpha);
+
+        drawPrecisionTicks(oX, oY, outerR + 4, 120, 10, 4, 9, rgbStr(state.curPrimary, 1), (0.48 + state.hoverStrength * 0.25) * (0.25 + 0.75 * bgVisibility));
+
+        if (bgVisibility > 0.04) {
+          ctx.save();
+          ctx.globalAlpha = bgVisibility;
+
+          // TOP MICRO-ARC: LAPTOP BATTERY
+          const batSpan = 0.56;
+          const batStart = -Math.PI / 2 - batSpan / 2;
+          const batEnd = -Math.PI / 2 + batSpan / 2;
+          const batArcR = outerR + 14;
+
+          ctx.beginPath();
+          ctx.arc(oX, oY, batArcR, batStart, batEnd);
+          ctx.strokeStyle = rgbStr(state.curPrimary, 0.18);
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(oX, oY, batArcR, batStart, batStart + batSpan * ((state.batteryPct || 0) / 100));
+          ctx.strokeStyle = rgbStr(state.curAccent, 0.82);
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+
+          ctx.font = '400 9px "Cascadia Mono", Consolas, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.fillStyle = rgbStr(state.curPrimary, 0.72);
+          ctx.fillText(state.batteryPct == null ? 'BAT —' : `BAT ${state.batteryPct}%`, oX, oY - batArcR - 6);
+
+          // BOTTOM MICRO-ARC: WI-FI SIGNAL
+          const netSpan = 0.56;
+          const netStart = Math.PI / 2 - netSpan / 2;
+          const netEnd = Math.PI / 2 + netSpan / 2;
+          const netArcR = outerR + 14;
+
+          ctx.beginPath();
+          ctx.arc(oX, oY, netArcR, netStart, netEnd);
+          ctx.strokeStyle = rgbStr(state.curPrimary, 0.18);
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(oX, oY, netArcR, netStart, netStart + netSpan * ((state.wifiPct || 0) / 100));
+          ctx.strokeStyle = rgbStr(state.curPrimary, 0.82);
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+
+          ctx.textBaseline = 'top';
+          ctx.fillStyle = rgbStr(state.curPrimary, 0.72);
+          ctx.fillText(state.wifiPct == null ? 'WI-FI —' : `WI-FI ${state.wifiPct}%`, oX, oY + netArcR + 6);
+
+          // HARDWARE TELEMETRY NODES
+          telemetryHitBoxes = [];
+          const isCompact = w < 640;
+          const leaderLen = isCompact ? 18 : 30;
+          const shelfLen = isCompact ? 14 : 26;
+
+          telemetryNodes.forEach((node, idx) => {
+            const isHov = state.hoveredTelemetryIndex === idx;
+            const cosA = Math.cos(node.angle);
+            const sinA = Math.sin(node.angle);
+            const isRight = cosA >= 0;
+
+            const ax = oX + cosA * (outerR + 6);
+            const ay = oY + sinA * (outerR + 6);
+            const ex = oX + cosA * (outerR + leaderLen);
+            const ey = oY + sinA * (outerR + leaderLen);
+            const tx = ex + (isRight ? shelfLen : -shelfLen);
+            const ty = ey;
+
+            ctx.font = isHov ? '500 13px "Cascadia Mono", Consolas, monospace' : '400 11px "Cascadia Mono", Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = isHov ? '#ffffff' : rgbStr(state.curPrimary, 0.82);
+            ctx.fillText(node.symbol, ax + cosA * 7, ay + sinA * 7);
+
+            ctx.beginPath();
+            ctx.moveTo(ax + cosA * 12, ay + sinA * 12);
+            ctx.lineTo(ex, ey);
+            ctx.lineTo(tx, ty);
+            ctx.strokeStyle = isHov ? rgbStr(state.curAccent, 0.9) : rgbStr(state.curPrimary, 0.34);
+            ctx.lineWidth = isHov ? 1.2 : 0.8;
+            ctx.stroke();
+
+            const textX = tx + (isRight ? 6 : -6);
+            ctx.textAlign = isRight ? 'left' : 'right';
+
+            ctx.font = `500 ${isCompact ? 9.5 : 10.5}px "Cascadia Mono", Consolas, monospace`;
+            ctx.fillStyle = isHov ? '#ffffff' : 'rgba(233, 213, 255, 0.9)';
+            ctx.fillText(`${node.label} ${node.usage == null ? '—' : node.usage + '%'}`, textX, ty - 6);
+
+            ctx.font = `400 ${isCompact ? 8.5 : 9.5}px "Cascadia Mono", Consolas, monospace`;
+            const limit = window.robinGpuLimit || 64;
+            const tempColor = node.temp != null && node.temp >= limit ? 'rgba(251, 146, 60, 0.95)' : rgbStr(state.curPrimary, 0.72);
+            ctx.fillStyle = isHov ? rgbStr(state.curAccent, 1) : tempColor;
+            ctx.fillText(node.temp == null ? '—' : `${node.temp}°C`, textX, ty + 6);
+
+            const barW = isCompact ? 38 : 48;
+            const barX = isRight ? textX : textX - barW;
+            const barY = ty + 13;
+            ctx.fillStyle = rgbStr(state.curPrimary, 0.16);
+            ctx.fillRect(barX, barY, barW, 2);
+            ctx.fillStyle = isHov ? rgbStr(state.curAccent, 1) : rgbStr(state.curPrimary, 0.68);
+            ctx.fillRect(barX, barY, barW * ((node.usage || 0) / 100), 2);
+
+            telemetryHitBoxes.push({
+              x1: Math.min(ax, isRight ? textX : textX - 80) - 8,
+              x2: Math.max(ax, isRight ? textX + 80 : textX) + 8,
+              y1: ty - 18,
+              y2: ty + 22
+            });
+          });
+          ctx.restore();
+        } else {
+          telemetryHitBoxes = [];
+        }
+
+        ctx.beginPath();
+        ctx.arc(oX, oY, outerR + 5, state.pointerAngle - 0.28, state.pointerAngle + 0.28);
+        ctx.strokeStyle = rgbStr(state.curAccent, (0.25 + state.hoverStrength * 0.55) * bgVisibility);
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+
+        drawLensAssembly(px(.07),py(.07),R,ringEclipseAlpha);
+        // LAYER 3: MID SEGMENTED GLASS RING + GLASS REFRACTION
+        const mX = px(0.2);
+        const mY = py(0.2);
+        const midR = R * 0.95;
+
+        ctx.save();
+        ctx.translate(mX, mY);
+        ctx.rotate(state.ringAngleOffset * 0.8 + state.mouseX * 0.12);
+
+        ctx.beginPath();
+        ctx.arc(0, 0, midR, 0, Math.PI * 2);
+        ctx.strokeStyle = rgbStr(state.curSecondary, 0.2 * (0.35 + 0.65 * bgVisibility));
+        ctx.lineWidth = 14;
+        ctx.stroke();
+
+        const segments = [
+          { start: 0.15, end: 1.35, alpha: 0.45, width: 2.2 },
+          { start: 1.75, end: 2.9, alpha: 0.28, width: 1.4 },
+          { start: 3.3, end: 4.55, alpha: 0.45, width: 2.2 },
+          { start: 4.95, end: 5.95, alpha: 0.28, width: 1.4 }
+        ];
+        segments.forEach(seg => {
+          ctx.beginPath();
+          ctx.arc(0, 0, midR, seg.start, seg.end);
+          ctx.strokeStyle = rgbStr(state.curPrimary, (seg.alpha + state.hoverStrength * 0.2 + state.thinkEnergy * 0.25) * (0.3 + 0.7 * bgVisibility));
+          ctx.lineWidth = seg.width;
+          ctx.stroke();
+        });
+
+        drawPrecisionTicks(0, 0, midR - 6, 72, 6, 3, 6, rgbStr(state.curPrimary, 1), 0.35 * (0.3 + 0.7 * bgVisibility));
+        ctx.restore();
+
+        // Glass Refraction opposite specular highlight on mid ring
+        drawGlassRefraction(mX, mY, midR + 7, state.pointerAngle - Math.PI * 0.85, 0.48, (0.24 + state.hoverStrength * 0.28) * ringEclipseAlpha);
+
+        // LAYER 4: INNER APERTURE RING, THINKING ARCS & AUDIO WAVEFORM
+        const iX = px(0.55);
+        const iY = py(0.55);
+        const innerR = R * 0.71;
+
+        ctx.save();
+        ctx.translate(iX, iY);
+        ctx.beginPath();
+        ctx.arc(0, 0, innerR, 0, Math.PI * 2);
+        ctx.strokeStyle = rgbStr(state.curAccent, (0.24 + state.listenEnergy * 0.25 + state.thinkEnergy * 0.2) * (0.4 + 0.6 * ringEclipseAlpha));
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        if (state.thinkEnergy > 0.02) {
+          const sweepA = state.time * 2.8;
+          ctx.beginPath();
+          ctx.arc(0, 0, innerR + 6, sweepA, sweepA + 1.4);
+          ctx.strokeStyle = rgbStr(state.curAccent, 0.88 * state.thinkEnergy);
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+
+          const sweepB = -state.time * 2.1;
+          ctx.beginPath();
+          ctx.arc(0, 0, innerR - 6, sweepB, sweepB + 1.1);
+          ctx.strokeStyle = rgbStr(state.curPrimary, 0.75 * state.thinkEnergy);
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+
+          for (let k = 0; k < 3; k++) {
+            const sa = sweepA + (k * Math.PI * 2) / 3;
+            ctx.beginPath();
+            ctx.arc(Math.cos(sa) * (innerR + 6), Math.sin(sa) * (innerR + 6), 2.5, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255, 255, 255, ${state.thinkEnergy})`;
+            ctx.fill();
+          }
+        }
+
+        const activeWave = Math.max(state.listenEnergy, state.speakEnergy);
+        if (activeWave > 0.02) {
+          ctx.beginPath();
+          const pts = 96;
+          for (let j = 0; j <= pts; j++) {
+            const a = (j / pts) * Math.PI * 2;
+            const wave =
+              Math.sin(a * 6 + state.time * 6) * (analyser ? 1 + micLevel*12 : 4) * state.listenEnergy +
+              Math.cos(a * 10 - state.time * 11) * 7 * state.speakEnergy;
+            const rWave = innerR + wave;
+            const x = Math.cos(a) * rWave;
+            const y = Math.sin(a) * rWave;
+            if (j === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.closePath();
+          ctx.strokeStyle = rgbStr(state.curAccent, 0.65 * activeWave);
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // LAYER 5: SOFT LUMINOUS INNER CORE + CORE VOICE HALO + ROBIN NAME
+        const cX = px(0.85);
+        const cY = py(0.85);
+        const coreR = R * (0.56 + speakPulse * 0.18 + thinkPulse * 0.05 + state.hoverStrength * 0.02);
+        const coreLum = 1 - state.eclipseLevel * 0.55;
+
+        const coreGrad = ctx.createRadialGradient(
+          cX - coreR * 0.14 + state.mouseX * 5,
+          cY - coreR * 0.14 + state.mouseY * 5,
+          coreR * 0.06,
+          cX,
+          cY,
+          coreR
+        );
+        coreGrad.addColorStop(0, rgbStr(state.curPrimary, (0.54 + breath * 0.08 + thinkPulse * 0.15) * coreLum));
+        coreGrad.addColorStop(0.45, rgbStr(state.curSecondary, (0.4 + state.hoverStrength * 0.12) * coreLum));
+        coreGrad.addColorStop(0.8, rgbStr(state.curSecondary, (0.18 + state.listenEnergy * 0.12) * coreLum));
+        coreGrad.addColorStop(1, 'rgba(59, 7, 100, 0)');
+
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(cX, cY, coreR, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (noisePattern) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cX, cY, coreR * 0.88, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.fillStyle = noisePattern;
+          ctx.globalAlpha = 0.45 * coreLum;
+          ctx.fillRect(cX - coreR, cY - coreR, coreR * 2, coreR * 2);
+          ctx.restore();
+        }
+
+        drawCoreOptics(cX,cY,coreR,coreLum);
+        // Core Glass Specular Rim
+        ctx.beginPath();
+        ctx.arc(cX, cY, coreR * 0.8, state.pointerAngle - 0.8, state.pointerAngle + 0.8);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.16 + state.hoverStrength * 0.25) * coreLum})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Silky Core Voice Halo around ROBIN name (active only during listening / speaking)
+        if (activeWave > 0.02) {
+          ctx.save();
+          ctx.translate(cX, cY);
+          for (let ring = 0; ring < 2; ring++) {
+            ctx.beginPath();
+            const haloPts = 72;
+            const baseHaloR = coreR * (0.58 + ring * 0.14);
+            for (let j = 0; j <= haloPts; j++) {
+              const a = (j / haloPts) * Math.PI * 2;
+              const amp = (analyser ? 1 + micLevel*(8+ring*3) : 2.5 + ring * 1.5) * state.listenEnergy + (4.5 + ring * 2) * state.speakEnergy;
+              const rSilk = baseHaloR + Math.sin(a * (4 + ring * 2) + state.time * (7 + ring * 3)) * amp;
+              const sx = Math.cos(a) * rSilk;
+              const sy = Math.sin(a) * rSilk;
+              if (j === 0) ctx.moveTo(sx, sy);
+              else ctx.lineTo(sx, sy);
+            }
+            ctx.closePath();
+            ctx.strokeStyle = rgbStr(state.curAccent, (0.52 - ring * 0.18) * activeWave);
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `500 ${Math.max(12, Math.round(R * 0.145))}px "Segoe UI", system-ui, sans-serif`;
+        ctx.shadowColor = rgbStr(state.curPrimary, 0.8 * coreLum);
+        ctx.shadowBlur = (14 + state.hoverStrength * 8 + thinkPulse * 10) * coreLum;
+        ctx.fillStyle = `rgba(250, 245, 255, ${0.95 - state.eclipseLevel * 0.35})`;
+        ctx.letterSpacing = `${Math.max(2,R*.025)}px`;ctx.fillText('ROBIN', cX, cY-1);ctx.letterSpacing='0px';ctx.shadowBlur=0;ctx.font=`${Math.max(7,Math.round(R*.042))}px monospace`;ctx.fillStyle=rgbStr(state.curAccent,.58*coreLum);ctx.fillText('N E U R A L   C O R E',cX,cY+R*.14);
+        ctx.restore();
+
+        drawStateDetails(iX,iY,innerR,ringEclipseAlpha);
+        // LAYER 6: FRONT HALF OF ORBIT & SATELLITES
+        drawOrbitHalf(orbitCx, orbitCy, orbitRx, orbitRy, orbitTilt, true, state.orbitRipple, bgVisibility, state.curPrimary);
+        if (bgVisibility > 0.02) {
+          orbitNodeScreenPos.forEach((pos, idx) => {
+            if (pos.z >= 0) {
+              const isHov = state.hoveredNodeIndex === idx;
+              ctx.save();
+              ctx.globalAlpha = bgVisibility;
+              const g = ctx.createRadialGradient(pos.x, pos.y, 1, pos.x, pos.y, pos.node.radius * 3.2);
+              g.addColorStop(0, rgbStr(state.curAccent, 1));
+              g.addColorStop(1, 'rgba(192, 132, 252, 0)');
+              ctx.fillStyle = g;
+              ctx.beginPath();
+              ctx.arc(pos.x, pos.y, pos.node.radius * (isHov ? 4 : 2.8), 0, Math.PI * 2);
+              ctx.fill();
+
+              ctx.beginPath();
+              ctx.arc(pos.x, pos.y, pos.node.radius * (isHov ? 1.45 : 1), 0, Math.PI * 2);
+              ctx.fillStyle = '#faf5ff';
+              ctx.fill();
+
+              if (isHov) {
+                ctx.font = '400 9px "Cascadia Mono", Consolas, monospace';
+                ctx.fillStyle = '#f5d0fe';
+                ctx.textAlign = 'center';
+                ctx.fillText(pos.node.name, pos.x, pos.y - 14);
+              }
+              ctx.restore();
+            }
+          });
+        }
+
+        // LAYER 7: CIRCULAR RADIAL AI AGENT MENU ALONG THE ORBIT RING
+        menuHitBoxes = [];
+        if (state.menuFocus > 0.02) {
+          const isCompact = w < 640;
+          const menuOrbitR = outerR + (isCompact ? 20 : 28) * state.menuFocus;
+          const nodeR = isCompact ? Math.max(15,R*.19) : 25;
+
+          ctx.save();
+          ctx.globalAlpha = state.menuFocus;
+
+          ctx.beginPath();
+          ctx.arc(oX, oY, menuOrbitR, 0, Math.PI * 2);
+          ctx.strokeStyle = rgbStr(state.curPrimary, 0.24);
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 6]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          radialMenuItems.forEach((item, idx) => {
+            const angle = (idx / radialMenuItems.length) * Math.PI * 2 - Math.PI / 2;
+            const nx = oX + Math.cos(angle) * menuOrbitR;
+            const ny = oY + Math.sin(angle) * menuOrbitR;
+            const isHov = state.hoveredMenuIndex === idx;
+
+            ctx.beginPath();
+            ctx.moveTo(oX + Math.cos(angle) * (midR + 6), oY + Math.sin(angle) * (midR + 6));
+            ctx.lineTo(nx, ny);
+            ctx.strokeStyle = isHov ? rgbStr(state.curAccent, 0.65) : rgbStr(state.curPrimary, 0.18);
+            ctx.lineWidth = isHov ? 1.2 : 0.75;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(nx, ny, nodeR * (isHov ? 1.12 : 1), 0, Math.PI * 2);
+            ctx.fillStyle = isHov ? rgbStr(state.curSecondary, 0.46) : 'rgba(12, 6, 26, 0.84)';
+            ctx.fill();
+            ctx.strokeStyle = isHov ? rgbStr(state.curAccent, 1) : rgbStr(state.curPrimary, 0.45);
+            ctx.lineWidth = isHov ? 1.8 : 1.1;
+            ctx.stroke();
+
+            if (isHov) {
+              ctx.shadowColor = rgbStr(state.curAccent, 0.6);
+              ctx.shadowBlur = 16;
+            } else {
+              ctx.shadowBlur = 0;
+            }
+
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = `${isCompact ? 13 : 16}px sans-serif`;
+            ctx.fillStyle = '#ffffff';
+            drawMenuIcon(idx,nx,ny,isCompact?18:22,isHov);
+            ctx.shadowBlur = 0;
+
+            const cosA = Math.cos(angle);
+            const sinA = Math.sin(angle);
+            const labelDist = nodeR + (isCompact ? 12 : 16);
+            const lx = nx + cosA * labelDist;
+            const ly = ny + sinA * labelDist;
+
+            ctx.font = `500 ${isCompact ? 8.5 : 10}px "Cascadia Mono", Consolas, monospace`;
+            if (Math.abs(cosA) < 0.25) {
+              ctx.textAlign = 'center';
+            } else {
+              ctx.textAlign = cosA > 0 ? 'left' : 'right';
+            }
+            ctx.fillStyle = isHov ? '#ffffff' : 'rgba(233, 213, 255, 0.9)';
+            ctx.fillText(item.label, lx, ly - (sinA > 0.5 ? -2 : 4));
+
+            if (!isCompact) {
+              ctx.font = '400 8.5px "Cascadia Mono", Consolas, monospace';
+              ctx.fillStyle = isHov ? rgbStr(state.curAccent, 1) : rgbStr(state.curPrimary, 0.65);
+              ctx.fillText(item.sub, lx, ly + (sinA > 0.5 ? 12 : 8));
+            }
+
+            menuHitBoxes.push({ x: nx, y: ny, r: nodeR + 12 });
+          });
+
+          ctx.restore();
+        }
+
+        drawPanelLink(baseCx,baseCy,R);
+        requestAnimationFrame(render);
+      }
+
+      requestAnimationFrame(render);
+    })();
+  </script>
+  <script src="/bridge.js"></script>
+</body>
+</html>
