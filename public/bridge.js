@@ -720,6 +720,24 @@
       panelContent().append(keyWrap);
       panelContent().append(el('p', 'The key stays on this machine, in the server. It is never sent back to this page.'));
 
+      section('VOICE');
+      let voiceNow = settings.voice || 'Emma';
+      let voiceList = [];
+      try {
+        const v = await fetch('/api/voice').then((r) => r.json());
+        voiceNow = v.tts?.voice || voiceNow;
+        voiceList = v.tts?.voices || [];
+      } catch {}
+      for (const name of voiceList) {
+        const inUse = name === voiceNow;
+        button(inUse ? `${name} · in use` : name, async () => {
+          await post('/api/settings', { voice: name });
+          refreshPanel();
+          const blob = await synth('Right then, Boss. This is how I sound.', 'normal');
+          if (blob) { hush(); await play(blob, speechRun); }
+        }, inUse ? 'primary' : 'module');
+      }
+
       section('WAKE WORD');
       const wk = await fetch('/api/wake').then((r) => r.json()).catch(() => ({ enabled: false, phrase: 'hey robin' }));
       button(wk.enabled ? `Wake word · on ("${wk.phrase}")` : `Wake word · off ("${wk.phrase}")`, async () => {

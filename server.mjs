@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { TOOL_SCHEMAS, executeTool } from './lib/tools.mjs';
 import { requiresApproval, blockedReason, describeRisk } from './lib/safety.mjs';
 import { streamChat, listModels, ollamaStatus } from './lib/ollama.mjs';
-import { sttStatus, transcribe, ttsStatus, speak, ensureVoice, ackAudio } from './lib/voice.mjs';
+import { sttStatus, transcribe, ttsStatus, speak, ensureVoice, ackAudio, VOICES } from './lib/voice.mjs';
 import { recall, recentJobs, recordJob, formatFacts, formatJobs, memorySnapshot } from './lib/memory.mjs';
 import { skillsIndex, ensureSkills, listSkills, SKILLS_DIR } from './lib/skills.mjs';
 import { loadSettings, saveSettings, publicSettings } from './lib/settings.mjs';
@@ -715,7 +715,7 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/voice') {
       const tts = await ttsStatus();
-      return json(res, 200, { stt: await sttStatus(), tts });
+      return json(res, 200, { stt: await sttStatus(), tts: { ...tts, voices: VOICES } });
     }
 
     if (url.pathname === '/api/tts' && req.method === 'POST') {
@@ -878,10 +878,37 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// A first run should not die on a model name that was never pulled. If the
+// configured model is missing, use one that is actually installed and say so
+// in the console; if Ollama has nothing at all, say what to pull.
+async function ensureModel() {
+  if (CFG.mock) return;
+  try {
+    const listed = await listModelsWithContext();
+    if (listed.error) {
+      console.log(`[robin] ollama is not answering (${listed.error}); start it with: ollama serve`);
+      return;
+    }
+    const ids = (listed.models || []).map((m) => m.id);
+    if (!ids.length) {
+      console.log('[robin] ollama has no models yet: ollama pull llama3.2:3b');
+      return;
+    }
+    const settings = await loadSettings();
+    if (ids.includes(settings.model)) return;
+    const pick = ids.find((id) => /llama3\.2:3b/.test(id)) || ids[0];
+    await saveSettings({ model: pick });
+    console.log(`[robin] ${settings.model} is not installed; using ${pick} (change it in the Models window)`);
+  } catch (err) {
+    console.log(`[robin] could not ask ollama for its models (${err?.message || err})`);
+  }
+}
+
 server.listen(CFG.port, CFG.host, () => {
   // Her voice is part of the install, not a setting to find: first run fetches
   // it into the data folder in the background. If it cannot, piper takes over.
   ensureVoice();
+  ensureModel();
   const line = `ROBIN  →  http://${CFG.host}:${CFG.port}`;
   console.log('\n  ' + line);
   console.log(`  model: ${CFG.model}${CFG.mock ? '  (وضع التجربة بدون Ollama)' : ''}`);
