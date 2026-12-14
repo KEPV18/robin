@@ -903,7 +903,7 @@
 
     es.addEventListener('approval_required', (e) => {
       const d = JSON.parse(e.data || '{}');
-      pending = { jobId: id, id: d.id, name: d.name, args: d.args, risk: d.risk };
+      pending = { jobId: id, id: d.id, name: d.name, args: d.args, risk: d.risk, canRemember:d.canRemember===true };
       setMode('permission', t('permission'));
       openPanel('permission');
       const j = jobs.get(id);
@@ -988,14 +988,14 @@
     }
   }
 
-  async function approve(ok) {
+  async function approve(ok,always=false) {
     if (!pending) return;
     const p = pending;
     try {
       const response = await fetch(`/api/jobs/${p.jobId}/approve`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id: p.id, approved: Boolean(ok) }),
+        body: JSON.stringify({ id: p.id, approved: Boolean(ok), always:ok===true && always===true && p.canRemember }),
       });
       const decision = await response.json();
       if (!response.ok || !decision.resolved) throw new Error(decision.error || 'Could not record the decision.');
@@ -1245,6 +1245,55 @@
     const composer=askRow(messages.length?'Continue this conversation':'Type your first message');
     if(!messages.length)composer.focus?.();
   }
+  function accessBadge(status){
+    const button=$('googleButton');
+    if(!button)return;
+    const all=status.mode==='all';
+    button.classList.toggle('all-access',all);
+    button.textContent=all?'GOOGLE · GITHUB · ALL ON':'GOOGLE · GITHUB';
+    button.title=all?'All desktop actions allowed. Click to change permissions.':'Connected accounts and permissions';
+  }
+  async function accessControls(epoch){
+    if(!desktop.accessRules)return;
+    const panel=panelContent();
+    const box=el('details',null,'access-controls');
+    const summary=el('summary','Permissions');
+    const body=el('div',null,'access-body');
+    box.append(summary,body);panel.append(box);
+    const modes={ask:'Ask every time',saved:'Saved permissions only',all:'Allow all desktop actions'};
+    let working=false;
+    async function edit(action,value){
+      if(working)return;
+      working=true;
+      try{
+        const status=await desktop.accessRules(action,value);
+        accessBadge(status);
+        if(epoch!==historyEpoch)return;
+        summary.textContent='Permissions · '+modes[status.mode];
+        body.replaceChildren();
+        for(const [key,label] of Object.entries(modes)){
+          const active=status.mode===key;
+          const control=button((active?'✓ ':'')+label,()=>edit('mode',key),
+            active?'primary':key==='all'?'danger':'module',body);
+          control.setAttribute('aria-pressed',String(active));
+          control.disabled=active;
+        }
+        const hint={
+          ask:'Saved rules are paused. Each desktop tool request needs a decision.',
+          saved:'Use Always allow to save an operation. Everything else needs a decision.',
+          all:'Automatic access is ON, including sending, editing and deleting data. Switch modes to limit access.'
+        };
+        body.append(el('p',hint[status.mode]),el('p','Covers connected accounts, browser actions and device tools. Screenshot sharing and agent engine approvals are separate.'));
+        body.append(el('div','SAVED OPERATIONS · '+status.rules.length,'eyebrow'));
+        for(const rule of status.rules){
+          button('Revoke · '+rule,()=>edit('revoke',rule),'module',body);
+        }
+        if(status.rules.length)button('Clear saved operations and return to saved mode',()=>edit('clear'),'danger',body);
+      }catch{note('Could not update desktop permissions. Close pending requests and retry.');}
+      finally{working=false;}
+    }
+    await edit('status');
+  }
   async function fillPanel(key) {
     const epoch=++historyEpoch;
     if(key==='quick' && desktop){lastPanel=key;return quickPanel();}
@@ -1456,6 +1505,7 @@
     }
 
     if (key === 'security') {
+      if(desktop)void accessControls(epoch);
       section('GOOGLE');
       if(!desktop)return note('Open the desktop app to connect accounts.');
       const preset=googlePreset;
@@ -1574,7 +1624,7 @@
         }
         block.append(el('p','Disconnect removes local access. Revoke grants in your Google account.'));
       }
-      block.append(el('p','Robin asks before each account action. Approved results go to your model.'));
+      block.append(el('p','Desktop permission settings apply to account actions. Results go to your model.'));
       section('GITHUB');
       if(status.github)block.append(el('p','✓ GitHub · Connected','connected-account'));
       controls.push(button(status.github?'Disconnect GitHub':'Connect GitHub',()=>link(status.github?'disconnect':'connect','github')));
@@ -1731,6 +1781,7 @@
       const google=$('googleButton');
       if(google && desktop.account){
         google.hidden=false;
+        desktop.accessRules?.('status').then(accessBadge).catch(()=>note('Desktop permissions unavailable.'));
         google.onclick=()=>{if(!pending && !deskPermission)openPanel('security');};
       }
       if(desktop.quick){

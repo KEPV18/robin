@@ -111,3 +111,11 @@ body.split-view:has(#sessionDock:not([hidden])) .hud-top-bar{top:65px}
 #hologram button.primary:disabled{opacity:.55;cursor:not-allowed}
 #sessionDock #sessionsButton{padding:4px 9px;text-align:left}
 #currentChatName{display:block;max-width:95px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:500 11px/15px system-ui,sans-serif;color:#d7b4ff}
+.access-controls{border:1px solid #bf97ff54;border-radius:11px;padding:10px;background:#28174070;color:#e4ceff}
+.access-controls summary{cursor:pointer;line-height:1.45;font-weight:600}
+.access-body{display:grid;gap:8px;margin-top:10px}
+#hologram .access-body button{overflow-wrap:anywhere;min-width:0}
+#hologram .access-body button[aria-pressed=true]{opacity:1;background:#743ab855}
+.robin-permission .decision-buttons{flex-wrap:wrap}
+.robin-permission .decision-buttons button{min-width:105px}
+#googleButton.all-access{border-color:#ffac75;color:#ffcd99;background:#50271e}

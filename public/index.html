@@ -399,7 +399,11 @@
         }else if(key==='permission'){
           const live=window.robinBridge&&window.robinBridge.pending();
           if(live){
-            section('LOCAL AUTHORIZATION');content.append(el('div',live.name,'eyebrow'));content.append(el('div',JSON.stringify(live.args||{},null,2),'result'));p(live.risk||'This step runs on this machine and waits for your decision.');const row=el('div',null,'two');content.append(row);button('Approve',()=>{closePanel();window.robinBridge.approve(true);},'primary',row);button('Deny',()=>{closePanel();window.robinBridge.approve(false);},'danger',row);
+            section('LOCAL AUTHORIZATION');content.append(el('div',live.name,'eyebrow'));content.append(el('div',JSON.stringify(live.args||{},null,2),'result'));p(live.risk||'This step runs on this machine and waits for your decision.');const row=el('div',null,'two');content.append(row);button('Allow once',()=>{closePanel();window.robinBridge.approve(true);},'primary',row);button('Deny',()=>{closePanel();window.robinBridge.approve(false);},'danger',row);
+            if(live.canRemember){
+              p('The agent engine can remember this command pattern across sessions. Desktop permission settings do not clear engine rules.');
+              button('Always allow',()=>{closePanel();window.robinBridge.approve(true,true);});
+            }
           }else{
           p('SIMULATED AUTHORIZATION');content.append(el('div',pendingDemo||'Sample task','result'));p('The next step only plays an execution animation. It will not run a script, modify files or change system settings.');const row=el('div',null,'two');content.append(row);button('Approve demo',()=>{const label=pendingDemo;pendingDemo=null;closePanel();runDemoTask(label);},'primary',row);button('Deny',()=>{log('Demo denied');pendingDemo=null;stop();},'danger',row);
           }

@@ -1,10 +1,5 @@
 const {app, BrowserWindow, WebContentsView, ipcMain, dialog, session} = require('electron');
-const {bounds,describe,Permissions,navigation}=require('./workspace.cjs');
-const permissions=new Permissions(info=>{
-  send('permission',info);
-  send('permissionState',!!info);
-  if(info && win && !win.isDestroyed() && win.isVisible()) win.webContents.focus();
-});
+const {bounds,describe,Permissions,navigation,AccessRules,permissionKey}=require('./workspace.cjs');
 const {spawn,execFile} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -13,6 +8,12 @@ const readline = require('node:readline');
 const data = process.env.ROBIN_DATA || path.join(app.getPath('home'), '.local/share/robin');
 const profile = process.env.ROBIN_AGENT_HOME || path.join(data, 'agent');
 const home = 'http://127.0.0.1:' + (process.env.ROBIN_PORT || 17170) + '/';
+const access=new AccessRules(profile);
+const permissions=new Permissions(info=>{
+  send('permission',info);
+  send('permissionState',!!info);
+  if(info && win && !win.isDestroyed() && win.isVisible()) win.webContents.focus();
+},access);
 const endpoint = path.join(profile, 'desktop.sock');
 const background=process.argv.includes('--robin-background');
 function reveal(){
@@ -295,7 +296,7 @@ async function tool(req,client) {
   const info=describe(req,tab,pageAction?new URL(url).origin:'');
   if(!info || info.detail.length>3000) return {error:'Invalid action or request too long'};
   if(pageAction && !permissions.queue.length) select(tab);
-  if(!await permissions.ask(info,client) || client.destroyed) return {error:'Denied or cancelled'};
+  if(!await permissions.ask(info,client,permissionKey(req,pageAction?new URL(url).origin:'')) || client.destroyed) return {error:'Denied or cancelled'};
   if(action==='screen') {send('toolVoice','screen');return screenPreview(client);}
   if(action==='device') return deviceInfo();
   if(action==='google'||action==='github') return account(req);
@@ -374,7 +375,22 @@ async function start(){
       return true;
     } catch {return false;}
   });
-  ipc('permissionDecision',(id,allow,choice)=>permissions.finish(id,allow===true,choice));
+  ipc('permissionDecision',(id,allow,choice,always)=>permissions.finish(id,allow===true,choice,always));
+  ipc('accessRules',async(action,value)=>{
+    if(action==='status')return access.snapshot();
+    if(!win.isVisible()||permissions.queue.length)throw Error('Finish the current request first.');
+    if(action==='revoke')return access.revoke(value);
+    if(action==='clear')return access.save('saved',[]);
+    if(action!=='mode')throw Error('Invalid permission setting');
+    if(value==='all' && access.mode!=='all'){
+      const accepted=await permissions.ask({title:'Allow all desktop actions?',
+        detail:'Robin can read, send, change or delete data in connected accounts and interact with any open site without asking.',
+        explanation:'Results can be sent to your selected model. This stays on after restart until you change it. Screenshot sharing and engine approvals remain separate.',
+        confirm:'Enable allow all'},win);
+      if(!accepted)return access.snapshot();
+    }
+    return access.save(value,access.rules);
+  });
   ipc('pageAction',action=>['back','forward','reload'].includes(action)?navigate({action}):'');
   ipc('open',open); ipc('select',select); ipc('close',close);
   ipc('sources',sources);
@@ -487,6 +503,10 @@ async function start(){
       result=await account(req);
     }
     finally{if(action==='connect')connecting=false;}
+    if(action==='disconnect' && result?.disconnected){
+      const group=typeof status[target]==='string'?status[target].split('+'):[target];
+      access.disconnect(group);
+    }
     if(target==='gmail_alerts' && !result.error){alerts.resetMail();void alerts.poll();}
     return result;
   });

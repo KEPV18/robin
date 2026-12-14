@@ -107,9 +107,10 @@ globalThis.fetch = async (url, options) => {
           controller.enqueue(token.slice(0, -9));
           controller.enqueue(token.slice(-9));
           done('Robin ✓');
-        } else if (state.prompt === 'needs approval' || state.prompt === 'cancel me') {
+        } else if (['needs approval','remember approval','cancel me'].includes(state.prompt)) {
           controller.enqueue(frame({
             event: 'approval.request', request_id: 'decision-1', execution_generation: 7,
+            choices:state.prompt==='remember approval'?['once','always','deny']:['once','deny'],
             command: 'echo fixture', description: 'Fixture approval',
           }));
         } else if (state.prompt === 'disconnect') {
@@ -197,12 +198,22 @@ test('Robin HTTP handlers and upstream run protocol', async (t) => {
     const changes = await json('/api/settings', { body: { provider: 'ollama', model: 'while-busy' } });
     assert.equal(changes.status, 409);
     assert.equal((await json(`/api/jobs/${id}/approve`, { body: { id: 'wrong', approved: true } })).status, 409);
+    assert.equal((await json(`/api/jobs/${id}/approve`,{body:{id:'decision-1',approved:true,always:true}})).status,409);
     const decision = await json(`/api/jobs/${id}/approve`, { body: { id: 'decision-1', approved: false } });
     assert.equal(decision.value.resolved, true);
     assert.deepEqual(decisions, [{ choice: 'deny', request_id: 'decision-1', execution_generation: 7 }]);
     const finishedEvents = await finished(id);
     assert.equal(finishedEvents.find((event) => event.type === 'approval_required').args.command, 'echo fixture');
     assert.equal(finishedEvents.at(-1).status, 'done');
+  });
+
+  await t.test('permanent approval is sent only when offered by the engine',async()=>{
+    const id=await job('remember approval');
+    await until(async () => (await json(`/api/jobs/${id}`)).value.job.status === 'waiting');
+    const response=await json(`/api/jobs/${id}/approve`,{body:{id:'decision-1',approved:true,always:true}});
+    assert.equal(response.value.resolved,true);
+    assert.deepEqual(decisions.at(-1),{choice:'always',request_id:'decision-1',execution_generation:7});
+    assert.equal((await finished(id)).find(event=>event.type==='approval_required').canRemember,true);
   });
 
   await t.test('cancels the upstream run and never records an interrupted stream as successful', async () => {

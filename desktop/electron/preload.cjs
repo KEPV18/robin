@@ -1,6 +1,7 @@
 const {contextBridge,ipcRenderer:ipc}=require('electron');
 const on=(channel,handler)=>ipc.on(channel,(_,value)=>handler(value));
 contextBridge.exposeInMainWorld('robinDesktop',{
+  accessRules:(action,value)=>ipc.invoke('accessRules',action,value),
   googleSignIn:fn=>on('googleSignIn',fn),
   githubStatus:fn=>{on('githubProgress',event=>{if(event.done)fn(event.success===true);});},
   chats:fn=>{on('chats',fn);},
@@ -111,6 +112,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     element(card,'h2',request.title).id='action-title';
     if(request.detail) element(card,'pre',request.detail);
     element(card,'p',request.explanation);
+    if(request.remember)element(card,'p','Always allow covers all requests for this operation, with any parameters. '+request.remember);
     let choice=0;
     if(request.images){
       const preview=element(card,'img');
@@ -124,13 +126,14 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
     const row=element(card,'div',null,'decision-buttons');
     let decided=false;
-    function decide(allow){
+    function decide(allow,always=false){
       if(decided) return;
       decided=true;
-      ipc.invoke('permissionDecision',request.id,allow,choice);
+      ipc.invoke('permissionDecision',request.id,allow,choice,always);
     }
     const deny=button(row,'Deny',()=>decide(false));
     button(row,request.confirm||'Allow once',()=>decide(true),true);
+    if(request.remember)button(row,'Always allow',()=>decide(true,true));
     card.oncancel=event=>{event.preventDefault();decide(false);};
     card.showModal();
     deny.focus();

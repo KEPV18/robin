@@ -204,8 +204,8 @@ async function runRobinJob(job) {
   for await (const event of streamRun(id, signal)) {
     if (signal.aborted) break;
     if (event.type === 'approval') {
-      job.pendingApproval = { requestId: event.requestId, generation: event.generation };
-      emitTo(job, 'approval_required', { id: event.requestId, name: event.name, args: event.args, risk: event.risk });
+      job.pendingApproval = { requestId: event.requestId, generation: event.generation, canRemember:event.canRemember };
+      emitTo(job, 'approval_required', { id: event.requestId, name: event.name, args: event.args, risk: event.risk, canRemember:event.canRemember });
     } else if (event.type === 'done') {
       if (!event.aborted && event.runtime) {
         const expected = ['ollama', 'openai-api', 'custom'].includes(selected.provider) ? 'custom' : selected.provider;
@@ -807,9 +807,12 @@ export async function handleRequest(req, res) {
         if (!pending || !pending.requestId || body.id !== pending.requestId || typeof body.approved !== 'boolean') {
           return json(res, 409, { error: 'This approval is no longer pending.' });
         }
+        if(body.always===true && (!pending.canRemember || !body.approved)){
+          return json(res,409,{error:'Permanent approval is unavailable for this operation.'});
+        }
         job.pendingApproval = null;
         try {
-          await agentApprove(job.agentRunId, { ...pending, approved: body.approved });
+          await agentApprove(job.agentRunId, { ...pending, approved: body.approved, always: body.always===true });
         } catch (err) {
           if (job.status === 'waiting' && !job.pendingApproval) job.pendingApproval = pending;
           return json(res, 502, { error: agentText(err.message) });

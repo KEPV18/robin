@@ -1,3 +1,4 @@
+const fs=require('node:fs');
 const {randomUUID}=require('node:crypto');
 
 function bounds(width,height) {
@@ -28,29 +29,96 @@ function describe(req,tab,origin) {
   };
 }
 
+// Only persist the operation, never request arguments, message bodies or query strings.
+function permissionKey(req,origin=''){
+  const {action,method,target}=req;
+  if(action==='google' && /^[a-z]+$/.test(target||'') && /^[a-zA-Z]\w*(\.\w+)*$/.test(method||''))
+    return 'Google · '+target+' · '+method;
+  if(action==='github' && ['GET','PUT','POST','DELETE','PATCH'].includes(method) &&
+      /^\/[a-zA-Z0-9_./-]+$/.test(target) && !target.includes('..'))
+    return 'GitHub · '+method+' '+target;
+  if(action==='device')return 'Device · system status';
+  if(action==='screen')return 'Screen · prepare local preview';
+  if(action==='list')return 'Browser · list tab titles';
+  if(action==='open'){
+    try{origin=new URL(target).origin;}catch{return null;}
+  }
+  if(['read','click','scroll','select','close','open','back','forward','reload'].includes(action) &&
+     /^https?:\/\//.test(origin))return 'Browser · '+action+' · '+origin;
+  return null;
+}
+
+class AccessRules {
+  constructor(profile){
+    this.path=require('node:path').join(profile,'desktop-permissions.json');
+    this.mode='saved';
+    this.rules=[];
+    try{
+      const data=JSON.parse(fs.readFileSync(this.path,'utf8'));
+      if(data.version===1 && ['ask','saved','all'].includes(data.mode) &&
+         Array.isArray(data.rules) && data.rules.every(rule=>typeof rule==='string')){
+        this.mode=data.mode;
+        this.rules=data.rules;
+      }
+    }catch(error){
+      if(error.code!=='ENOENT')this.mode='ask';
+    }
+  }
+  snapshot(){return {mode:this.mode,rules:[...this.rules]};}
+  save(mode,rules){
+    if(!['ask','saved','all'].includes(mode))throw Error('Invalid permission mode');
+    const tmp=this.path+'.'+randomUUID();
+    fs.writeFileSync(tmp,JSON.stringify({version:1,mode,rules}),{mode:0o600,flag:'wx'});
+    fs.renameSync(tmp,this.path);
+    this.mode=mode;
+    this.rules=rules;
+    return this.snapshot();
+  }
+  allows(key){
+    return !!key && (this.mode==='all'||this.mode==='saved'&&this.rules.includes(key));
+  }
+  remember(key){
+    if(!key || this.mode!=='saved')return false;
+    this.save('saved',[...new Set([...this.rules,key])]);
+    return true;
+  }
+  revoke(key){return this.save(this.mode,this.rules.filter(rule=>rule!==key));}
+  disconnect(targets){
+    const prefixes=targets.map(s=>s==='github'?'GitHub · ':'Google · '+s+' · ');
+    const next=this.rules.filter(key=>!prefixes.some(prefix=>key.startsWith(prefix)));
+    if(next.length!==this.rules.length)this.save(this.mode,next);
+  }
+}
+
 class Permissions {
-  constructor(send) {this.send=send;this.queue=[];}
-  ask(info,client) {
+  constructor(send,access=null) {this.access=access;this.send=send;this.queue=[];}
+  ask(info,client,key=null) {
     if(!info || client.destroyed || this.queue.length>=8) return Promise.resolve(false);
+    if(key && !info.images && this.access?.allows(key))return Promise.resolve(true);
+    const remember=key && !info.images && this.access?.mode==='saved'?key:null;
     return new Promise(resolve=>{
       const id=randomUUID();
       const cancel=()=>this.finish(id,false);
       const timer=setTimeout(cancel,85000);
       client.once('close',cancel);
-      this.queue.push({info:{...info,id},resolve:(allow,choice)=>{
+      this.queue.push({info:{...info,id,remember},resolve:(allow,choice,always)=>{
         clearTimeout(timer);
         client.removeListener('close',cancel);
         if(!allow || client.destroyed) return resolve(false);
+        if(always){
+          try{return resolve(!!remember && this.access.remember(remember));}
+          catch{return resolve(false);}
+        }
         if(!info.images) return resolve(true);
         resolve(Number.isInteger(choice) && info.images[choice] ? {choice} : false);
       }});
       if(this.queue.length===1) this.send(this.queue[0].info);
     });
   }
-  finish(id,allow,choice){
+  finish(id,allow,choice,always=false){
     const index=this.queue.findIndex(item=>item.info.id===id);
     if(index<0 || (allow && index!==0)) return false;
-    this.queue.splice(index,1)[0].resolve(allow===true,choice);
+    this.queue.splice(index,1)[0].resolve(allow===true,choice,always===true);
     if(index===0) this.send(this.queue[0]?.info || null);
     return true;
   }
@@ -87,4 +155,4 @@ function navigation(text) {
   if(named) return {action:'site',site:({'جوجل':'google','يوتيوب':'youtube','جيت هاب':'github'})[named[1]]||named[1]};
   return null;
 }
-module.exports={bounds,describe,Permissions,navigation};
+module.exports={AccessRules,permissionKey,bounds,describe,Permissions,navigation};

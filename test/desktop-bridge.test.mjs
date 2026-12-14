@@ -16,6 +16,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   let receive,changeState;
   const accounts=[],panels=[],edits=[],captions=[];
   let active='restored-chat',configured=true,allowChoose=false;
+  let policy={mode:'saved',rules:['Google · calendar · events.list']};
   const grants={gmail:false,drive:false,calendar:'calendar',docs:false,github:false,gmail_alerts:false};
   const ctx=vm.createContext({
     document,crypto,CustomEvent,dispatchEvent(){},setInterval(){},setTimeout(fn,ms){if(ms===1500)callbacks.ack=fn;},
@@ -28,6 +29,11 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
         edits.push([action,id,value]);
         if(['select','new'].includes(action))active=id;
         return {active,title:action==='new'?'':(action==='select'?'Past session':'My project'),last:'Saved caption'};
+      },
+      async accessRules(action,value){
+        if(action==='mode')policy.mode=value;
+        if(action==='revoke')policy.rules=policy.rules.filter(rule=>rule!==value);
+        return policy;
       },
       googleSignIn(fn){callbacks.googleSignIn=fn;},
       async account(action,target){
@@ -74,6 +80,12 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   callbacks['robin:panel']({detail:{key:'security'}});
   await tick();
   assert.equal(accounts.length,0);
+  await controls.find(item=>item.textContent==='Allow all desktop actions').click();
+  assert.match(nodes.get('googleButton').textContent,/ALL ON/);
+  await controls.findLast(item=>item.textContent==='Saved permissions only').click();
+  assert.doesNotMatch(nodes.get('googleButton').textContent,/ALL ON/);
+  await controls.findLast(item=>item.textContent==='Revoke · Google · calendar · events.list').click();
+  assert.equal(policy.rules.length,0);
   callbacks.googleSignIn();
   assert.match(audio.at(-1).say,/another screen/);
   const connect=controls.find(item=>item.textContent==='Connect Google');
