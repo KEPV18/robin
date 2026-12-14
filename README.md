@@ -1,266 +1,270 @@
-# ROBIN — مساعدة محلية على جهازك
+[العربية](README.ar.md) | **English**
 
-ROBIN مساعد شخصي شغال على جهازك انت: واجهة غامقة، كورة بتتحرك مع صوتك، وبتنفّذ شغل حقيقي — تقرا ملفاتك، تفتح التطبيقات، تصوّر الشاشة، تجيب حالة الجهاز، وتشغّل أوامر. الموديل والصوت كله محلي. مفيش سيرفر بره، مفيش اشتراك، ومفيش مفتاح API.
+# ROBIN - a local assistant on your own machine
 
-الواجهة هي ملف تصميم أحمد نفسه (`Singularity V3`) زي ما هو: نفس الشكل والخطوط والألوان والحركة. اللي عملناه إننا وصّلنا الملف بالوكيل المحلي عن طريق ملف واحد اسمه `public/bridge.js` — مفيش أي تغيير في شكل الواجهة، وكل الأرقام اللي عليها حقيقية من الجهاز.
+ROBIN is a personal assistant running on your own machine: a dark interface, an orb that moves with your voice, and it does real work - reads your files, opens applications, takes screenshots, reports the machine's status, and runs commands. The model and the voice are all local. No outside server, no subscription, no API key.
 
-الواجهة إنجليزي بالكامل: مفيش تبديل لغة ولا وضع عربي، زي ملفه بالظبط. (كلام ROBIN نفسه معاك بيتكلم بلغتك: لو كلّمتها عربي بترد عربي، وده مش جزء من الواجهة.)
+The interface is Ahmed's own design file (`Singularity V3`) as it is: the same look, fonts, colors and motion. What we did is connect that file to the local agent through one file called `public/bridge.js` - no change at all in how the interface looks, and every number on it is real, from the machine.
 
-![شاشة ROBIN الرئيسية](docs/idle.jpg)
+The interface is entirely English: no language switch and no Arabic mode, exactly like his file. (ROBIN's own speech with you speaks your language: if you talk to it in Arabic it answers in Arabic, and that is not part of the interface.)
 
-## المحتوى
+![ROBIN main screen](docs/idle.jpg)
 
-- [محتاج إيه قبل التشغيل](#محتاج-إيه-قبل-التشغيل)
-- [التشغيل](#التشغيل)
-- [تطبيق على الجهاز](#تطبيق-على-الجهاز)
-- [الشغل المتوازي ولوحة المهام](#الشغل-التوازي-ولوحة-المهام)
-- [الصوت](#الصوت)
-- [الأمان](#الأمان)
-- [الإعدادات](#الإعدادات)
-- [لو حصلت مشكلة](#لو-حصلت-مشكلة)
-- [اللي لسه مش موجود](#اللي-لسه-مش-موجود)
+## Contents
 
-## محتاج إيه قبل التشغيل
+- [What you need before running it](#what-you-need-before-running-it)
+- [Running it](#running-it)
+- [Desktop app](#desktop-app)
+- [Parallel work and tasks](#parallel-work-and-tasks)
+- [Voice](#voice)
+- [Safety](#safety)
+- [Settings](#settings)
+- [If something goes wrong](#if-something-goes-wrong)
+- [What is not there yet](#what-is-not-there-yet)
 
-| الحاجة | التفاصيل |
+## What you need before running it
+
+| Requirement | Details |
 |---|---|
-| لينكس | أي توزيعة فيها سطح مكتب |
-| Node.js | 20 أو أحدث — `node --version` |
-| Ollama | شغالة على `127.0.0.1:11434` |
-| موديل | `llama3.2:3b` — اللي بيعدّي شرط الـ64 ألف. `qwen3.5:4b` شغال في اللوب بتاعنا بس Hermes بيرفضه |
-| Python 3 | للصوت وكلمة التنبيه — بيثبّت اللي محتاجه لوحده في حسابك |
-| ffmpeg | لتحويل التسجيل — موجود في أغلب التوزيعات |
-| Whisper (اختياري) | `whisper-cli` من whisper.cpp أو `openai-whisper` — من غيره الكتابة بالصوت مش هتشتغل |
+| Linux | any distribution with a desktop |
+| Node.js | 20 or newer - `node --version` |
+| Ollama | running on `127.0.0.1:11434` |
+| Model | `llama3.2:3b` - the one that passes the 64k requirement. `qwen3.5:4b` works in our loop but Hermes rejects it |
+| Python 3 | for voice and the wake word - it installs what it needs by itself in your account |
+| ffmpeg | for converting the recording - present in most distributions |
+| Whisper (optional) | `whisper-cli` from whisper.cpp or `openai-whisper` - without it voice typing will not work |
 
-مفيش `npm install` للتطبيق نفسه. الواجهة والسيرفر بدون أي مكتبات خارجية.
+There is no `npm install` for the app itself. The interface and the server run with no external libraries.
 
-## التشغيل
+## Running it
 
-أول مرة، بالترتيب ده:
+First time, in this order:
 
 ```bash
-# ١. نزّل الموديل اللي بيعدّي شرط الـ64 ألف
+# 1. Pull the model that passes the 64k requirement
 ollama pull llama3.2:3b
 
-# ٢. شغّل Ollama بالطول المطلوب
+# 2. Run Ollama with the required length
 OLLAMA_CONTEXT_LENGTH=64000 ollama serve
 
-# ٣. اتأكد إن جهازك بيقدر عليه فعلاً — قياس، مش كلام
+# 3. Make sure your machine can actually handle it - a measurement, not a claim
 node tools/hermes-check.mjs
 ```
 
-`hermes-check` بيشغّل Hermes لو مش شغال، بيطلب مهمة تلات خطوات، بيوافق على أول خطوة زي ما الواجهة بتعمل، وبيطبع الوقت الحقيقي. لو حاجة مش مظبوطة بيطبع الخطأ نفسه زي ما رجع.
+`hermes-check` starts Hermes if it is not running, asks for a three-step task, approves the first step the way the interface does, and prints the real time. If something is not right it prints the error itself, as it came back.
 
 ```bash
-# ٤. شغّلها
+# 4. Run it
 cd robin
 node server.mjs
 ```
 
-وبعدين افتح `http://127.0.0.1:7070`.
+Then open `http://127.0.0.1:7070`.
 
-**أول تشغيل بيعمل حاجتين لوحده:** بينزّل صوت Kokoro (٣٥٥ ميجا) في مجلد الداتا، وبيثبّت مكتبته في حسابك من غير sudo. مش محتاج تعمل حاجة ولا تدوّر على ملف موديل. ولو النت قطع، بيقع على piper وبعدها على صوت المتصفح.
+**The first run does two things on its own:** it downloads the Kokoro voice (355 MB) into the data folder, and installs its library in your account without sudo. You do not need to do anything or go looking for a model file. And if the network drops, it falls back to piper and then to the browser voice.
 
-بموديل تاني: `ROBIN_MODEL=qwen3.5:4b node server.mjs`
-من غير موديل خالص (تجربة الواجهة): `ROBIN_MOCK=1 node server.mjs`
+With another model: `ROBIN_MODEL=qwen3.5:4b node server.mjs`
+With no model at all (trying out the interface): `ROBIN_MOCK=1 node server.mjs`
 
-## تطبيق على الجهاز
+## Desktop app
 
-عشان تفتحها من قائمة التطبيقات زي أي برنامج، ومن غير شرايط المتصفح:
+To open it from the applications menu like any program, and without browser chrome:
 
 ```bash
 ./desktop/install-desktop.sh
 ```
 
-السكربت بيحط:
+The script puts:
 
-- لانشر في `~/.local/bin/robin` بيشغّل السيرفر لو مش شغال، وبعدين يفتح نافذة التطبيق.
-- أيقونة في `~/.local/share/icons/robin.svg`.
-- ملف `robin.desktop` في قائمة التطبيقات باسم **ROBIN**.
+- a launcher in `~/.local/bin/robin` that starts the server if it is not running, then opens the app window.
+- an icon at `~/.local/share/icons/robin.svg`.
+- a `robin.desktop` file in the applications menu under the name **ROBIN**.
 
-بعد كده دوّر على ROBIN في القائمة، أو دوس عليه من سطح المكتب.
+After that look for ROBIN in the menu, or click it from the desktop.
 
-لو عايز نافذة Electron حقيقية بدل وضع `--app` بتاع المتصفح:
+If you want a real Electron window instead of the browser's `--app` mode:
 
 ```bash
 cd desktop/electron && npm install && npm start
 ```
 
-(ده الجزء الوحيد اللي محتاج إنترنت مرة واحدة وقت التسطيب. الصفحة على localhost شغالة دايماً كبديل.)
+(This is the only part that needs the internet once, at install time. The page on localhost always works as a substitute.)
 
-النافذة دي بتفتح حتى لو البوابة مقفولة: بتقول `R.O.B.I.N. is not answering yet` وبتفضل تحاول، بدل صفحة بيضا. ولو السيرفر شغال بتربط عليه على طول.
+This window opens even if the gateway is down: it says `R.O.B.I.N. is not answering yet` and keeps trying, instead of a white page. And if the server is running it connects to it straight away.
 
-## الشغل المتوازي والمهام
+## Parallel work and tasks
 
-كل رسالة بتتحول لـ **مهمة** على السيرفر، والمهام بتشتغل في نفس الوقت مش ورا بعض.
+Every message turns into a **task** on the server, and tasks run at the same time, not one behind another.
 
-- سطر الحالة تحت الكورة بيقولك هي بتعمل إيه دلوقتي: `SCANNING · READ_FILE` مثلًا، وتحته النص اللي بيتكتب لحظة بلحظة.
-- كل خطوة أداة بتغيّر لون الكورة وحلقاتها، وبتتسجل في **Session history** (زرار `H`).
-- **Task monitor** (من قمر ORBITAL-BETA أو من القائمة) فيه المهام اللي في الجلسة وحالتها، وزرار وقف.
-- لو مهمة محتاجة موافقتك، النافذة الهولوجرامية بتفتح لوحدها على **Authorization** وفيها الأمر الحقيقي اللي هيتنفّذ وسببه، وزرارين: Approve / Deny. مفيش خطوة خطيرة بتتنفذ قبل ما تدوس.
+- The status line under the orb tells you what it is doing now: `SCANNING · READ_FILE` for example, and under it the text being written moment by moment.
+- Every tool step changes the color of the orb and its rings, and is recorded in **Session history** (the `H` key).
+- **Task monitor** (from the ORBITAL-BETA moon or from the menu) holds the tasks in the session and their state, and a stop button.
+- If a task needs your approval, the hologram panel opens by itself on **Authorization** with the real command that will run and the reason for it, and two buttons: Approve / Deny. No dangerous step runs before you press.
 
-![خطوة أداة في اللوج، والكورة بتمسح](docs/scanning.jpg)
+![A tool step in the log, and the orb scanning](docs/scanning.jpg)
 
 
-## الذاكرة
+## Memory
 
-الذاكرة محلية بالكامل، ملف JSON واحد على الديسك: `~/.local/share/robin/memory.json`.
+Memory is entirely local, one JSON file on disk: `~/.local/share/robin/memory.json`.
 
-نوعين:
+Two kinds:
 
-1. **حقائق** عنك وعن جهازك — بتتكتب لما تقولها حاجة ثابتة، أو لما تطلب منها تحفظها. أداة `remember`.
-2. **سجل مهام** — كل مهمة بتخلص بتتسجل بسطر: اسمها، حالتها، الخطوات اللي استخدمتها، وملخص الرد. أداة `recent_jobs`.
+1. **Facts** about you and your machine - written when you tell it something permanent, or when you ask it to remember something. The `remember` tool.
+2. **A task log** - every task that finishes is recorded in one line: its name, its state, the steps it used, and a summary of the reply. The `recent_jobs` tool.
 
-قبل كل مهمة، ROBIN بتدور في الذاكرة على حاجة ليها علاقة بالطلب (`recall`) وبتحط النتيجة في السياق، عشان متسألكش تاني عن حاجة قلتها. ولما تسألها «عملنا إيه امبارح» بترجع للسجل.
+Before every task, ROBIN searches memory for something related to the request (`recall`) and puts the result into the context, so it does not ask you again about something you already said. And when you ask it "what did we do yesterday" it goes back to the log.
 
-عايز تمسح كل حاجة؟ امسح الملف. عايز تشوفه؟ `cat ~/.local/share/robin/memory.json`.
+Want to erase everything? Delete the file. Want to see it? `cat ~/.local/share/robin/memory.json`.
 
-![الذاكرة والمهارات في نافذة واحدة](docs/panel-memory.jpg)
+![Memory and skills in one panel](docs/panel-memory.jpg)
 
-## المهارات
+## Skills
 
-مجلد إجراءات مكتوبة بالماركداون: `~/.local/share/robin/skills/`. كل ملف خطوات لحاجة متكررة، وROBIN بتشوف الفهرس بتاعهم وبتنادي `load_skill` لما الطلب يشبه واحدة، بدل ما تخترع من دماغها.
+A folder of procedures written in Markdown: `~/.local/share/robin/skills/`. Each file is steps for something repeated, and ROBIN reads their index and calls `load_skill` when a request resembles one, instead of making it up from its own head.
 
-بيتزرع معاها تلات مهارات جاهزة:
+Three ready-made skills are planted with it:
 
-| المهارة | بتعمل إيه |
+| Skill | What it does |
 |---|---|
-| `system-checkup` | فحص الجهاز: الحالة، أعلى العمليات، الديسك، وتقرير تلات سطور |
-| `folder-tidy` | ترتيب مجلد فوضى: خطة أولاً، وموافقة قبل أي نقل |
-| `note-to-report` | تحويل الملاحظات لملف تقرير |
+| `system-checkup` | checking the machine: status, top processes, disk, and a three-line report |
+| `folder-tidy` | tidying a messy folder: a plan first, and approval before any move |
+| `note-to-report` | turning notes into a report file |
 
-عايز تضيف مهارة؟ اعمل ملف `.md` في المجلد، أول سطر فيه `**Use when:** ...` ووصف قصير. خلاص — مفيش كود.
+Want to add a skill? Make a `.md` file in the folder, with its first line `**Use when:** ...` and a short description. That's it - no code.
 
-أو من غير ما تفتح ملفات: نافذة **Memory** → `ADD A SKILL`، اكتب الاسم و«use it when» والخطوات، ودوس **Save skill**. الملف بيتكتب في مخزن Hermes (`skills/custom`) لو العقل Hermes، أو في مجلد مهاراتها لو العقل المدمج.
+Or without opening any files: the **Memory** panel → `ADD A SKILL`, type the name, the "use it when" and the steps, and press **Save skill**. The file is written into Hermes's store (`skills/custom`) if the brain is Hermes, or into its skills folder if the built-in brain.
 
-في اللوج، كل استخدام للذاكرة أو تحميل مهارة بيظهر ككارت زي أي أداة، وكارت **CONTEXT** فوق بيقولك إيه اللي اتقرا من الذاكرة قبل المهمة.
+In the log, every use of memory or loading of a skill appears as a card like any tool, and a **CONTEXT** card above tells you what was read from memory before the task.
 
 
 
-## العقل والمزوّد والموديل
+## The brain, the provider and the model
 
-الواجهة واحدة، واللي بينفّذ بيتغيّر من نافذة **Models**. فيه عقلين:
+The interface is one, and what executes changes from the **Models** panel. There are two brains:
 
-- **Hermes Agent** — الحزمة الرسمية من Nous Research (v1.0.3)، بنشغّلها زي ما هي مش fork. هي اللي بتنفّذ: أدواتها، ذاكرتها، مهاراتها، وموافقاتها. بنكلّمها على الـAPI المحلي (127.0.0.1:8642) وبنحوّل أحداثها لأحداث الواجهة، فمش بتشوف واجهتهم خالص.
-- **اللوب بتاعنا** — شغال من غير أي حاجة تانية، وده الافتراضي، فالتطبيق مش بيموت لو Hermes مش مظبوط.
+- **Hermes Agent** - the official package from Nous Research (v1.0.3), which we run as it is, not a fork. It is the one that executes: its tools, its memory, its skills, and its approvals. We talk to it over the local API (127.0.0.1:8642) and translate its events into interface events, so it never sees their interface at all.
+- **Our own loop** - runs with nothing else at all, and it is the default, so the app does not die if Hermes is not set up properly.
 
-**المزوّد** بتختاره من نفس النافذة: Ollama محلي، Ollama Cloud، Anthropic، أو أي خدمة متوافقة مع OpenAI بـ`base_url`. المفتاح بيتكتب مرة، بيتحفظ على السيرفر بصلاحية 600، ومش بيرجع للصفحة تاني — الصفحة بتعرف بس إن فيه مفتاح، وثلاثة حروف منه.
+**The provider** you choose from the same panel: local Ollama, Ollama Cloud, Anthropic, or any OpenAI-compatible service with a `base_url`. The key is typed once, saved on the server with 600 permissions, and never comes back to the page again - the page only knows that a key exists, and three characters of it.
 
-**الشرط اللي بيوقف الناس:** Hermes بيرفض أي موديل معلن إن طوله أقل من **64,000 توكن**، وبيوقف قبل ما يبدأ. النافذة بتقرا الطول المعلن من المزوّد وبتقولك الحكم في سطر:
+**The requirement that stops people:** Hermes rejects any model whose declared length is under **64,000 tokens**, and stops before it starts. The panel reads the declared length from the provider and tells you the verdict in one line:
 
-| الموديل | الطول المعلن | الحكم |
+| Model | Declared length | Verdict |
 |---|---|---|
-| `llama3.2:3b` | 131,072 | يعدّي — وده الافتراضي المحلي |
-| `qwen3:1.7b` | 40,960 | مرفوض: أقل من 64k |
-| `qwen3:4b` | 40,960 | مرفوض: أقل من 64k |
-| `qwen2.5:0.5b` | 32,768 | مرفوض: أقل من 64k |
-| `smollm2:135m` | 8,192 | مرفوض: أقل من 64k |
+| `llama3.2:3b` | 131,072 | passes - and this is the local default |
+| `qwen3:1.7b` | 40,960 | rejected: under 64k |
+| `qwen3:4b` | 40,960 | rejected: under 64k |
+| `qwen2.5:0.5b` | 32,768 | rejected: under 64k |
+| `smollm2:135m` | 8,192 | rejected: under 64k |
 
-يعني عائلة Qwen3 كلها مش بتعدّي الحد ده، مهما كانت الرام. اللي بيعدّي محليًا هو `llama3.2:3b`.
+Meaning the whole Qwen3 family does not pass this limit, whatever the RAM. What passes locally is `llama3.2:3b`.
 
-تسطيب Hermes (مرة واحدة):
+Installing Hermes (once):
 
 ```bash
 curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
-hermes gateway                                   # الـAPI المحلي على 8642
-OLLAMA_CONTEXT_LENGTH=64000 ollama serve         # الطول المطلوب
+hermes gateway                                   # the local API on 8642
+OLLAMA_CONTEXT_LENGTH=64000 ollama serve         # the required length
 ```
 
-**لو البوابة مش شغالة:** سطر الحالة تحت الكورة بيقول `LOCAL BRIDGE OFFLINE`، والنافذة بتقولك تشغّل `hermes gateway`. الواجهة نفسها مش بتفتح Ollama ولا بتقرا حسّاسات: كل حاجة بتمر على السيرفر المحلي، واللي بيوصّلها بالواجهة حدثين (`robin:panel` و`robin:request`) ودالة واحدة (`window.RobinUI.receive`).
+**If the gateway is not running:** the status line under the orb says `LOCAL BRIDGE OFFLINE`, and the panel tells you to run `hermes gateway`. The interface itself does not open Ollama and does not read sensors: everything passes through the local server, and what connects it to the interface is two events (`robin:panel` and `robin:request`) and one function (`window.RobinUI.receive`).
 
-## المهام المتوازية والطابور
+## Parallel tasks and the queue
 
-- **طابور مرتّب:** لو بعت أكتر من أمر، بيتنفذوا واحد ورا التاني بالترتيب، وكل مهمة بتتسجل قبل اللي بعدها. النافذة بتوريك حالتها: في الطابور، شغالة، مستنية موافقتك، خلصت.
-- **وكلاء فرعيون:** لما Hermes يشغّل وكلاء فرعيين، كل واحد بيظهر كقمر صغير على المدار باسمه، وبيختفي أول ما يخلص. القمرين الأساسيين (الجهاز والذاكرة) بيفضلوا في مكانهم.
+- **An ordered queue:** if you send more than one command, they run one after another in order, and each task is recorded before the next. The panel shows you its state: in the queue, running, waiting for your approval, done.
+- **Sub-agents:** when Hermes runs sub-agents, each one appears as a small moon on the orbit with its name, and disappears as soon as it finishes. The two main moons (the machine and memory) stay in their places.
 
-![وكلاء فرعيون على المدار](docs/subagents.jpg)
+![Sub-agents on the orbit](docs/subagents.jpg)
 
-## شخصيتها وصوتها
+## Its personality and voice
 
-- **الشخصية** في ملف واحد: `SOUL.md`. عدّل فيه وخلاص — بتنادي عليك «Boss»، سريعة ومختصرة، دافية وبريطانية بخفة، ومش روبوتية أبدًا.
-- **الصوت** محلي ومجاني: **Kokoro** الأول، و`piper` وراه كبديل، أو أي أمر تحدده في `ROBIN_TTS_CMD`. لو مفيش أي واحد، بترجع لصوت المتصفح. والكورة بتتنفس مع الكلام (`speaking`).
+- **The personality** is in one file: `SOUL.md`. Edit it and that's it - it calls you "Boss", fast and brief, warm with a light British touch, and never robotic.
+- **The voice** is local and free: **Kokoro** first, then `piper` behind it as a fallback, or any command you set in `ROBIN_TTS_CMD`. If none of them is there, it falls back to the browser voice. And the orb breathes with the speech (`speaking`).
 
 ```bash
-# مرة واحدة: نزّل الصوت (٣٥٥ ميجا، مجاني، مفيش مفتاح)
+# once: download the voice (355 MB, free, no key)
 sh tools/get-voice.sh
 ```
 
-أصوات ست بريطانية: `bf_emma` (الافتراضي)، `bf_isabella`، `bf_alice`، `bf_lily`. تسمعهم قبل ما تختار في `docs/voice-bf_*.wav`، وكلهم في شريط واحد في `docs/voice-audition.wav` مع الخلطات.
+Six British voices: `bf_emma` (the default), `bf_isabella`, `bf_alice`, `bf_lily`. You can hear them before you choose in `docs/voice-bf_*.wav`, and all of them in one track in `docs/voice-audition.wav` along with the mixes.
 
-**تغيير الصوت:** نافذة **Models** → `VOICE`. تمانية اختيارات بأسمائها زي شريط الاستماع: Emma، Isabella، Alice، Lily، و«Emma 70 + Isabella 30»، «Emma 60 + Alice 40»، «Emma 50 + Isabella 30 + Lily 20»، «Alice 70 + Emma 30». الخلطة وزن مرجّح لمتجهات الصوت جوه Kokoro، فبتتولد زي أي صوت تاني. اللي تختاره بيتحفظ في `settings.json` وبيتطبق على طول من غير إعادة تشغيل، وبيتشغّل نموذج من صوتها عشان تسمع قبل ما تقرر.
+**Changing the voice:** the **Models** panel → `VOICE`. Eight choices by name, like the audition track: Emma, Isabella, Alice, Lily, and "Emma 70 + Isabella 30", "Emma 60 + Alice 40", "Emma 50 + Isabella 30 + Lily 20", "Alice 70 + Emma 30". The mix is a weighted blend of the voice vectors inside Kokoro, so it is generated like any other voice. What you choose is saved in `settings.json` and applies immediately with no restart, and it plays a sample of its voice so you can hear before you decide.
 
-## الشكل
+## The look
 
-خلفية شبه سوداء (`#030108`)، بنفسجي (`#c084fc`)، موڤ (`#e879f9`)، وحبيبات نقطية دقيقة فوق كل حاجة.
+A near-black background (`#030108`), purple (`#c084fc`), mauve (`#e879f9`), and fine dot grain over everything.
 
-- فوق في النص: شارة `WAKE: "HEY ROBIN" // OFFLINE` وزرار **ECLIPSE**. تحتها شريط تنبيه صغير بيظهر لو الجهاز سخن.
-- النص كله في الكورة: `ROBIN` في القلب، وتحته `NEURAL CORE`.
-- تحت: سطر حالة واحد (`R.O.B.I.N. // STANDBY — TAP CORE FOR AGENT MENU`) والنص اللي بتقوله، وتحته سطر `SINGULARITY V3 · LIVE TELEMETRY · الموديل`.
-- مفيش داشبورد، مفيش قوائم جانبية، مفيش بار كتابة تحت. الشاشة كلها كورة.
+- Top center: a `WAKE: "HEY ROBIN" // OFFLINE` badge and an **ECLIPSE** button. Under it a small warning strip that appears if the machine runs hot.
+- All the text is in the orb: `ROBIN` in the heart, and `NEURAL CORE` under it.
+- Below: one status line (`R.O.B.I.N. // STANDBY - TAP CORE FOR AGENT MENU`) and the text it is saying, and under that a line `SINGULARITY V3 · LIVE TELEMETRY · the model`.
+- No dashboard, no side menus, no typing bar at the bottom. The whole screen is an orb.
 
-![الشاشة في وضع الخمول](docs/idle.jpg)
+![The screen at idle](docs/idle.jpg)
 
-القائمة حوالين النواة: تمانية اختيارات، كل واحد بأيقونة واسم ووصف صغير.
+The menu around the core: eight choices, each with an icon, a name and a short description.
 
-![القائمة حوالين النواة](docs/menu.jpg)
+![The menu around the core](docs/menu.jpg)
 
-والنوافذ الهولوجرامية بتطلع جنب النواة لما تحتاجها، وبتقفل لوحدها.
+And the hologram panels come up beside the core when you need them, and close by themselves.
 
-![نافذة الصوت](docs/panel-voice.jpg)
+![The voice panel](docs/panel-voice.jpg)
 
-وضع **Eclipse** (زرار `E`): نفس الشكل بضوء أهدى وحركة أبطأ، للشغل بالليل.
+**Eclipse** mode (the `E` key): the same look with quieter light and slower motion, for working at night.
 
-![وضع Eclipse](docs/eclipse.jpg)
+![Eclipse mode](docs/eclipse.jpg)
 
-الأرقام حوالين الكورة (`CPU` / `RAM` / `GPU 1` / `GPU 2` / `STORAGE` / `BAT` / `WI-FI`) حقيقية من `/api/metrics`: الكارت المنفصل من `nvidia-smi`، والكارت المدمج من الـkernel. أي حساس مش موجود على الجهاز بيظهر `—` بدل رقم مخترع، وكل خانة لوحدها.
+The numbers around the orb (`CPU` / `RAM` / `GPU 1` / `GPU 2` / `STORAGE` / `BAT` / `WI-FI`) are real, from `/api/metrics`: the discrete card from `nvidia-smi`, and the integrated card from the kernel. Any sensor that is not on the machine shows `—` instead of an invented number, and each slot on its own.
 
-## الكورة: هولوجرام مش زينة
+## The orb: a hologram, not decoration
 
-الكورة والطبقات حواليها شغالة على canvas واحد، بطبقات ليها عمق حقيقي:
+The orb and the layers around it run on one canvas, with layers that have real depth:
 
-- **سحابة:** تلات سحابات نيبولا ورا الكورة، بتتحرك أبطأ من الكورة (عمق حقيقي).
-- **نجوم:** ٢٠٥ نجمة بطبقات عمق مختلفة، وعدسة انكسار حوالين الكورة بتزحزح النجوم اللي جنب الحرف.
-- **مدار:** مدار مائل بيعدي ورا الكورة وقدامها (نصين)، وعليه قمرين: `ORBITAL-ALPHA` (الجهاز) و`ORBITAL-BETA` (الذاكرة والمهام). دوس على أي قمر يفتح ملفه.
-- **حلقة المعايرة:** ١٢٠ علامة قياس، وقوسين صغيرين فوق وتحت للبطارية والواي فاي، وخمس عُقد تليمتري بأسمائها وأرقامها.
-- **الزجاج:** عدسة بمقاساتها وتدرجاتها، حلقة وسطى مجزّأة بتلف، حلقة داخلية بأقواس تفكير، وكور داخلي ساطع بيتنفس.
-- **بارالاكس:** حرّك الماوس والطبقات بتتحرك بمقادير مختلفة، والإضاءة بتلف مع اتجاه الماوس.
-- **سكون النواة:** في الخمول النواة نفسها مش بتتحرك ولا بكسل — القياس: صفر فرق في مربع النواة بين فريمين بينهم ٢.٥ و٥ ثواني. الحركة الوحيدة بره النواة: المدار والقمرين.
+- **Cloud:** three nebula clouds behind the orb, moving slower than the orb (real depth).
+- **Stars:** 205 stars in layers of different depth, and a refraction lens around the orb that shifts the stars next to its edge.
+- **Orbit:** a tilted orbit that passes behind the orb and in front of it (two halves), carrying two moons: `ORBITAL-ALPHA` (the machine) and `ORBITAL-BETA` (memory and tasks). Click any moon to open its panel.
+- **The calibration ring:** 120 tick marks, two small arcs above and below for the battery and the Wi-Fi, and five telemetry nodes with their names and numbers.
+- **The glass:** a lens with its measurements and gradients, a segmented middle ring that turns, an inner ring with thinking arcs, and a bright inner core that breathes.
+- **Parallax:** move the mouse and the layers move by different amounts, and the lighting rotates with the mouse direction.
+- **The core is still:** at idle the core itself does not move a single pixel - the measurement: zero difference in the core's square between two frames 2.5 and 5 seconds apart. The only motion outside the core is the orbit and the two moons.
 
-![النواة ساكنة: فريمين والفرق بينهم](docs/core-diff.jpg)
+![The core still: two frames and the difference between them](docs/core-diff.jpg)
 
-الأداء: canvas واحد، مفيش `shadowBlur` في اللوب (استبدلناه بتدرجات)، والهيكل الثابت (الشبكة والتيكات) بيترسم مرة واحدة على canvas مخفي وبيتبعت كل فريم، والـdevice pixel ratio متحدد عند 1.5.
+Performance: one canvas, no `shadowBlur` in the loop (we replaced it with gradients), and the static frame (the grid and the ticks) is drawn once onto a hidden canvas and blitted every frame, and the device pixel ratio is fixed at 1.5.
 
-## الكورة وحالاتها
+## The orb and its states
 
-الكورة مش زينة ثابتة: كل حالة ليها شكل مختلف، وبتتبع المهمة اللي قدامك.
+The orb is not static decoration: every state has a different look, and it follows the task in front of you.
 
-| الحالة | اللون والشكل |
+| State | Color and shape |
 |---|---|
-| `idle` | بنفسجي هادي، تنفّس بطيء |
-| `listening` | موڤ فاتح، الكورة بتكبر مع مستوى صوتك |
-| `thinking` | سماوي، أقواس بتلف وجزيئات بتتحرك جوه الكورة |
-| `executing` | أزرق، قوس تقدّم بيتحرك مع خطوات المهمة |
-| `scanning` | تركواز، شعاع بيمسح على الكورة |
-| `permission` | عسلي، أربع أقواس قصيرة حوالين الحلقة — مستنية قرارك |
-| `speaking` | أبيض موڤ، نبض سريع مع الكلام |
-| `success` | أخضر، حلقة نضيفة |
-| `error` | أحمر، حلقة بتنبض |
-| `alert` | برتقالي، بيظهر مع حرارة عالية |
+| `idle` | quiet purple, slow breathing |
+| `listening` | light mauve, the orb grows with your voice level |
+| `thinking` | sky blue, turning arcs and particles moving inside the orb |
+| `executing` | blue, a progress arc moving with the task's steps |
+| `scanning` | turquoise, a beam sweeping across the orb |
+| `permission` | honey, four short arcs around the ring - waiting for your decision |
+| `speaking` | white-mauve, a fast pulse with the speech |
+| `success` | green, a clean ring |
+| `error` | red, a pulsing ring |
+| `alert` | orange, appears with high temperature |
 
-## الصوت
+## Voice
 
-الصوت كله محلي، ومش معتمد على `SpeechRecognition` بتاع المتصفح (الـAPI دي سحابية وبتختلف من متصفح لمتصفح):
+The whole voice path is local, and does not depend on the browser's `SpeechRecognition` (that API is cloud-based and differs from browser to browser):
 
-1. دوس على المايك → الصفحة بتسجل بصوتك بـ `MediaRecorder`.
-2. التسجيل بيتبعت للسيرفر المحلي، بيتحول لـ 16kHz mono بـ `ffmpeg`.
-3. السيرفر بيشغّله على Whisper المحلي ويرجع النص.
-4. النص بيتبعت كطلب عادي.
+1. Press the mic → the page records your voice with `MediaRecorder`.
+2. The recording is sent to the local server, and converted to 16kHz mono with `ffmpeg`.
+3. The server runs it through the local Whisper and returns the text.
+4. The text is sent as an ordinary request.
 
-بتوقف لوحدها لما تسكت، أو دوس على المايك تاني.
+It stops by itself when you go quiet, or press the mic again.
 
-**لو مفيش Whisper متسطّب:** نافذة الصوت بتقولك كده، وفيه صندوق كتابة **جوه النافذة** (أو دوس `/` في أي وقت) — الشاشة نفسها مبتطلعش بار كتابة أبدًا.
 
-تسطيب Whisper (whisper.cpp، أخف واحد):
+
+**If Whisper is not installed:** the voice panel tells you so, and there is a typing box **inside the panel** (or press `/` at any time) - the screen itself never shows a typing bar.
+
+Installing Whisper (whisper.cpp, the lighter one):
 
 ```bash
 git clone https://github.com/ggerganov/whisper.cpp && cd whisper.cpp
@@ -271,152 +275,152 @@ curl -L -o ~/.local/share/robin/models/ggml-base.bin \
 sudo cp build/bin/whisper-cli /usr/local/bin/
 ```
 
-أو بـ Python:
+Or with Python:
 
 ```bash
 pip install -U openai-whisper
 ```
 
-ROBIN بتلاقي `whisper-cli` أو `whisper` لوحدها. تقدر تحدد موديل معيّن بـ `ROBIN_WHISPER_MODEL`.
+ROBIN finds `whisper-cli` or `whisper` by itself. You can name a specific model with `ROBIN_WHISPER_MODEL`.
 
-**الرد بصوت:** Kokoro محلي بالكامل، على الـCPU من غير كارت شاشة: الكلام بيتبعت لـ `tools/tts_kokoro.py` ويرجع wav من `/api/tts`. الصوت الافتراضي `bf_emma` بسرعة `1.15` (سرعة Kokoro الأصلية `1.0`، فده أسرع ١٥٪). قِسناها: تحميل الموديل ٠٫٦٧ ثانية، وبعدها ١٫٥٨ ثانية حساب لكلام ٢٫٤٥ ثانية — أسرع من الكلام نفسه على كور واحد.
+**Answering with voice:** Kokoro is entirely local, on the CPU with no graphics card: the speech is sent to `tools/tts_kokoro.py` and comes back as a wav from `/api/tts`. The default voice is `bf_emma` at speed `1.15` (Kokoro's original speed is `1.0`, so this is 15% faster). We measured it: 0.67 s to load the model, then 1.58 s of computation for 2.45 s of speech - faster than the speech itself on one core.
 
-الترتيب: Kokoro، ولو مش متسطّب `piper` بـ `--length-scale 0.92` (أسرع من الافتراضي ١٫٠)، ولو مش موجود برضه بيرجع لصوت المتصفح. `ROBIN_TTS_KOKORO=0` بيجبر piper.
+The order: Kokoro, and if it is not installed `piper` with `--length-scale 0.92` (faster than the default 1.0), and if that is not there either it falls back to the browser voice. `ROBIN_TTS_KOKORO=0` forces piper.
 
 ```bash
-pip install piper-tts          # البديل
+pip install piper-tts          # the fallback
 export ROBIN_TTS_MODEL=~/.local/share/robin/voices/en_US-amy-medium.onnx
 ```
 
 
-## كلمة التنبيه
+## The wake word
 
-مقفولة افتراضيًا. تفتحها من نافذة **Models** → `WAKE WORD`. الشارة اللي فوق بتقول حالتها على طول: `WAKE: "HEY JARVIS" // LISTENING` وهي شغالة، و`// OFF` وهي مقفولة.
+Off by default. You turn it on from the **Models** panel → `WAKE WORD`. The badge at the top always says its state: `WAKE: "HEY JARVIS" // LISTENING` when it is on, and `// OFF` when it is off.
 
-**التكلفة الحقيقية:** وهي شغالة، المايك مفتوح على طول. الصوت مبيتسجلش ومبيتبعتش لأي حتة — الموديل محلي وبيصحّي التسجيل بس لما يسمع الكلمة — لكن المايك مفتوح، وده حاجة تستاهل تعرفها قبل ما تفتحها. عشان كده هي مقفولة، ومفيش حاجة بتفتحها غيرك.
+**The real cost:** while it is on, the mic is open all the time. The audio is not recorded and not sent anywhere - the model is local and only wakes the recording when it hears the word - but the mic is open, and that is something worth knowing before you turn it on. That is why it is off, and nothing turns it on but you.
 
-بيشتغل بـ `tools/wakeword.py` على نفس الجهاز، ومحرّكه الأساسي **sherpa-onnx** keyword spotting: الكلمة نفسها سطر نص، مش موديل مدرّب. يعني «hey robin» بالاسم اللي أنت عايزه، من غير حساب ومن غير مفتاح ومن غير تدريب.
+It runs with `tools/wakeword.py` on the same machine, and its main engine is **sherpa-onnx** keyword spotting: the word itself is a line of text, not a trained model. Meaning "hey robin" with the name you want, with no account, no key and no training.
 
 ```bash
 pip install sherpa-onnx sentencepiece sounddevice
 ```
 
-أول مرة بتشتغل، بينزّل موديل الكلمة (١٧ ميجا) لوحده في مجلد الداتا، وبيثبّت المكتبات الناقصة في حسابك من غير sudo. مفيش خطوة يدوية.
+The first time it runs, it downloads the word model (17 MB) by itself into the data folder, and installs the missing libraries in your account without sudo. No manual step.
 
-تقدر تغيّر الكلمة لأي حاجة: `ROBIN_WAKE_PHRASE="hey robin"` أو من غير ما تكتب حاجة، هي الافتراضي.
+You can change the word to anything: `ROBIN_WAKE_PHRASE="hey robin"`, or without writing anything, it is the default.
 
-**openWakeWord** موجود كمان كمحرّك تاني (`ROBIN_WAKE_ENGINE=openwakeword`) لو حبيت موديلاته الجاهزة زي `hey_jarvis`، بس محركه مش بيعرف اسم غير اللي اتدرب عليه.
+**openWakeWord** is also there as a second engine (`ROBIN_WAKE_ENGINE=openwakeword`) if you want its ready-made models like `hey_jarvis`, but its engine does not know a name other than the one it was trained on.
 
-## شخصيتها
+## Its personality
 
-شخصيتها مش متوزعة في الكود: كلها في ملف واحد في جذر المشروع، `persona.md`.
+Its personality is not spread through the code: it is all in one file at the root of the project, `persona.md`.
 
-عدّل الملف واحفظ — التغيير بيمشي على أول طلب بعد كده، من غير ما تعيد تشغيل حاجة.
+Edit the file and save - the change takes effect on the first request after that, without restarting anything.
 
-جواه بالظبط الحاجات اللي بتفرق:
+Inside it are exactly the things that make a difference:
 
-- بتبلّغ بالنتيجة مش بالخطوات: «تم، الملف على الديسكتوب» بدل «هحاول أكتب الملف».
-- سطر واحد قبل ما تنفذ، وبعدها تنفذ. مش بتحكي كل خطوة.
-- جافة ودافية، مش بتتملق. مفيش «يسعدني»، ولا علامات تعجب.
-- بتقول بصراحة لما متعرفش أو متقدرش، ومبتخترعش نتيجة.
-- قبل أي حاجة خطيرة: جملة واحدة فيها هتعمل إيه وتكلفته، وبعدها تستنى.
-- مش بتعيد كلامك.
-- لو المهمة هتطول، بتقولها مرة وتفضل ساكتة لحد ما تخلص أو تتعطل.
+- It reports the result, not the steps: "Done, the file is on the desktop" instead of "I will try to write the file".
+- One line before it executes, then it executes. It does not narrate every step.
+- Dry and warm, not flattering. No "I'd be happy to", and no exclamation marks.
+- It says plainly when it does not know or cannot, and does not invent a result.
+- Before anything dangerous: one sentence with what it will do and what it costs, then it waits.
+- It does not repeat what you said.
+- If the task will take a while, it says so once and stays quiet until it finishes or gets stuck.
 
-وصوتها نفس الشخصية: جمل قصيرة، إيقاع أهدى من الطبيعي شوية (سرعة النطق 0.95)، من غير حماس مصطنع.
+And its voice is the same personality: short sentences, a slightly calmer pace than normal (speech rate 0.95), with no fake enthusiasm.
 
-لو مسحت الملف، بيرجع لنص افتراضي جوه الكود — يعني مش هتقف.
+If you delete the file, it falls back to a default text inside the code - meaning it will not stop working.
 
-## الأمان
+## Safety
 
-طبقتين:
+Two layers:
 
-1. **مرفوض خالص ومفيش موافقة تفتحه:** `rm -rf`، `sudo`، `mkfs`، `dd` على قرص، إعادة تشغيل، تغيير كلمة سر، `curl | sh`، وأي مسار فيه مفاتيح أو كلمات سر (`.ssh`, `.gnupg`, `.aws`, `.netrc`).
-2. **محتاج موافقتك:** أي كتابة ملف، أي أمر مش في القائمة الآمنة، وأي أمر فيه `|` أو `>` أو `;`. بيظهر كارت فيه الأمر بالتفصيل وزرارين: **نفّذ** و **الغي**.
+1. **Refused outright, with no approval that opens it:** `rm -rf`, `sudo`, `mkfs`, `dd` onto a disk, reboot, changing a password, `curl | sh`, and any path that holds keys or passwords (`.ssh`, `.gnupg`, `.aws`, `.netrc`).
+2. **Needs your approval:** any file write, any command not on the safe list, and any command containing `|`, `>` or `;`. A card appears with the command in detail and two buttons: **Run** and **Cancel**.
 
-المجلد المسموح افتراضياً مجلد المستخدم، وتقدر تغيّره بـ `ROBIN_ROOT`. زرار **وقف** بيقطع المهمة اللي قدامك، والباقي بيكمل.
+The allowed folder by default is the user's folder, and you can change it with `ROBIN_ROOT`. A **Stop** button cuts the task in front of you, and the rest continues.
 
-## الإعدادات
+## Settings
 
-| المتغير | الافتراضي | بيعمل إيه |
+| Variable | Default | What it does |
 |---|---|---|
-| `ROBIN_PORT` | `7070` | بورت الواجهة |
-| `ROBIN_MODEL` | `llama3.2:3b` | الموديل |
-| `OLLAMA_URL` | `http://127.0.0.1:11434` | عنوان Ollama |
-| `ROBIN_ROOT` | مجلد المستخدم | أقصى مدى للملفات |
-| `ROBIN_MOCK` | `0` | وضع التجربة من غير موديل |
-| `ROBIN_WHISPER_MODEL` | تلقائي | موديل Whisper |
-| `ROBIN_WHISPER_CMD` | — | أمر تحويل مخصص، `{input}` بيتستبدل بمسار الملف |
-| `ROBIN_MAX_ROUNDS` | `8` | أقصى خطوات في المهمة |
-| `ROBIN_APPROVAL_TIMEOUT_MS` | `300000` | مدة انتظار موافقتك |
-| `ROBIN_KOKORO_VOICE` | `bf_emma` | صوت Kokoro |
-| `ROBIN_KOKORO_SPEED` | `1.15` | سرعة الكلام — `1.0` هي سرعة الموديل الأصلية |
-| `ROBIN_KOKORO_DIR` | `~/.local/share/robin/models/kokoro` | مكان ملفات الموديل |
-| `ROBIN_TTS_KOKORO` | `1` | `0` بيجبر piper |
-| `ROBIN_TTS_MODEL` | — | موديل piper البديل |
-| `ROBIN_TTS_CMD` | — | أمر صوت مخصص، `{text}` و`{out}` |
-| `ROBIN_WAKE_ENGINE` | `kws` | محرّك كلمة التنبيه (`kws` أو `openwakeword`) |
-| `ROBIN_WAKE_MODEL` | `hey_jarvis` | موديل openWakeWord لو استخدمت المحرك التاني |
-| `ROBIN_WAKE_PHRASE` | `hey robin` | الكلمة نفسها، واللي بيتكتب في الشارة |
+| `ROBIN_PORT` | `7070` | the interface port |
+| `ROBIN_MODEL` | `llama3.2:3b` | the model |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | the Ollama address |
+| `ROBIN_ROOT` | the user's folder | the furthest reach for files |
+| `ROBIN_MOCK` | `0` | trial mode with no model |
+| `ROBIN_WHISPER_MODEL` | automatic | the Whisper model |
+| `ROBIN_WHISPER_CMD` | — | a custom conversion command, `{input}` is replaced by the file path |
+| `ROBIN_MAX_ROUNDS` | `8` | the most steps in a task |
+| `ROBIN_APPROVAL_TIMEOUT_MS` | `300000` | how long it waits for your approval |
+| `ROBIN_KOKORO_VOICE` | `bf_emma` | the Kokoro voice |
+| `ROBIN_KOKORO_SPEED` | `1.15` | speech speed - `1.0` is the model's original speed |
+| `ROBIN_KOKORO_DIR` | `~/.local/share/robin/models/kokoro` | where the model files are |
+| `ROBIN_TTS_KOKORO` | `1` | `0` forces piper |
+| `ROBIN_TTS_MODEL` | — | the fallback piper model |
+| `ROBIN_TTS_CMD` | — | a custom voice command, `{text}` and `{out}` |
+| `ROBIN_WAKE_ENGINE` | `kws` | the wake word engine (`kws` or `openwakeword`) |
+| `ROBIN_WAKE_MODEL` | `hey_jarvis` | the openWakeWord model if you use the second engine |
+| `ROBIN_WAKE_PHRASE` | `hey robin` | the word itself, and what is written in the badge |
 
-## لو حصلت مشكلة
+## If something goes wrong
 
-**«ollama · مش شغالة»:** `ollama serve` في تيرمنال، و `ollama pull llama3.2:3b` في تاني. لو الموديل اللي في الإعدادات مش متسطّب، ROBIN بتحوّل لواحد متسطّب وبتقول في التيرمنال.
+**"ollama · not running":** `ollama serve` in one terminal, and `ollama pull llama3.2:3b` in another. If the model in the settings is not installed, ROBIN switches to one that is installed and says so in the terminal.
 
-**الردود بطيئة:** جرّب `qwen3.5:2b`، أو قلّل `ROBIN_MAX_ROUNDS`.
+**Replies are slow:** try `qwen3.5:2b`, or lower `ROBIN_MAX_ROUNDS`.
 
-**«voice · مش متسطّب»:** مفيش Whisper. شوف قسم [الصوت](#الصوت).
+**"voice · not installed":** there is no Whisper. See the [Voice](#voice) section.
 
-**«مش قادر أقرا التسجيل»:** سطّب `ffmpeg`.
+**"cannot read the recording":** install `ffmpeg`.
 
-**المايك مش شغال:** لازم تفتح الصفحة من `127.0.0.1` أو `localhost` وتدّي إذن المايك.
+**The mic is not working:** you have to open the page from `127.0.0.1` or `localhost` and grant the mic permission.
 
-**«مش لاقي أداة تصوير شاشة»:** سطّب `gnome-screenshot` أو `spectacle` أو `grim` أو `scrot`.
+**"no screenshot tool found":** install `gnome-screenshot`, `spectacle`, `grim` or `scrot`.
 
-## اللي لسه مش موجود
+## What is not there yet
 
-- **التنبيهات الاستباقية.** إنها تكلّمك من نفسها من غير ما تسأل. الاستماع والكلمة شغالين، لكن اللي يقرر تتكلم امتى لسه مش مبني.
+- **Proactive notifications.** That it talks to you on its own without being asked. Listening and the wake word work, but what decides when to speak is not built yet.
 
-## بنية المشروع
+## Project structure
 
 ```
 robin/
-├── server.mjs              السيرفر + المهام المتوازية + دورة الوكيل
+├── server.mjs              the server + parallel tasks + the agent loop
 ├── lib/
-│   ├── ollama.mjs          الاتصال بـ Ollama + وضع التجربة
-│   ├── tools.mjs           الأدوات الحقيقية على الجهاز
-│   ├── safety.mjs          المرفوض والمحتاج موافقة
-│   ├── voice.mjs           تحويل الصوت المحلي بـ Whisper
-│   ├── memory.mjs          الذاكرة: حقائق + سجل مهام
-│   ├── skills.mjs          المهارات المحلية + التلات الجاهزة
-│   ├── settings.mjs        الإعدادات + المفتاح (سيرفر بس)
-│   ├── hermes.mjs          عميل Hermes + ترجمة أحداثه
-│   └── models.mjs          الموديلات + طول السياق المعلن
+│   ├── ollama.mjs          the connection to Ollama + trial mode
+│   ├── tools.mjs           the real tools on the machine
+│   ├── safety.mjs          what is refused and what needs approval
+│   ├── voice.mjs           local voice transcription with Whisper
+│   ├── memory.mjs          memory: facts + task log
+│   ├── skills.mjs          local skills + the three ready-made ones
+│   ├── settings.mjs        settings + the key (server only)
+│   ├── hermes.mjs          the Hermes client + translating its events
+│   └── models.mjs          the models + the declared context length
 ├── public/
-│   ├── index.html          واجهة أحمد (Singularity V3) — ملف واحد: CSS + canvas + المنطق
-│   └── bridge.js           الجسر الوحيد بين الواجهة والوكيل المحلي
+│   ├── index.html          Ahmed's interface (Singularity V3) - one file: CSS + canvas + the logic
+│   └── bridge.js           the only bridge between the interface and the local agent
 ├── tools/
-│   ├── hermes-check.mjs    أمر واحد: يشغّل Hermes ويقيس مهمة تلات خطوات
-│   ├── tts_kokoro.py       الكلام بصوت Kokoro (wav من نص)
-│   ├── get-voice.sh        تنزيل ملفات الصوت مرة واحدة
-│   └── wakeword.py         كلمة التنبيه (openWakeWord)
-├── persona.md              شخصيتها — عدّل هنا
+│   ├── hermes-check.mjs    one command: starts Hermes and measures a three-step task
+│   ├── tts_kokoro.py       speech with the Kokoro voice (wav from text)
+│   ├── get-voice.sh        download the voice files once
+│   └── wakeword.py         the wake word (openWakeWord)
+├── persona.md              its personality - edit here
 ├── desktop/
-│   ├── install-desktop.sh  أيقونة + لانشر في قائمة التطبيقات
-│   ├── robin.svg          الأيقونة
-│   └── electron/           نافذة Electron اختيارية + offline.html لما السيرفر مش شغال
+│   ├── install-desktop.sh  an icon + a launcher in the applications menu
+│   ├── robin.svg          the icon
+│   └── electron/           an optional Electron window + offline.html when the server is not running
 ├── design/
-│   └── reference-singularity-v3.html   نسخة أحمد الأصلية، للرجوع ليها عند المقارنة
-├── docs/                   صور من التطبيق وهو شغال
+│   └── reference-singularity-v3.html   Ahmed's original version, to go back to when comparing
+├── docs/                   pictures of the app running
 └── .env.example
 
-بيانات ROBIN نفسها (الذاكرة والمهارات) في ~/.local/share/robin/ مش جوه المشروع،
-عشان تعمل git pull من غير ما تلمس ذاكرتك.
+ROBIN's own data (memory and skills) lives in ~/.local/share/robin/, not inside the project,
+so you can git pull without touching your memory.
 
-**لو عندك مجلد قديم باسم `~/.local/share/friday`:** أول تشغيل هينقل محتواه تلقائيًا
-للمجلد الجديد، والمجلد القديم بيفضل مكانه زي ما هو — مش بيتمسح حاجة.
+**If you have an old folder named `~/.local/share/friday`:** the first run moves its contents
+automatically into the new folder, and the old folder stays where it is - nothing gets deleted.
 ```
 
-## الترخيص
+## License
 
-MIT — الكود ملكك.
+MIT - the code is yours.
