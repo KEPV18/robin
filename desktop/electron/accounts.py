@@ -54,12 +54,50 @@ def poll_inbox(client,since):
     return updates
 
 
+def grant(service):
+    if service != 'gmail_alerts':
+        for group in root.glob('group-*.json'):
+            if service in group.stem[6:].split('+'):
+                return group
+    return root / (service+'.json')
+
+
+def connect(client, selected):
+    from google_auth_oauthlib.flow import InstalledAppFlow
+    if not selected or any(s not in services for s in selected) or len(set(selected))!=len(selected):
+        raise ValueError()
+    if 'gmail_alerts' in selected and len(selected)!=1:
+        raise ValueError()
+    if any(grant(s).exists() for s in selected):
+        return {'error':'Already connected. Refresh Connections first.'}
+    config=json.loads(Path(client).read_text()).get('installed',{})
+    if (config.get('auth_uri')!='https://accounts.google.com/o/oauth2/auth'
+            or config.get('token_uri')!='https://oauth2.googleapis.com/token'
+            or not config.get('client_id') or not config.get('client_secret')):
+        return {'error':'Choose a Google OAuth client JSON of type Desktop app.'}
+    scopes=['https://www.googleapis.com/auth/'+services[s][1] for s in selected]
+    flow=InstalledAppFlow.from_client_config({'installed':config},scopes,autogenerate_code_verifier=True)
+    creds=flow.run_local_server(host='127.0.0.1',port=0,timeout_seconds=120,
+        authorization_prompt_message=None,prompt='consent select_account',
+        success_message='Google sign-in received. Return to Robin to check the result.')
+    granted=creds.granted_scopes if creds.granted_scopes is not None else creds.scopes
+    if not creds.refresh_token or not set(scopes).issubset(granted or []):
+        return {'error':'Missing permissions or offline access. Try fewer services and approve each selected permission.'}
+    if any(grant(s).exists() for s in selected):
+        return {'error':'Connections changed. Refresh and try again.'}
+    target=grant(selected[0]) if len(selected)==1 else root/('group-'+'+'.join(sorted(selected))+'.json')
+    if selected==['gmail_alerts']:
+        (root/'inbox-since').write_text(str(int(time.time())))
+    save(target,creds)
+    return {'message':'Connected to '+', '.join(selected)}
+
+
 def run(data):
     action = data["action"]
     service = data.get("target")
     github = root / "gh"
     if action == "status":
-        return {s: (root / (s + ".json")).exists() for s in services} | {
+        return {s: grant(s).stem[6:] if grant(s).name.startswith('group-') else grant(s).exists() for s in services} | {
             "github": (github / "hosts.yml").exists()}
     if service == "github" and action in ("connect", "disconnect"):
         if action == "disconnect":
@@ -93,24 +131,16 @@ def run(data):
         if result.returncode:
             return {"error": "GitHub request failed. Check permissions, path and sign-in."}
         return {"result": result.stdout[:10000], "truncated": len(result.stdout) > 10000}
+    if action=='connect':
+        return connect(data['client'],service if isinstance(service,list) else [service])
     version, scope = services[service]
-    path = root / (service + ".json")
+    path = grant(service)
     cursor=root/'inbox-since'
     if action == "disconnect":
         if service=='gmail_alerts':
             cursor.unlink(missing_ok=True)
         path.unlink(missing_ok=True)
         return {"disconnected": True}
-    if action == "connect":
-        from google_auth_oauthlib.flow import InstalledAppFlow
-        flow = InstalledAppFlow.from_client_secrets_file(data["client"], ["https://www.googleapis.com/auth/" + scope])
-        creds = flow.run_local_server(host="127.0.0.1", port=0, timeout_seconds=120,
-                                      authorization_prompt_message=None, prompt="consent",
-                                      success_message="Robin Agent connected. You can close this tab.")
-        if service=='gmail_alerts':
-            cursor.write_text(str(int(time.time())))
-        save(path, creds)
-        return {"message": "Connected to " + service}
     if service=='gmail_alerts':
         if action!='poll' or not path.exists():
             raise ValueError()
@@ -125,7 +155,7 @@ def run(data):
         cursor.write_text(str(max(int(marker),started-60)))
         return {'messages':messages}
     if action != "google" or not path.exists():
-        return {"error": "Connect this service in Privacy & permissions first."}
+        return {"error": "Open the GOOGLE button in Robin and connect this service first."}
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
     creds = Credentials.from_authorized_user_file(path)
@@ -140,6 +170,8 @@ def run(data):
     if any(k in params for k in ("media_body", "media_mime_type", "access_token", "oauth_token", "key")):
         raise ValueError()
     response = getattr(resource, parts[-1])(**params).execute()
+    if not path.exists():
+        return {'error':'Service disconnected.'}
     save(path, creds)
     text = json.dumps(response, ensure_ascii=False)
     return {"result": text[:10000], "truncated": len(text) > 10000}

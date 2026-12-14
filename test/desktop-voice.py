@@ -7,6 +7,7 @@ from faster_whisper.vad import get_vad_model
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'desktop/electron'))
 import voice
+from unittest.mock import patch, MagicMock
 
 vad = get_vad_model()
 model = voice.setup()
@@ -45,7 +46,6 @@ assert all(capture.feed(b'',False) is None for _ in range(187))
 assert capture.feed(b'',False)=='reset'
 print('Voice passed: local English and Arabic synthesis, VAD, wake, follow-up, command, negatives and silence timeout.')
 
-from unittest.mock import patch, MagicMock
 from types import SimpleNamespace
 
 def synth(text):
@@ -129,9 +129,10 @@ def exercise(interrupt,protected=False):
         assert 'finished' in events and 'listening' in events and 'transcribing' not in events, events
     assert ('interrupted' in events)==expected, events
     assert ('command' in events)==expected, events
-exercise(False,True)
-exercise(False)
-exercise(True)
+with patch.object(voice,'root',Path('/dev/null/fixture/models/desktop')),patch.dict(os.environ,ROBIN_MIC_MUTED='0'):
+    exercise(False,True)
+    exercise(False)
+    exercise(True)
 print('Generated playback echo ignored. Overlapping speech stopped playback and produced a follow-up command.')
 long_answer=('Here is the next sentence. '*90)+'This is the last sentence.'
 assert ' '.join(voice.speech_chunks(long_answer))==long_answer
@@ -153,3 +154,53 @@ assert not voice.should_interrupt([(None,True),(None,True)])
 assert not voice.should_interrupt([(None,True),(None,False),(None,False),(None,True)])
 assert voice.should_interrupt([(None,True)]*3)
 print('Short impacts and speech well below the wake reference did not interrupt playback.')
+
+# Replace the hardware boundary only. The real playback queue must keep running
+# across a mute, including when the app starts with capture disabled.
+def verify_mute(start_muted):
+    commands=voice.queue.SimpleQueue()
+    commands.put({'say':'first','followUp':True})
+    commands.put({'say':'second','followUp':True})
+    events=[]
+    players=[]
+    input_device=MagicMock()
+    input_device.stdout.read.return_value=bytes(5120)
+    capture=voice.Capture()
+    capture.muted=start_muted
+    class Player:
+        error=None
+        def __init__(self,speaker,text):
+            self.done=voice.threading.Event()
+            self.text=text
+            players.append(self)
+        def stop(self):
+            raise AssertionError('Mute stopped a spoken reply')
+    def record(state,**fields):
+        events.append(state)
+        assert state not in ('command','listening','transcribing','activated')
+        if state=='speaking':
+            if not capture.muted:
+                capture.set_muted(True)
+                commands.put({'muted':True})
+            players[-1].done.set()
+        if state=='muted' and len(players)==2:
+            raise Finish()
+    with patch.object(voice,'Capture',return_value=capture),patch.object(voice,'setup',return_value=model), \
+         patch.object(voice,'Speaker',return_value=speaker),patch.object(voice,'Playback',Player), \
+         patch.object(voice.subprocess,'Popen',return_value=input_device) as spawn, \
+         patch.object(voice,'emit',side_effect=record),patch.object(voice.threading,'Thread'), \
+         patch.object(voice.queue,'SimpleQueue',return_value=commands):
+        try:
+            voice.run()
+        except Finish:
+            pass
+        assert [p.text for p in players]==['first','second']
+        assert spawn.call_count==int(not start_muted)
+        assert input_device.terminate.call_count==int(not start_muted)
+        capture.set_muted(False)
+        assert capture.read()==bytes(5120)
+        capture.set_muted(True)
+        assert spawn.call_count==1+int(not start_muted)
+verify_mute(True)
+verify_mute(False)
+print('Muted startup and mid-reply mute preserve speech, close capture and allow explicit unmute.')

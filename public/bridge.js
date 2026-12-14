@@ -321,7 +321,7 @@
   }
 
   const desktop = window.robinDesktop;
-  let audioState = 'off';
+  let audioState = 'off', micMuted=true;
   let acknowledgements = localStorage.getItem('robin.ack') !== 'off';
   let interruptions=localStorage.getItem('robin.interrupt')==='on';
   let sensitivity=localStorage.getItem('robin.sensitivity')||'near';
@@ -337,10 +337,13 @@
   };
   function audioUpdate(d) {
     audioState = d.state;
-    if(audioState==='off' && $('levelMeter')) $('levelMeter').value=0;
+    if(typeof d.muted==='boolean')micMuted=d.muted;
+    else if(['ready','listening'].includes(d.state))micMuted=false;
+    else if(['muted','off'].includes(d.state))micMuted=true;
+    if(micMuted && $('levelMeter')) $('levelMeter').value=0;
     const mic=$('micToggle');
     if(mic){
-      const muted=d.state==='off'||d.state==='failed';
+      const muted=micMuted||d.state==='failed';
       mic.textContent=muted?'MIC OFF':'MIC ON';
       mic.title=muted?'Start microphone':'Stop microphone completely';
       mic.setAttribute('aria-pressed',String(!muted));
@@ -348,7 +351,7 @@
     const labels = {packages:'INSTALLING VOICE', 'wake-model':'LOADING WAKE MODEL',
       'speech-model':'LOADING WHISPER', microphone:'OPENING MIC', ready:'HEY ROBIN · READY',
       listening:'LISTENING…', speaking:'SPEAKING', transcribing:'TRANSCRIBING',
-      speaker:'LOADING SPEAKER', off:'MIC OFF', failed:'VOICE FAILED · RETRY', 'speaker-error':'VOICE OUTPUT FAILED'};
+      speaker:'LOADING SPEAKER', off:'MIC OFF', muted:'MIC OFF · VOICE SETTINGS', failed:'VOICE FAILED · RETRY', 'speaker-error':'VOICE OUTPUT FAILED'};
     const badge = $('wakeBadge');
     if (badge) {
       badge.querySelector('span:last-child').textContent = d.state === 'ready' && d.speaker === false ? 'MIC READY · NO SPEAKER' : labels[d.state] || 'STARTING VOICE';
@@ -358,14 +361,15 @@
     if(d.state==='listening' && !d.followUp) window.robinEffects?.cue('wake');
     if (d.state === 'listening') setMode('listening',t('listening'));
     if (d.state === 'speaking') setMode('speaking','ROBIN // SPEAKING');
-    if (d.state === 'ready' && current && !pending && jobs.get(current.id)?.status === 'running') setMode('thinking',t('thinking'));
-    if (d.state === 'ready' && !current) setMode('idle',baseText());
+    if (['ready','muted'].includes(d.state) && current && !pending && jobs.get(current.id)?.status === 'running') setMode('thinking',t('thinking'));
+    if (['ready','muted'].includes(d.state) && !current) setMode('idle',baseText());
     if (d.state === 'failed' || d.state === 'speaker-error') {
       setTranscript('Voice error · '+(d.stage || d.state)+' '+(d.reason || '')+'. Click the microphone badge to retry.');
     }
   }
   function desktopControls() {
     section('VOICE SETTINGS');
+    button('Google account & connections',()=>openPanel('security'));
     if(window.robinEffects) button('Interface sounds · '+(window.robinEffects.sound()?'ON':'OFF'),()=>{
       window.robinEffects.toggle();refreshPanel();
     });
@@ -424,6 +428,7 @@
       if(!await desktop.hide()) note('Close permission requests first.');
     });
     button('Turn microphone off',()=>desktop.audio('off'));
+    panelContent().append(el('p','MIC OFF stops capture only. Voice replies controls the speaker separately.'));
     button('Listen now',listen);
     button('Test speaker',()=>desktop.audio({say:'Hi, I am Robin. How can I help?'}));
     button('Privacy & permissions',()=>openPanel('security'));
@@ -431,7 +436,7 @@
   }
   function desktopReply(text, spoken) {
     if (audioState === 'off' || audioState === 'failed') return;
-    const followUp = spoken && continuous;
+    const followUp = !micMuted && spoken && continuous;
     if (output && text.trim()) desktop.audio({say:text, followUp});
     else if (followUp) desktop.audio({followUp});
   }
@@ -599,7 +604,7 @@
     query.placeholder='Find a panel';
     const results=el('div');
     panelContent().append(query,results);
-    const actions={voice:'Voice settings',sessions:'Sessions',tasks:'Tasks',activity:'Updates',memory:'Memory',models:'Provider and model',security:'Accounts and permissions'};
+    const actions={voice:'Voice settings',sessions:'Sessions',tasks:'Tasks',activity:'Updates',memory:'Memory',models:'Provider and model',security:'Google, GitHub and permissions'};
     query.oninput=()=>{
       results.replaceChildren();
       for(const [key,title] of Object.entries(actions)){
@@ -653,6 +658,11 @@
         }
         if(waitingInput && (/^https?:/.test(prompt) || (waitingInput.kind==='tasks' && /[0-9٠-٩]/.test(prompt)))) return submitInput(prompt);
         if(waitingInput) closeInput();
+        if(assistant.googleSetup(prompt)){
+          openPanel('security');
+          const reply=coach||english?'Choose your services, then press Connect with Google. Approve access in your browser.':'اختار الخدمات واضغط Connect with Google، وبعدها وافق من المتصفح.';
+          setTranscript(reply);desktopReply(reply,spoken);return;
+        }
         const seconds=assistant.duration?.(prompt);
         if(seconds){
           addTimer(seconds);
@@ -938,6 +948,7 @@
 
   function listen() {
     if (desktop) {
+      if(micMuted){openPanel('voice');return true;}
       if (audioState === 'ready' || audioState === 'speaking') desktop.audio('listen');
       else if (audioState === 'listening') desktop.audio('cancel');
       else setTranscript('Microphone · '+audioState+'. Click the microphone badge for options.');
@@ -1276,20 +1287,64 @@
     }
 
     if (key === 'security') {
-      section('PRIVACY & CONNECTIONS');
-      panelContent().append(el('p','The selected provider receives prompts and tool results. Desktop account requests require approval each time. Disconnect removes local access. Revoke grants separately at the provider.'));
-      if (!desktop) return;
-      const status=await desktop.account('status');
-      if (status.error) return note(status.error);
-      button('Inbox alerts and scheduled reports',()=>openPanel('activity'));
-      for(const [service,connected] of Object.entries(status)){
-        if(service==='gmail_alerts') continue;
-        button(service+' · '+(connected?'Disconnect':'Connect'),async()=>{
-          const result=await desktop.account(connected?'disconnect':'connect',service);
-          if (result?.error || result?.message) window.alert(result.error || result.message);
-          refreshPanel();
-        });
+      section('GOOGLE ACCOUNT');
+      if(!desktop)return note('Open the desktop app to connect accounts.');
+      const [status,client]=await Promise.all([desktop.account('status'),desktop.account('client')]);
+      if(epoch!==historyEpoch)return;
+      if(!status || status.error)return note(status?.error||'Restart the desktop app to load connections.');
+      const labels={gmail:'Gmail · read, modify and send',drive:'Drive · manage files',calendar:'Calendar · manage events',
+        docs:'Docs',sheets:'Sheets',slides:'Slides',people:'Contacts',tasks:'Tasks',forms:'Forms',youtube:'YouTube',
+        meet:'Meet · app-created spaces',chat:'Chat · messages',classroom:'Classroom · courses',keep:'Keep'};
+      const choices=[];
+      const block=panelContent();
+      const feedback=el('p');
+      feedback.setAttribute('role','status');
+      block.append(el('p',client?'Desktop client found. Select services and approve access in your browser.':'Select services, then choose a Google Desktop OAuth client JSON. Enable each API in your Google Cloud project.'));
+      block.append(el('p','Robin asks before each account action. Approved results go to your model. Services linked together disconnect together.'));
+      const connect=button('Connect with Google',()=>link('connect'),'primary');
+      const select=button('Select common services',()=>{
+        for(const [id,box] of choices)box.checked=['gmail','calendar','drive','docs','sheets','slides','tasks','people'].includes(id);
+      });
+      const all=button('Select all available services',()=>{
+        for(const [,box] of choices)box.checked=true;
+        feedback.textContent='Some services require an eligible Workspace account. If sign-in fails, select common services or a smaller group.';
+      });
+      if(client)button('Use a different client JSON',()=>link('choose'));
+      block.append(feedback);
+      let busy=false;
+      async function link(action,id){
+        if(busy)return;
+        const target=id||choices.filter(([,box])=>box.checked).map(([key])=>key);
+        if(!target.length){feedback.textContent='Choose at least one service below.';return;}
+        busy=true;connect.disabled=select.disabled=all.disabled=true;
+        feedback.textContent=action==='disconnect'?'Disconnecting…':'Complete sign-in in your browser within two minutes…';
+        try{
+          const result=await desktop.account(action,target);
+          if(result?.error || !result || id==='github' && result.message){
+            feedback.textContent=result?.error||result?.message||'Cancelled.';
+          }else if(epoch===historyEpoch)refreshPanel();
+        }catch{feedback.textContent='Connection failed. Check the desktop client and retry.';}
+        finally{busy=false;connect.disabled=select.disabled=all.disabled=false;}
       }
+      const groups=new Set();
+      for(const [id,label] of Object.entries(labels)){
+        if(!(id in status))continue;
+        if(status[id]){
+          const group=typeof status[id]==='string'?status[id]:id;
+          if(groups.has(group))continue;
+          groups.add(group);
+          button('Disconnect · '+group.split('+').join(', '),()=>link('disconnect',id));
+        }else{
+          const row=el('label',null,'check google-service');
+          const box=el('input');box.type='checkbox';
+          row.append(box,el('span',label));block.append(row);choices.push([id,box]);
+        }
+      }
+      if(!choices.length)connect.hidden=select.hidden=all.hidden=true;
+      block.append(el('p','Some services require Workspace or administrator approval. Disconnect removes local access. Revoke grants in your Google account.'));
+      button('Gmail alerts · separate read-only consent',()=>openPanel('activity'));
+      section('GITHUB');
+      button(status.github?'Disconnect GitHub':'Connect GitHub',()=>link(status.github?'disconnect':'connect','github'));
       return;
     }
 
@@ -1421,6 +1476,11 @@
         $('answerBox').onsubmit=e=>{e.preventDefault();void submitInput($('answerValue').value);};
         $('cancelAnswer').onclick=()=>{closeInput();rows=[];renderSteps();setTranscript('Cancelled.');};
       }
+      const google=$('googleButton');
+      if(google && desktop.account){
+        google.hidden=false;
+        google.onclick=()=>{if(!pending && !deskPermission)openPanel('security');};
+      }
       if(desktop.quick){
         const quick=$('quickButton');
         quick.hidden=false;
@@ -1434,7 +1494,7 @@
         mic.onclick=async()=>{
           mic.disabled=true;
           try{
-            const muted=audioState==='off'||audioState==='failed';
+            const muted=micMuted||audioState==='failed';
             audioUpdate(await desktop.audio(muted?'on':'off'));
           }catch{setTranscript('Could not save microphone preference. Check Voice Settings.');}
           finally{mic.disabled=false;}
@@ -1454,7 +1514,7 @@
           if(event.open) return openPanel('activity');
           updatesLabel(event.unread);
           window.robinEffects?.cue('update');
-          if(!current && !pending && audioState==='ready' && output && document.hasFocus())
+          if(!current && !pending && ['ready','muted'].includes(audioState) && output && document.hasFocus())
             desktop.audio({say:event.body,followUp:false});
         },asking=>{
           deskPermission=asking;
@@ -1467,7 +1527,7 @@
       const sessionsButton=$('sessionsButton');
       if(sessionsButton) {sessionsButton.hidden=false;sessionsButton.onclick=()=>openPanel('sessions');}
       desktop.subscribe(audioUpdate,({text,uncertain,interrupted})=>{
-        if(audioState==='off' || mic?.disabled || deskPermission) return;
+        if(micMuted || audioState==='off' || mic?.disabled || deskPermission) return;
         if(interrupted && /^(?:stop|quiet|be quiet|stop talking|اسكتي|بس كده)[.?!،؟]*$/i.test(text)) {
           if(current) current.silenced=true;
           return;

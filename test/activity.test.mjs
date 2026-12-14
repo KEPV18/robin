@@ -61,3 +61,8 @@ test('local timers require explicit commands and bounded durations',()=>{
   assert.equal(duration('timer 1 hour'),3600);
   for(const text of ['timer 30 hours','10 seconds','timer 0 minutes','timer 4 minutes then delete']) assert.equal(duration(text),null);
 });
+test('Google setup phrases open account settings, not a search or a consent grant',()=>{
+  const {googleSetup}=globalThis.robinAssistant;
+  for(const text of ['Connect my Google account','اربطي حساب جوجل','وصلي حسابي بجوجل','ازاي اوصلك بجوجل اكونت','Give Robin access to my Google account','Open Google settings']) assert.ok(googleSetup(text),text);
+  for(const text of ['Open Google','افتح جوجل','Disconnect Google','Search Google for news','Check my Gmail','افصلي جوجل']) assert.ok(!googleSetup(text),text);
+});

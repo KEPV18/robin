@@ -281,6 +281,53 @@ class Segment:
             return 'reset'
 
 
+class Capture:
+    """Own only pw-record. Playback can outlive multiple capture sessions."""
+    def __init__(self):
+        self.lock=threading.Lock()
+        self.child=None
+        self.muted=os.environ.get('ROBIN_MIC_MUTED')=='1' or (root.parent.parent/'mic-off').is_file()
+        self.source=os.environ.get('ROBIN_MIC_SOURCE','')
+
+    def set_muted(self,muted,source=None):
+        with self.lock:
+            if self.child and (muted or source is not None and source!=self.source):
+                child,self.child=self.child,None
+                child.terminate()
+                try:
+                    child.wait(timeout=.5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+                child.stdout.close()
+            self.muted=muted
+            if source is not None:
+                self.source=source
+
+    def read(self):
+        with self.lock:
+            if not self.muted and not self.child:
+                args=['pw-record','--rate=16000','--channels=1','--format=s16','--raw']
+                if self.source:
+                    args+=['--target',self.source]
+                self.child=subprocess.Popen([*args,'-'],stdout=subprocess.PIPE,stdin=subprocess.DEVNULL)
+            child=self.child
+        if child is None:
+            time.sleep(.05)
+            return None
+        try:
+            data=child.stdout.read(5120)
+        except (ValueError,OSError):
+            if child is self.child and not self.muted:
+                raise
+            return None
+        if child is not self.child or self.muted:
+            return None
+        if len(data)!=5120:
+            raise IOError('mic')
+        return data
+
+
 def run():
     whisper = setup()
     import numpy as np
@@ -294,10 +341,14 @@ def run():
         emit('speaker-error',reason=type(exc).__name__)
     options = {'language':'en','coach':False,'output':True}
     commands = queue.SimpleQueue()
+    mic=Capture()
 
     def control():
         for line in sys.stdin:
-            commands.put(json.loads(line))
+            cmd=json.loads(line)
+            if 'muted' in cmd:
+                mic.set_muted(cmd['muted'],cmd.get('source'))
+            commands.put(cmd)
         os._exit(0)
     threading.Thread(target=control,daemon=True).start()
     armed = follow_up = interrupted = False
@@ -311,130 +362,137 @@ def run():
     drain = 0
 
     def status():
-        emit('listening' if armed else 'ready', speaker=bool(speaker), followUp=follow_up)
+        emit('muted' if mic.muted else ('listening' if armed else 'ready'), speaker=bool(speaker), followUp=follow_up)
 
-    emit('microphone')
-    recorder=['pw-record','--rate=16000','--channels=1','--format=s16','--raw']
-    source=os.environ.get('ROBIN_MIC_SOURCE')
-    if source:
-        recorder+=['--target',source]
-    with subprocess.Popen([*recorder,'-'],
-                          stdout=subprocess.PIPE,stdin=subprocess.DEVNULL) as mic:
-        try:
-            while True:
-                data=mic.stdout.read(5120)
-                if len(data)!=5120:
-                    raise IOError('mic')
-                if first:
-                    status()
-                    first=False
-                while not commands.empty():
-                    cmd=commands.get()
-                    if cmd.get('language'):
-                        options.update(cmd)
-                    elif cmd.get('say') or cmd.get('followUp'):
-                        if not interrupted:
-                            waiting.append(cmd)
-                    else:
-                        if playing:
-                            playing.stop()
-                            drain=2
-                            playing=None
-                        waiting.clear()
-                        recent.clear()
-                        buffer.clear()
-                        interrupted=follow_up=False
-                        armed=bool(cmd.get('listen'))
-                        segment=Segment(armed)
-                        if not drain:
-                            status()
-                # Keep the acoustic tail out of the next utterance, including
-                # on devices that still have queued samples when pw-play exits.
-                if drain:
-                    drain-=1
-                    if not drain and not waiting:
+    if not mic.muted:
+        emit('microphone')
+    try:
+        while True:
+            data=mic.read()
+            if first:
+                status()
+                first=False
+            while not commands.empty():
+                cmd=commands.get()
+                if 'muted' in cmd:
+                    # Discard captured input, including a partial utterance. Keep
+                    # the current player and every queued spoken reply intact.
+                    recent.clear()
+                    buffer.clear()
+                    armed=follow_up=interrupted=False
+                    segment=Segment()
+                    gate=SpeechGate()
+                    data=None
+                    if not playing:
                         status()
-                    continue
-                if playing and playing.done.is_set():
-                    drain=2
-                    if playing.error:
-                        emit('speaker-error',reason=playing.error)
-                        armed=follow_up=False
-                    playing=None
-                    segment=Segment(armed)
-                    recent.clear()
-                    buffer.clear()
-                    continue
-                if not playing and waiting:
-                    cmd=waiting.popleft()
-                    armed=follow_up=bool(cmd.get('followUp'))
-                    segment=Segment(armed)
-                    buffer.clear()
-                    recent.clear()
-                    if cmd.get('say') and speaker:
-                        playing=Playback(speaker,cmd['say'])
-                        emit('speaking')
-                    else:
-                        status()
-                    continue
-                # With speaker protection, consume the capture stream but never
-                # feed playback into the detector, pre-roll or recognizer.
-                if playing and not options.get('interruptions',False):
-                    recent.clear()
-                    buffer.clear()
-                    continue
-                samples=np.frombuffer(data,dtype='<i2').astype('f')/32768
-                if playing:
-                    samples=playing.clean(samples)
-                buffer.append(samples)
-                score=float(np.median(vad(np.concatenate(buffer))[-5:]))
-                speech=gate.accepts(samples,score,playing is not None,options.get('sensitivity','near'))
-                if options.get('meter'):
-                    emit('level',value=min(1,gate.level*10))
-                if playing:
-                    recent.append((samples,speech))
-                    if should_interrupt(recent):
+                elif cmd.get('language'):
+                    options.update(cmd)
+                elif cmd.get('say') or cmd.get('followUp'):
+                    if not interrupted:
+                        waiting.append(cmd)
+                else:
+                    if playing:
                         playing.stop()
+                        drain=2
                         playing=None
-                        waiting.clear()
-                        armed=follow_up=interrupted=True
-                        segment=Segment(True)
-                        for frame,voiced in recent:
-                            segment.feed(frame,voiced)
-                        recent.clear()
-                        emit('listening',followUp=True,interrupted=True)
-                    continue
-                event=segment.feed(samples,speech)
-                if not event:
-                    continue
-                if event=='decode':
-                    if armed:
-                        emit('transcribing')
-                    prompt,unclear=decode(whisper,np.concatenate(segment.frames),armed,options)
-                    if prompt is not None and not armed:
-                        gate.calibrate(np.concatenate(segment.frames))
-                        emit('activated')
-                    if prompt=='' and not armed:
-                        armed=True
-                        segment=Segment(True)
-                        if options['output'] and speaker:
-                            waiting.append({'say':"I'm listening." if options['language']=='en' else 'أنا معاك','followUp':True})
-                        else:
-                            status()
-                        continue
-                    if prompt:
-                        emit('command',text=prompt,uncertain=unclear,interrupted=interrupted)
-                was_armed=armed
-                armed=follow_up=interrupted=False
-                segment=Segment()
-                buffer.clear()
-                if was_armed:
+                    waiting.clear()
+                    recent.clear()
+                    buffer.clear()
+                    interrupted=follow_up=False
+                    armed=not mic.muted and bool(cmd.get('listen'))
+                    segment=Segment(armed)
+                    if not drain:
+                        status()
+            # Keep the acoustic tail out of the next utterance, including
+            # on devices that still have queued samples when pw-play exits.
+            if drain:
+                drain-=1
+                if not drain and not waiting:
                     status()
-        finally:
+                continue
+            if playing and playing.done.is_set():
+                drain=2
+                if playing.error:
+                    emit('speaker-error',reason=playing.error)
+                    armed=follow_up=False
+                playing=None
+                segment=Segment(armed)
+                recent.clear()
+                buffer.clear()
+                continue
+            if not playing and waiting:
+                cmd=waiting.popleft()
+                armed=follow_up=not mic.muted and bool(cmd.get('followUp'))
+                segment=Segment(armed)
+                buffer.clear()
+                recent.clear()
+                if cmd.get('say') and speaker:
+                    playing=Playback(speaker,cmd['say'])
+                    emit('speaking')
+                else:
+                    status()
+                continue
+            if data is None or mic.muted:
+                continue
+            # With speaker protection, consume the capture stream but never
+            # feed playback into the detector, pre-roll or recognizer.
+            if playing and not options.get('interruptions',False):
+                recent.clear()
+                buffer.clear()
+                continue
+            samples=np.frombuffer(data,dtype='<i2').astype('f')/32768
             if playing:
-                playing.stop()
-            mic.terminate()
-
+                samples=playing.clean(samples)
+            buffer.append(samples)
+            score=float(np.median(vad(np.concatenate(buffer))[-5:]))
+            speech=gate.accepts(samples,score,playing is not None,options.get('sensitivity','near'))
+            if options.get('meter'):
+                emit('level',value=min(1,gate.level*10))
+            if playing:
+                recent.append((samples,speech))
+                if should_interrupt(recent):
+                    playing.stop()
+                    playing=None
+                    waiting.clear()
+                    armed=follow_up=interrupted=True
+                    segment=Segment(True)
+                    for frame,voiced in recent:
+                        segment.feed(frame,voiced)
+                    recent.clear()
+                    emit('listening',followUp=True,interrupted=True)
+                continue
+            event=segment.feed(samples,speech)
+            if not event:
+                continue
+            if event=='decode':
+                if armed:
+                    emit('transcribing')
+                prompt,unclear=decode(whisper,np.concatenate(segment.frames),armed,options)
+                if mic.muted:
+                    continue
+                if prompt is not None and not armed:
+                    gate.calibrate(np.concatenate(segment.frames))
+                    emit('activated')
+                if prompt=='' and not armed:
+                    armed=True
+                    segment=Segment(True)
+                    if options['output'] and speaker:
+                        waiting.append({'say':"I'm listening." if options['language']=='en' else 'أنا معاك','followUp':True})
+                    else:
+                        status()
+                    continue
+                if prompt:
+                    emit('command',text=prompt,uncertain=unclear,interrupted=interrupted)
+            was_armed=armed
+            armed=follow_up=interrupted=False
+            segment=Segment()
+            buffer.clear()
+            if was_armed:
+                status()
+    finally:
+        if playing:
+            playing.stop()
+        mic.set_muted(True)
 
 if __name__ == '__main__':
     try:

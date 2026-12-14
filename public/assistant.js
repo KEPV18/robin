@@ -61,5 +61,10 @@
     const seconds=Number(m[1])*(/^(h|سا)/i.test(m[2])?3600:/^(m|د)/i.test(m[2])?60:1);
     return seconds>0 && seconds<=86400?seconds:null;
   }
-  root.robinAssistant={duration,requestKind,greeting,followup,checklist};
+  function googleSetup(text){
+    const value=text.trim().toLowerCase();
+    if(/(?:disconnect|unlink|revoke|don't|do not|افصل|الغي|مش عايز|متربط|إلغاء|https?:)/.test(value))return false;
+    return /(?:\b(?:link|connect|authori[sz]e|set up|sign in|grant|give|access)\b|اربط|إربط|وصلي?|ربط|صلاحيات|اكسس|أكسس|توصيل|اوصل|أوصل|شبك).{0,65}(?:\bgoogle\b|\bgmail\b|جوجل|غوغل|جيميل)|(?:google account|جوجل اكونت|حساب جوجل).{0,32}(?:settings|permissions|access|صلاحيات|اربط)|(?:open|show|افتح|وريني).{0,22}(?:google settings|google connections|google account settings|إعدادات جوجل|اعدادات جوجل)/i.test(value);
+  }
+  root.robinAssistant={googleSetup,duration,requestKind,greeting,followup,checklist};
 })(globalThis);

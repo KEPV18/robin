@@ -63,7 +63,8 @@ app.on('before-quit', () => {
 function send(channel, value) {
   if (win && !win.isDestroyed() && win.webContents.getURL() === home) win.webContents.send(channel, value);
 }
-function state(d) { voice = d; send('voice', d); }
+let micMuted=fs.existsSync(disabled);
+function state(d) { voice = {...d,muted:micMuted}; send('voice', voice); }
 function stopVoice() {
   const child = worker;
   worker = null;
@@ -73,7 +74,7 @@ function startVoice() {
   if (worker) return;
   state({state:'starting'});
   const child = worker = spawn('bash',[path.join(__dirname,'voice.sh')],{
-    detached:true, env:{...process.env, ROBIN_DATA:data, ROBIN_MIC_SOURCE:microphone}, stdio:['pipe','pipe','ignore']
+    detached:true, env:{...process.env, ROBIN_DATA:data, ROBIN_MIC_SOURCE:microphone, ROBIN_MIC_MUTED:micMuted?'1':'0'}, stdio:['pipe','pipe','ignore']
   });
   child.stdin.on('error',()=>{});
   child.stdin.write(JSON.stringify(speechOptions)+'\n');
@@ -81,6 +82,8 @@ function startVoice() {
     if (child !== worker) return;
     try {
       const msg = JSON.parse(line);
+      if(micMuted && ['level','activated','command','listening','ready','transcribing','microphone'].includes(msg.state))return;
+      if(!micMuted && msg.state==='muted')return;
       if(msg.state==='level'){if(win.isVisible()) send('level',msg.value);return;}
       if (msg.state === 'activated') { reveal(); return; }
       if (msg.state === 'failed') msg.stage = voice.state;
@@ -360,7 +363,7 @@ async function start(){
     if(name!=='' && !(await sources()).items.some(item=>item.name===name)) return false;
     fs.writeFileSync(microphonePath,name,{mode:0o600});
     microphone=name;
-    if(!fs.existsSync(disabled)){ stopVoice();startVoice(); }
+    worker?.stdin.write(JSON.stringify({muted:micMuted,source:microphone})+'\n');
     return true;
   });
   ipc('audio',cmd=>{
@@ -369,21 +372,26 @@ async function start(){
       worker?.stdin.write(JSON.stringify(speechOptions)+'\n');
       return voice;
     }
-    if(cmd==='init'){ update(); if(!worker && !fs.existsSync(disabled)) startVoice(); return voice; }
+    if(cmd==='init'){ update(); if(!worker) startVoice(); return voice; }
 
-    if(cmd==='off'){
-      stopVoice();
-      state({state:'off'});
-      fs.writeFileSync(disabled,'',{mode:0o600});
+    if(cmd==='off'||cmd==='on'){
+      const muted=cmd==='off';
+      if(muted) fs.writeFileSync(disabled,'',{mode:0o600});
+      else fs.rmSync(disabled,{force:true});
+      micMuted=muted;
+      if(worker){
+        worker.stdin.write(JSON.stringify({muted,source:microphone})+'\n');
+        if(voice.state==='speaking')state(voice);
+        else state({state:muted?'muted':'microphone'});
+      }else startVoice();
     }
-    else if(cmd==='on'){fs.rmSync(disabled,{force:true});stopVoice();startVoice();}
-    else if(worker && ['listen','cancel'].includes(cmd)) worker.stdin.write(JSON.stringify({[cmd]:true})+'\n');
-    else if(worker && typeof cmd?.say==='string') worker.stdin.write(JSON.stringify({say:cmd.say,followUp:cmd.followUp===true})+'\n');
-    else if(worker && cmd?.followUp===true) worker.stdin.write('{"followUp":true}\n');
+    else if(worker && (cmd==='cancel'||(!micMuted && cmd==='listen'))) worker.stdin.write(JSON.stringify({[cmd]:true})+'\n');
+    else if(worker && typeof cmd?.say==='string') worker.stdin.write(JSON.stringify({say:cmd.say,followUp:!micMuted && cmd.followUp===true})+'\n');
+    else if(worker && !micMuted && cmd?.followUp===true) worker.stdin.write('{"followUp":true}\n');
     return voice;
   });
   ipc('hide',()=>{
-    if(permissions.queue.length || !worker) return false;
+    if(permissions.queue.length || !worker || micMuted) return false;
     worker.stdin.write('{"cancel":true}\n');
     win.setSkipTaskbar(true);
     win.hide();
@@ -404,15 +412,27 @@ async function start(){
   ipc('activity',read=>read===true ? alerts.read() : alerts.snapshot());
   ipc('morning',()=>morning(profile,data));
   ipc('history',id=>helper('history.py',{id}));
+  const googleClient=()=>[path.join(profile,'google_client_secret.json'),
+    path.join(app.getPath('home'),'.hermes/google_client_secret.json')].find(f=>fs.existsSync(f));
   ipc('account',async(action,target)=>{
     if(action==='status') return account({action});
-    if(!['connect','disconnect'].includes(action)||typeof target!=='string'||!Object.hasOwn(await account({action:'status'}),target)) return;
+    if(action==='client') return Boolean(googleClient());
+    const chooseFile=action==='choose';
+    if(chooseFile) action='connect';
+    if(!['connect','disconnect'].includes(action)) return;
+    const status=await account({action:'status'});
+    const list=Array.isArray(target)?target:[target];
+    if(status.error || !list.length || list.some(s=>typeof s!=='string'||!Object.hasOwn(status,s))
+        || (Array.isArray(target) && (action!=='connect'||list.includes('github')||list.includes('gmail_alerts')))) return {error:'Invalid service selection.'};
     const req={action,target};
     if(action==='connect' && target!=='github'){
-      const choice=await dialog.showOpenDialog(win,{title:'Select Google Desktop OAuth client JSON for '+target,
-        defaultPath:path.join(app.getPath('home'),'.hermes/google_client_secret.json'),properties:['openFile'],filters:[{name:'OAuth',extensions:['json']}]});
-      if(choice.canceled) return;
-      req.client=choice.filePaths[0];
+      req.client=chooseFile?null:googleClient();
+      if(!req.client){
+        const choice=await dialog.showOpenDialog(win,{title:'Choose a Google Desktop OAuth client JSON',
+          defaultPath:app.getPath('downloads'),properties:['openFile'],filters:[{name:'OAuth',extensions:['json']}]});
+        if(choice.canceled) return;
+        req.client=choice.filePaths[0];
+      }
     }
     const result=await account(req);
     if(target==='gmail_alerts' && !result.error){alerts.resetMail();void alerts.poll();}

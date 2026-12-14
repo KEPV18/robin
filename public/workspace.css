@@ -61,3 +61,6 @@ body.split-view{--robin-width:46vw}
 }
 @keyframes robin-light{from{opacity:0;filter:brightness(1.6)}to{opacity:1;filter:brightness(1)}}
 @keyframes robin-pulse{from{opacity:.46}to{opacity:1;text-shadow:0 0 8px #75e8f5}}
+#googleButton[hidden],#quickButton[hidden]{display:none}
+#hologram .google-service{display:flex;gap:10px;align-items:center;margin:5px 0;padding:7px;cursor:pointer;color:#ebdeff}
+#hologram .google-service input{width:16px;height:16px;margin:0;accent-color:#ab68ed}

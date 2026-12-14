@@ -10,11 +10,18 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
     addEventListener(key,fn){this[key]=fn;},setAttribute(){},after(){},querySelector(){return {};}});
   const document={readyState:'complete',getElementById:element,querySelector(){return null;},createElement:element};
   let receive,changeState;
+  const accounts=[],panels=[];
   const ctx=vm.createContext({
     document,crypto,CustomEvent,dispatchEvent(){},setInterval(){},setTimeout(){},
     localStorage:{getItem:key=>store.get(key),setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)},
     addEventListener:(key,fn)=>callbacks[key]=fn,
+    robinOpenPanel:key=>panels.push(key),
     robinDesktop:{
+      async account(action,target){
+        if(action==='status')return {gmail:false,drive:false,keep:false,github:false};
+        if(action==='client')return true;
+        accounts.push([action,...target]);return {message:'ok'};
+      },
       async history(id){return id?[{role:'user',at:1,text:'Earlier prompt'}]:[{id:'old-session',at:1,title:'Past session'}];},
       subscribe(state,command){changeState=state;receive=command;},
       async audio(cmd){audio.push(cmd); return {state:'ready'};},
@@ -39,6 +46,15 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   await tick();
   assert.match(audio.at(-1).say,/180/);
   assert.equal(JSON.parse(store.get('robin.localBoard')).length,1);
+  receive({text:'Connect my Google account'});
+  await tick();
+  assert.equal(panels.at(-1),'security');
+  callbacks['robin:panel']({detail:{key:'security'}});
+  await tick();
+  assert.equal(accounts.length,0);
+  controls.find(item=>item.textContent==='Select common services').click();
+  await controls.find(item=>item.textContent==='Connect with Google').click();
+  assert.deepEqual(accounts,[['connect','gmail','drive']]);
   receive({text:'Open Google.'});
   await tick();
   assert.deepEqual(urls,['https://google.com']);
@@ -91,11 +107,17 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   assert.equal(jobs[0].sessionId,jobs[1].sessionId);
   events.done({data:'{"aborted":true}'});
   events.job_end();
+  changeState({state:'muted',muted:true});
+  const beforeMute=jobs.length;
+  receive({text:'Should never be accepted'});
+  await tick();
+  assert.equal(jobs.length,beforeMute);
   await ctx.robinBridge.run('Typed request');
   events.answer({data:'{"text":"Typed response"}'});
   events.done({data:'{}'});
   assert.ok(audio.some(x=>x.say==='Typed response' && !x.followUp));
   events.job_end();
+  changeState({state:'ready',muted:false});
   controls.find(item=>item.textContent==='Continuous conversation · ON').click();
   receive({text:'A single turn'});
   await tick();

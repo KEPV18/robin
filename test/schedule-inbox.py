@@ -32,3 +32,28 @@ with TemporaryDirectory() as home:
     assert item['title']=='Sample & test' and item['body']=='code [redacted]'
     assert not messages.modify.called
     print('Isolated schedule lifecycle and simulated inbox passed.')
+
+    from accounts import run,grant
+    from unittest.mock import patch
+    from google.oauth2.credentials import Credentials
+    fixture=Path(home)/'desktop.json'
+    fixture.write_text(json.dumps({'installed':{
+        'auth_uri':'https://accounts.google.com/o/oauth2/auth',
+        'token_uri':'https://oauth2.googleapis.com/token',
+        'client_id':'example.invalid','client_secret':'fixture'}}))
+    selected=['drive','calendar']
+    request=dict(action='connect',target=selected,client=str(fixture))
+    scopes=['https://www.googleapis.com/auth/'+s for s in selected]
+    with patch('google_auth_oauthlib.flow.InstalledAppFlow.run_local_server') as oauth:
+        oauth.return_value=Credentials('fixture',refresh_token='example',scopes=scopes,granted_scopes=scopes[:1])
+        assert 'error' in run(request)
+        assert not grant('drive').exists()
+        oauth.return_value=Credentials('fixture',refresh_token='example',scopes=scopes,granted_scopes=scopes)
+        assert 'message' in run(request)
+        status=run({'action':'status'})
+        assert status['calendar']==status['drive']=='calendar+drive' and not status['gmail_alerts']
+        assert 'fixture' not in json.dumps(status)
+        assert grant('drive').stat().st_mode&0o777==0o600
+        assert run(dict(action='disconnect',target='drive'))['disconnected']
+        assert not run({'action':'status'})['calendar']
+    print('Simulated Google consent, partial grants, private storage and grouped disconnection passed.')
