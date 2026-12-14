@@ -53,3 +53,6 @@ google_oauth_pending.json
 *oauth*client*.json
 
 voice-address.json
+
+local-turns.jsonl
+previous-google-client.json

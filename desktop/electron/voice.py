@@ -40,12 +40,26 @@ def setup():
     return WhisperModel(str(folder), device='cpu', compute_type='int8', cpu_threads=4)
 
 
+COMMON_PHRASES=("I'm listening.", "I'm good, Boss.", "How are you?", "Hey, Boss!",
+                "You're welcome.", "I'm here.", "أنا معاك", "تمام يا ريس، وإنت؟")
+
+
+def warm_speaker(speaker):
+    for phrase in COMMON_PHRASES:
+        try:
+            speaker.render(phrase)
+        except Exception:
+            return
+        time.sleep(.1)
+
+
 class Speaker:
     def __init__(self):
         import ctypes as c
         import numpy as np
         import onnxruntime as ort
         self.render_lock=threading.Lock()
+        self.cache={}
         lib = root / 'libespeak-ng.so'
         path = root
         if not lib.exists():
@@ -68,7 +82,12 @@ class Speaker:
 
     def render(self, line):
         with self.render_lock:
-            return self._render(line)
+            if line in self.cache:
+                return self.cache[line]
+            rendered=self._render(line)
+            if line in COMMON_PHRASES:
+                self.cache[line]=rendered
+            return rendered
 
     def _render(self, line):
         import ctypes as c
@@ -234,14 +253,42 @@ def command(text, armed):
     return text[match.end():].strip() if match else None
 
 
+def clean_utterance(audio):
+    """Apply gain only to admitted speech. Keep room noise out of the trigger."""
+    import numpy as np
+    samples=audio.astype('f',copy=True)
+    samples-=np.mean(samples)
+    # Roll off desk rumble below the speech band. Preserve consonants.
+    freq=np.fft.rfftfreq(len(samples),1/16000)
+    rolloff=np.minimum(1,freq/85)**2
+    samples=np.fft.irfft(np.fft.rfft(samples)*rolloff,len(samples)).astype('f')
+    frames=samples[:len(samples)//512*512].reshape(-1,512)
+    if len(frames):
+        rms=np.sqrt(np.mean(frames**2,axis=1))
+        high=float(np.percentile(rms,90))
+        peak=float(np.max(np.abs(samples)))
+        gain=min(8,.085/max(.001,high),.96/max(.001,peak))
+        samples*=max(1,gain)
+    return np.clip(samples,-1,1)
+
+
+def english_model(default):
+    folder=root/'base.en'
+    if not folder.is_dir():
+        return default
+    from faster_whisper import WhisperModel
+    return WhisperModel(str(folder),device='cpu',compute_type='int8',cpu_threads=6)
+
+
 def decode(whisper, audio, armed, options):
-    parts, _ = whisper.transcribe(audio, beam_size=2, condition_on_previous_text=False,
+    parts, _ = whisper.transcribe(clean_utterance(audio), beam_size=2 if len(audio)<48000 else 4,
+                                  temperature=0, condition_on_previous_text=False,
                                   language=options['language'] if armed else 'en',
                                   word_timestamps=options['coach'])
     parts = list(parts)
     confident=[p for p in parts if p.no_speech_prob<.65 and p.avg_logprob> -1.1]
-    if not confident:
-        return None,[]
+    if not confident or (armed and len(confident)!=len(parts)):
+        return None,None
     prompt = command(''.join(p.text for p in confident), armed)
     uncertain = [w.word.strip() for p in parts for w in (p.words or [])
                  if w.probability < .55 and w.word.strip().lower() in (prompt or '').lower()]
@@ -264,7 +311,7 @@ class SpeechGate:
         if len(spoken)>4:
             self.reference=min(.1,float(np.median(spoken)))
 
-    def accepts(self,samples,score,playing=False,mode='near'):
+    def accepts(self,samples,score,playing=False,mode='near',continuing=False):
         import numpy as np
         chunks=samples.reshape(-1,512)
         self.level=float(np.median(np.sqrt(np.mean(chunks*chunks,axis=1))))
@@ -275,6 +322,12 @@ class SpeechGate:
         threshold=max(minimum,self.floor*3.2,self.reference*fraction)
         if playing:
             threshold=max(1.85*threshold,self.floor*5)
+        elif continuing:
+            # Retain quiet syllables after a confirmed onset.
+            threshold=max(minimum*.35,self.floor*2,self.reference*fraction*.4)
+        elif mode=='near' and score>.88:
+            # A quiet headset in a quiet room may never reach a laptop's floor.
+            threshold=max(.0045,self.floor*3.6,self.reference*.24)
         return self.level>=threshold and score>(.84 if playing else .55)
 
 
@@ -294,9 +347,11 @@ class Segment:
         self.elapsed += 1
         self.voiced += int(speech)
         self.quiet = 0 if speech else self.quiet + 1
-        if not self.voiced and len(self.frames)>3:
+        if not self.voiced and len(self.frames)>5:
             self.frames.popleft()
-        if self.voiced and (self.quiet >= (6 if self.armed else 3) or len(self.frames)==160):
+        # Short, complete utterances get a fast endpoint. Preserve pauses in longer instructions.
+        pause=4 if self.voiced<=7 else 7
+        if self.voiced and (self.quiet>=pause or len(self.frames)==160):
             if self.voiced >= 2:
                 return 'decode'
             # A single click or cough should not end the conversation.
@@ -355,12 +410,15 @@ class Capture:
 
 def run():
     whisper = setup()
+    english = english_model(whisper)
+    testing=False
     import numpy as np
     from faster_whisper.vad import get_vad_model
     vad = get_vad_model()
     emit('speaker')
     try:
         speaker = Speaker()
+        threading.Thread(target=warm_speaker,args=(speaker,),daemon=True).start()
     except Exception as exc:
         speaker = None
         emit('speaker-error',reason=type(exc).__name__)
@@ -387,7 +445,8 @@ def run():
     drain = 0
 
     def status():
-        emit('muted' if mic.muted else ('listening' if armed else 'ready'), speaker=bool(speaker), followUp=follow_up)
+        emit('muted' if mic.muted else ('listening' if armed else 'ready'), speaker=bool(speaker),
+             followUp=follow_up, englishModel='base.en' if english is not whisper else 'base',testing=testing)
 
     if not mic.muted:
         emit('microphone')
@@ -407,13 +466,14 @@ def run():
                     armed=follow_up=interrupted=False
                     segment=Segment()
                     gate=SpeechGate()
+                    testing=False
                     data=None
                     if not playing:
                         status()
                 elif cmd.get('language'):
                     options.update(cmd)
                 elif cmd.get('say') or cmd.get('followUp'):
-                    if not interrupted:
+                    if not interrupted and not testing:
                         waiting.append(cmd)
                 else:
                     if playing:
@@ -424,7 +484,8 @@ def run():
                     recent.clear()
                     buffer.clear()
                     interrupted=follow_up=False
-                    armed=not mic.muted and bool(cmd.get('listen'))
+                    testing=not mic.muted and bool(cmd.get('test'))
+                    armed=not mic.muted and (testing or bool(cmd.get('listen')))
                     segment=Segment(armed)
                     if not drain:
                         status()
@@ -469,8 +530,10 @@ def run():
             if playing:
                 samples=playing.clean(samples)
             buffer.append(samples)
-            score=float(np.median(vad(np.concatenate(buffer))[-5:]))
-            speech=gate.accepts(samples,score,playing is not None,options.get('sensitivity','near'))
+            votes=vad(np.concatenate(buffer))[-5:]
+            continuing=segment.voiced>=2 and segment.quiet<6
+            score=float(np.sort(votes)[-2] if continuing and not playing else np.median(votes))
+            speech=gate.accepts(samples,score,playing is not None,options.get('sensitivity','near'),continuing)
             if options.get('meter'):
                 emit('level',value=min(1,gate.level*10))
             if playing:
@@ -492,8 +555,25 @@ def run():
             if event=='decode':
                 if armed:
                     emit('transcribing')
-                prompt,unclear=decode(whisper,np.concatenate(segment.frames),armed,options)
+                model=whisper if armed and options['language']=='ar' else english
+                prompt,unclear=decode(model,np.concatenate(segment.frames),armed,options)
                 if mic.muted:
+                    continue
+                if testing:
+                    emit('test-result',text=prompt or '')
+                    testing=armed=follow_up=interrupted=False
+                    segment=Segment()
+                    buffer.clear()
+                    status()
+                    continue
+                if armed and unclear is None:
+                    # Do not execute fragments or silently abandon the follow-up.
+                    remaining=segment.elapsed
+                    segment=Segment(True)
+                    segment.elapsed=remaining
+                    buffer.clear()
+                    emit('unclear')
+                    status()
                     continue
                 if prompt is not None and not armed:
                     gate.calibrate(np.concatenate(segment.frames))
@@ -508,6 +588,9 @@ def run():
                     continue
                 if prompt:
                     emit('command',text=prompt,uncertain=unclear,interrupted=interrupted)
+            if testing:
+                emit('test-result',text='')
+                testing=False
             was_armed=armed
             armed=follow_up=interrupted=False
             segment=Segment()

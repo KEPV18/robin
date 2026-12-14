@@ -84,8 +84,10 @@ function startVoice() {
     if (child !== worker) return;
     try {
       const msg = JSON.parse(line);
-      if(micMuted && ['level','activated','command','listening','ready','transcribing','microphone'].includes(msg.state))return;
+      if(micMuted && ['level','activated','command','listening','ready','transcribing','microphone','test-result','unclear'].includes(msg.state))return;
       if(!micMuted && msg.state==='muted')return;
+      if(msg.state==='test-result'){send('voiceTest',String(msg.text||''));return;}
+      if(msg.state==='unclear'){send('notice','I missed part of that. Please repeat it.');return;}
       if(msg.state==='level'){if(win.isVisible()) send('level',msg.value);return;}
       if (msg.state === 'activated') { reveal(); return; }
       if (msg.state === 'failed') msg.stage = voice.state;
@@ -402,7 +404,7 @@ async function start(){
         else state({state:muted?'muted':'microphone'});
       }else startVoice();
     }
-    else if(worker && (cmd==='cancel'||(!micMuted && cmd==='listen'))) worker.stdin.write(JSON.stringify({[cmd]:true})+'\n');
+    else if(worker && (cmd==='cancel'||(!micMuted && ['listen','test'].includes(cmd)))) worker.stdin.write(JSON.stringify({[cmd]:true})+'\n');
     else if(worker && typeof cmd?.say==='string') worker.stdin.write(JSON.stringify({say:cmd.say,followUp:!micMuted && cmd.followUp===true})+'\n');
     else if(worker && !micMuted && cmd?.followUp===true) worker.stdin.write('{"followUp":true}\n');
     return voice;
@@ -428,9 +430,14 @@ async function start(){
   });
   ipc('activity',read=>read===true ? alerts.read() : alerts.snapshot());
   ipc('morning',()=>morning(profile,data));
+  ipc('localTurn',async(id,prompt,reply)=>{
+    if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(id)||
+       [prompt,reply].some(s=>typeof s!=='string'||s.length>180))throw Error('Invalid local turn');
+    const row=JSON.stringify({id,prompt,reply,at:Date.now()})+'\n';
+    await fs.promises.appendFile(path.join(profile,'local-turns.jsonl'),row,{mode:0o600});
+  });
   ipc('history',id=>helper('history.py',{id}));
-  const googleClient=()=>[path.join(profile,'google_client_secret.json'),
-    path.join(app.getPath('home'),'.hermes/google_client_secret.json')].find(f=>fs.existsSync(f));
+  const googleClient=()=>path.join(profile,'google_client_secret.json');
   let connecting=false;
   ipc('account',async(action,target)=>{
     if(action==='status') return account({action});
@@ -440,10 +447,20 @@ async function start(){
       return githubLogin.start();
     }
     if(githubLogin.busy())return {error:'Finish GitHub sign-in first.'};
-    if(action==='client') return Boolean(googleClient());
-    if(action==='options')return account({action,client:googleClient()});
-    const chooseFile=action==='choose',reuse=action==='reuse';
-    if(chooseFile || reuse)action='connect';
+    if(action==='client') return (await account({action:'options',client:googleClient()})).ready===true;
+    if(action==='importPrevious'){
+      if(!win.isVisible()||connecting||permissions.queue.length)return {error:'Finish other account requests first.'};
+      const accepted=await permissions.ask({
+        title:'Import a Google Desktop client from Trash?',
+        detail:'Only files named client_secret*.apps.googleusercontent.com.json in your local Trash will be considered.',
+        explanation:'Robin will check for one compatible app configuration and copy it to your private profile. The original stays in Trash. No passwords, mail or account tokens are imported. Sign in separately with Google.',
+        confirm:'Import configuration'
+      },win);
+      if(!accepted)return {error:'Import cancelled.'};
+      return account({action:'importPrevious'});
+    }
+    const chooseFile=action==='choose';
+    if(chooseFile)action='connect';
     if(!['connect','disconnect'].includes(action)) return;
     const status=await account({action:'status'});
     const list=Array.isArray(target)?target:[target];
@@ -464,26 +481,7 @@ async function start(){
     if(action==='connect')connecting=true;
     let result;
     try{
-      if(req.client && reuse){
-        const info=await account({action:'options',client:req.client});
-        if(info.error)return info;
-        if(!info.fixed)return {error:'Use browser sign-in for this client.'};
-        if(info.fixed){
-          const missing=list.filter(service=>!info.available.includes(service));
-          if(missing.length)return {error:'Saved Google access does not cover '+missing.join(', ')+'. Select available services or use a new Desktop OAuth client in Advanced setup.'};
-          if(!win.isVisible())return {error:'Show Robin to approve sign-in.'};
-          const accepted=await permissions.ask({
-            title:'Use your existing Google sign-in?',
-            detail:list.join(', '),
-            explanation:target==='gmail_alerts'?'Enable read-only Gmail previews every two minutes. Disconnect in Updates.':
-              'Verify your previous Google authorization and save access locally. Robin enables only these services and asks before each account action. No inbox alerts are enabled.',
-            confirm:'Use existing sign-in'
-          },win);
-          if(!accepted)return {error:'Sign-in cancelled. No services added.'};
-          req.reuse=true;
-        }
-      }
-      const restore=req.client && !reuse && win.isFullScreen();
+      const restore=req.client && win.isFullScreen();
       if(restore)win.setFullScreen(false);
       try{result=await account(req);}
       finally{if(restore&&!win.isDestroyed())win.setFullScreen(true);}

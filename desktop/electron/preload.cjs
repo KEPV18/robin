@@ -1,17 +1,20 @@
 const {contextBridge,ipcRenderer:ipc}=require('electron');
 const on=(channel,handler)=>ipc.on(channel,(_,value)=>handler(value));
 contextBridge.exposeInMainWorld('robinDesktop',{
+  githubStatus:fn=>{on('githubProgress',event=>{if(event.done)fn(event.success===true);});},
   chats:fn=>{on('chats',fn);},
   quick:fn=>{on('quick',fn);},
   timerDue:()=>ipc.invoke('timerDue'),
   present:fn=>{on('present',fn);ipc.invoke('visible').then(fn);},
   sources:()=>ipc.invoke('sources'),
   source:name=>ipc.invoke('source',name),
+  voiceTest:fn=>{on('voiceTest',fn);},
   level:fn=>{on('level',fn);},
   hide:()=>ipc.invoke('hide'),
   activity:read=>ipc.invoke('activity',read),
   morning:()=>ipc.invoke('morning'),
   watch:(update,permission)=>{on('activity',update);on('permissionState',permission);},
+  localTurn:(id,prompt,reply)=>ipc.invoke('localTurn',id,prompt,reply),
   history:id=>ipc.invoke('history',id),
   open:url=>ipc.invoke('open',url),
   audio:command=>ipc.invoke('audio',command),
@@ -43,7 +46,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   login.oncancel=e=>{e.preventDefault();cancel.click();};
   on('githubProgress',event=>{
     if(!login.open || retry && !retry.hidden && !event.done){
-      login.replaceChildren();
+      login.replaceChildren();login.removeAttribute('data-result');
       element(login,'small','ROBIN  /  CONNECTIONS');
       element(login,'h2','GitHub sign-in');
       element(login,'p','Sign in only on github.com. Review the requested access yourself.');
@@ -64,6 +67,8 @@ window.addEventListener('DOMContentLoaded',()=>{
     copy.hidden=external.hidden=!event.hasCode||!!event.done;
     retry.hidden=!event.done||event.success;
     if(event.done){
+      login.dataset.result=event.success?'connected':'failed';
+      login.querySelector('h2').textContent=event.success?'✓ GitHub connected':'GitHub not connected';
       cancel.textContent='Close';
       cancel.onclick=()=>login.close();
     }

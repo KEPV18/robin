@@ -16,7 +16,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   let receive,changeState;
   const accounts=[],panels=[];
   const ctx=vm.createContext({
-    document,crypto,CustomEvent,dispatchEvent(){},setInterval(){},setTimeout(){},
+    document,crypto,CustomEvent,dispatchEvent(){},setInterval(){},setTimeout(fn,ms){if(ms===1500)callbacks.ack=fn;},
     localStorage:{getItem:key=>store.get(key),setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)},
     addEventListener:(key,fn)=>callbacks[key]=fn,
     robinOpenPanel:key=>panels.push(key),
@@ -94,6 +94,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   assert.equal(store.get('robin.coach'),'on');
   receive({text:'Yesterday I go home.',uncertain:['home','invalid-word!!!']});
   await tick();
+  callbacks.ack();
   assert.equal(audio.at(-1).say,"I'm on it.");
   assert.equal(audio.at(-1).followUp,false);
   assert.match(jobs[0].prompt,/Yesterday I go home/);
@@ -113,7 +114,11 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   toggle.click();
   receive({text:'Hello'});
   await tick();
-  assert.equal(jobs[1].prompt,'Hello');
+  assert.equal(jobs.length,1);
+  assert.equal(audio.at(-1).say,'Hey, Boss!');
+  receive({text:'Tell me about the moon'});
+  await tick();
+  assert.equal(jobs[1].prompt,'Tell me about the moon');
   assert.equal(jobs[0].sessionId,jobs[1].sessionId);
   events.done({data:'{"aborted":true}'});
   events.job_end();
@@ -144,7 +149,11 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   const count=audio.length;
   receive({text:'Check the time'});
   await tick();
-  assert.equal(audio.length,count);
+  assert.equal(audio.length,count+1);
+  assert.match(audio.at(-1).say,/\d+:\d+/);
+  receive({text:'Review the project'});
+  await tick();
+  assert.equal(audio.length,count+1);
   events.job_end();
   assert.equal(nodes.get('sessionDock').hidden,false);
   nodes.get('sessionsButton').onclick();

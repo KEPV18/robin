@@ -15,7 +15,7 @@ def clean(text):
     return text.strip()
 
 
-def history(root,req):
+def agent_history(root,req):
     key=req.get('id')
     if key is not None and not VALID.fullmatch(key):
         raise ValueError()
@@ -36,6 +36,31 @@ def history(root,req):
                ORDER BY id""",('robin-'+key,))
         return [dict(role=role,text=clean(text),at=int(at*1000)) for role,text,at in rows
                 if not text.startswith('[{"type":')]
+
+
+def history(root,req):
+    rows=agent_history(root,req)
+    local=root/'local-turns.jsonl'
+    if not local.is_file():
+        return rows
+    key=req.get('id')
+    sessions={row['id']:row for row in rows} if key is None else {}
+    with local.open() as stream:
+        for line in stream:
+            try:
+                row=json.loads(line)
+                session=row['id']
+                at=int(row['at'])
+                if key is None:
+                    item=sessions.setdefault(session,dict(id=session,title=clean(row['prompt'])[:85],count=0,at=at))
+                    item['at']=max(item['at'],at)
+                    item['count']+=1
+                elif key==session:
+                    rows.extend([dict(role='user',at=at,text=clean(row['prompt'])),
+                                 dict(role='assistant',at=at,text=clean(row['reply']))])
+            except (ValueError,KeyError,TypeError):
+                continue
+    return sorted(sessions.values() if key is None else rows,key=lambda r:r['at'],reverse=key is None)
 
 
 if __name__=='__main__':

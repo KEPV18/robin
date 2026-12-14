@@ -89,3 +89,10 @@ body.split-view:has(#sessionDock:not([hidden])) .hud-top-bar{top:65px}
 .github-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
 .github-actions button{font:inherit;color:white;background:#432965;border:1px solid #ac79ef78;border-radius:10px;padding:7px 10px;cursor:pointer}
 .github-actions button:hover{background:#7142a3}
+.github-login[data-result=connected]{left:50%;transform:translate(-50%,-50%);border-color:#67e9b9;box-shadow:0 0 48px #53e6b225}
+.github-login[data-result=connected] h2,.connected-account{color:#88f7c7;font-weight:600}
+.github-login[data-result=failed] h2{color:#ffa4be}
+@media(prefers-reduced-motion:no-preference){
+  .github-login[data-result=connected] h2{animation:github-ready .75s ease-out}
+  @keyframes github-ready{0%{opacity:0;transform:translateY(8px)}50%{text-shadow:0 0 26px #71ffc1}100%{opacity:1;transform:none}}
+}

@@ -86,3 +86,11 @@ test('explicit local chat controls avoid sending session navigation to the model
   assert.equal(intent('افتحي شات جديد'),'new');
   assert.equal(intent('Describe a new chat feature'),null);
 });
+test('short greetings and clock requests stay local, compound tasks still reach the agent',()=>{
+  const {instant}=globalThis.robinAssistant;
+  assert.match(instant('عاملة إيه؟'),/ريس/);
+  assert.match(instant('Hey Robin, how are you doing today?'),/Boss/);
+  assert.match(instant('ازيك يا روبن',true),/Boss/);
+  assert.match(instant('What time is it?'),/\d+:\d+/);
+  for(const task of ['good morning','Hello, open my mail','How are you planning to solve this?','What time is it in Tokyo?','عاملة ايه وراجعي التاسكات'])assert.equal(instant(task),null);
+});

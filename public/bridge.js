@@ -321,7 +321,7 @@
   }
 
   const desktop = window.robinDesktop;
-  let audioState = 'off', micMuted=true;
+  let audioState = 'off', micMuted=true, speechModel='';
   let acknowledgements = localStorage.getItem('robin.ack') !== 'off';
   let interruptions=localStorage.getItem('robin.interrupt')==='on';
   let sensitivity=localStorage.getItem('robin.sensitivity')||'near';
@@ -337,6 +337,7 @@
   };
   function audioUpdate(d) {
     audioState = d.state;
+    if(d.englishModel)speechModel=d.englishModel;
     if(typeof d.muted==='boolean')micMuted=d.muted;
     else if(['ready','listening'].includes(d.state))micMuted=false;
     else if(['muted','off'].includes(d.state))micMuted=true;
@@ -358,7 +359,7 @@
       badge.classList.toggle('active',d.state === 'ready' || d.state === 'listening');
     }
     if(d.interrupted && current) current.silenced=true;
-    if(d.state==='listening' && !d.followUp) window.robinEffects?.cue('wake');
+    if(d.state==='listening' && !d.followUp && !d.testing) window.robinEffects?.cue('wake');
     if (d.state === 'listening') setMode('listening',t('listening'));
     if (d.state === 'speaking') setMode('speaking','ROBIN // SPEAKING');
     if (['ready','muted'].includes(d.state) && current && !pending && jobs.get(current.id)?.status === 'running') setMode('thinking',t('thinking'));
@@ -381,6 +382,7 @@
     });
     panelContent().append(el('p',interruptions?'Use headphones to prevent your speakers from interrupting replies.':'Speaker protection is active. Press Ctrl+Space to interrupt or speak after the reply.'));
     if(desktop.sources){
+      section('MICROPHONE · '+(english||coach?'ENGLISH '+speechModel:'ARABIC base'));
       const picker=el('select');
       picker.setAttribute('aria-label','Microphone source');
       const meter=el('meter'); meter.id='levelMeter';meter.max=1;meter.value=0;
@@ -391,7 +393,22 @@
           const opt=el('option',item.label);opt.value=item.name;opt.selected=item.name===selected;picker.append(opt);
         }
       });
-      picker.onchange=()=>desktop.source(picker.value);
+      picker.onchange=async()=>{
+        if(!await desktop.source(picker.value))note('This microphone is unavailable. Check the connection.');
+      };
+      if(desktop.voiceTest){
+        const sample=el('p','Test one phrase locally. No task will run.');
+        sample.id='voiceTestResult';
+        sample.setAttribute('role','status');
+        button('Test recognition',()=>{
+          if(micMuted||current||sending||!['ready','listening'].includes(audioState)){
+            sample.textContent='Enable the mic and wait until Robin is free.';return;
+          }
+          sample.textContent='Speak one sentence now…';
+          desktop.audio('test');
+        });
+        panelContent().append(sample);
+      }
     }
     button('Microphone · '+({near:'Nearby speech',strict:'Loud nearby speech',quiet:'Quiet voice'}[sensitivity]),()=>{
       sensitivity=({near:'strict',strict:'quiet',quiet:'near'})[sensitivity]||'near';
@@ -651,7 +668,7 @@
   }
 
   let gmailPending=false;
-  async function signInGmail(reuse=false){
+  async function signInGmail(){
     const explain=(en,ar)=>{
       const text=coach||english?en:ar;
       setTranscript(text);desktopReply(text,false);
@@ -666,9 +683,8 @@
         return explain('Could not check Gmail. Restart Robin and try again.','مش قادرة اتحقق من جيميل. اقفل روبن وافتحه تاني.');
       if(status.gmail)return explain('Gmail already has a saved connection.','في ربط محفوظ لجيميل بالفعل.');
       if(!await desktop.account('client'))return explain('Google setup is missing. Open Advanced setup in the Google panel.','إعداد جوجل ناقص. افتح Advanced setup في لوحة جوجل.');
-      if(reuse)explain('Review the saved sign-in request in Robin.','راجع طلب استخدام الربط السابق في روبن.');
-      else explain('I’m opening Google sign-in in your browser.','بفتح تسجيل دخول جوجل في المتصفح.');
-      const result=await desktop.account(reuse?'reuse':'connect','gmail');
+      explain('I’m opening Google sign-in in your browser.','بفتح تسجيل دخول جوجل في المتصفح.');
+      const result=await desktop.account('connect','gmail');
       if(!result||result.error){
         explain(result?.error||'Sign-in cancelled.','الربط ما تمش. راجع رسالة جوجل وحاول تاني.');
         if(result?.error && $('gmailFeedback'))$('gmailFeedback').textContent=result.error;
@@ -676,6 +692,7 @@
       }
       if(!(await desktop.account('status'))?.gmail)
         return explain('Gmail connection could not be confirmed.','ماقدرتش أتأكد من الربط.');
+      window.robinEffects?.cue('done');
       explain('Gmail is connected. I will ask before using it.','جيميل اتربط. هطلب إذنك قبل ما استخدمه.');
       if(lastPanel==='security')refreshPanel();
     }catch{
@@ -693,6 +710,16 @@
         }
         if(waitingInput && (/^https?:/.test(prompt) || (waitingInput.kind==='tasks' && /[0-9٠-٩]/.test(prompt)))) return submitInput(prompt);
         if(waitingInput) closeInput();
+        const quickReply=assistant.instant(prompt,coach);
+        if(quickReply && !(coach&&uncertain.length)){
+          rows=[];renderSteps();
+          setTranscript(quickReply);
+          desktopReply(quickReply,spoken);
+          if(desktop.localTurn)desktop.localTurn(conversationId,prompt,quickReply).then(()=>{
+            if(lastPanel==='sessions')refreshPanel();
+          }).catch(()=>note('Could not save local conversation.'));
+          return;
+        }
         const chat=assistant.chatIntent(prompt);
         if(chat)return chatAction(chat,spoken);
         if(/^(?:(?:please|can you|could you) )?(?:connect|link|sign in to|set up) (?:my )?git ?hub(?: account)?[.!?]*$|^(?:اربط|وصل|افتح)(?:ي)? (?:حسابي |حساب )?(?:جيت هاب|جيتهاب|github)[.؟!]*$/i.test(prompt.trim())){
@@ -779,7 +806,15 @@
       if (!r.ok || !data.job) throw new Error(data.error || 'job');
       jobs.set(data.job.id, { id: data.job.id, prompt:originalPrompt, status: 'running', answer: '', at: Date.now() });
       attach(data.job.id, spoken, start);
-      if (desktop) acknowledge(originalPrompt);
+      if(desktop && acknowledgements && output){
+        const request=current;
+        const work=/^(?:(?:can|could|would) you |please )?(?:find|search|look up|research|build|create|review|inspect|compare|summari[sz]e|run|schedule|install|analy[sz]e)\b|^(?:ابحث|دور|راجع|شغل|اعمل|حلل|لخص)/i;
+        if(work.test(originalPrompt.trim()))acknowledge(originalPrompt);
+        else setTimeout(()=>{
+          if(current===request && !request.lastTool && !request.silenced && !pending &&
+              !answer && jobs.get(request.id)?.status==='running')acknowledge(originalPrompt);
+        },1500);
+      }
     } catch {
       setMode('error', t('unreachable'));
       progress('error');
@@ -1369,7 +1404,7 @@
     if (key === 'security') {
       section('GOOGLE & GITHUB');
       if(!desktop)return note('Open the desktop app to connect accounts.');
-      const [status,client,options]=await Promise.all([desktop.account('status'),desktop.account('client'),desktop.account('options')]);
+      const [status,client]=await Promise.all([desktop.account('status'),desktop.account('client')]);
       if(epoch!==historyEpoch)return;
       if(!status || status.error)return note(status?.error||'Restart the desktop app to load connections.');
       const labels={gmail:'Gmail · read, modify and send',drive:'Drive · manage files',calendar:'Calendar · manage events',
@@ -1381,22 +1416,32 @@
       feedback.setAttribute('role','status');
       if(!status.gmail){
         button('Connect Gmail · Browser',()=>signInGmail(),'primary');
-        if(options?.available?.includes('gmail'))button('Gmail · Use existing sign-in',()=>signInGmail(true));
+        if(!client)button('Import Desktop client and connect Gmail',()=>link('choose','gmail'));
       }
-      else block.append(el('p','Gmail · saved connection'));
+      else block.append(el('p','✓ Gmail · Connected','connected-account'));
+      if(!client){
+        const recover=button('Import Google setup from Trash',async()=>{
+          recover.disabled=true;
+          try{
+            const result=await desktop.account('importPrevious');
+            if(!result?.imported){mailFeedback.textContent=result?.error||'Import cancelled.';return;}
+            if(epoch===historyEpoch){
+              refreshPanel();
+              setTranscript('Desktop client imported. Choose Connect Gmail to sign in.');
+            }
+          }catch{mailFeedback.textContent='Could not import the Desktop client.';}
+          finally{recover.disabled=false;}
+        });
+      }
       const mailFeedback=el('p',gmailPending?'Waiting for Google sign-in…':'');
       mailFeedback.id='gmailFeedback';mailFeedback.setAttribute('role','status');block.append(mailFeedback);
+      if(status.github)block.append(el('p','✓ GitHub · Connected','connected-account'));
       button(status.github?'Disconnect GitHub':'Connect GitHub',()=>link(status.github?'disconnect':'connect','github'));
       block.append(el('p',client?'For Gmail, sign in above. For other services, select them below and press Connect with Google.':'No desktop configuration found. Open Advanced setup below.'));
       block.append(el('p','Robin asks before each account action. Approved results go to your model. Services linked together disconnect together.'));
       const connect=button('Connect with Google',()=>link('connect'),'primary');
-      if(options?.fixed && options.available?.length){
-        block.append(el('p','Your legacy client uses a private system dialog to finish browser sign-in. Never share the return address in chat.'));
-        button('Use existing sign-in for selection',()=>link('reuse'));
-        button('Select available services',()=>{for(const [id,box] of choices)box.checked=options.available.includes(id);});
-      }
       const select=button('Select common services',()=>{
-        for(const [id,box] of choices)box.checked=['gmail','calendar','drive','docs','sheets','slides','tasks','people'].includes(id)&&(!options?.fixed||options.available.includes(id));
+        for(const [id,box] of choices)box.checked=['gmail','calendar','drive','docs','sheets','slides','tasks','people'].includes(id);
       });
       const all=button('Select all available services',()=>{
         for(const [,box] of choices)box.checked=true;
@@ -1581,6 +1626,14 @@
         $('answerBox').onsubmit=e=>{e.preventDefault();void submitInput($('answerValue').value);};
         $('cancelAnswer').onclick=()=>{closeInput();rows=[];renderSteps();setTranscript('Cancelled.');};
       }
+      desktop.githubStatus?.(ok=>{
+        window.robinEffects?.cue(ok?'done':'error');
+        const message=coach||english
+          ?(ok?'GitHub connected successfully.':'GitHub sign-in was not completed.')
+          :(ok?'جيت هاب اتربط بنجاح.':'ربط جيت هاب ما اكتملش.');
+        setTranscript(message);
+        desktopReply(message,false);
+      });
       const google=$('googleButton');
       if(google && desktop.account){
         google.hidden=false;
@@ -1605,6 +1658,10 @@
           finally{mic.disabled=false;}
         };
       }
+      desktop.voiceTest?.(text=>{
+        const result=$('voiceTestResult');
+        if(result)result.textContent=text?'Heard “'+text+'”':'No clear speech. Check the selected microphone and level.';
+      });
       if(desktop.level) desktop.level(value=>{
         const meter=$('levelMeter');
         if(meter) meter.value=value;

@@ -19,6 +19,10 @@ with tempfile.TemporaryDirectory() as temp:
             ('another-app','user','other',5)])
     assert [i['id'] for i in history(path,{})]==['second','first']
     assert [i['text'] for i in history(path,{'id':'first'})]==['Hello','Hello!']
+    (path/'local-turns.jsonl').write_text(json.dumps(dict(id='first',prompt='Thanks',reply='Welcome',at=6000))+'\n')
+    assert [i['id'] for i in history(path,{})]==['first','second']
+    assert [i['text'] for i in history(path,{'id':'first'})]==['Hello','Hello!','Thanks','Welcome']
+    assert len(history(path,{'id':'second'}))==1
 os.environ['HERMES_HOME']=str(Path.home()/'.local/share/robin/agent')
 import hermes_bootstrap
 from hermes_cli.plugins import discover_plugins

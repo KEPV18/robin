@@ -90,5 +90,25 @@
     if(/^(?:(?:show|open) (?:me )?(?:my |the )?)?(?:sessions|chats|chat history|saved conversations|previous chats)$|^(?:(?:افتحي?|وريني|اعرضي?) )?(?:الجلسات|الشاتات|المحادثات|السيشنز|سجل المحادثات)$/.test(v))return 'sessions';
     return null;
   }
-  root.robinAssistant={chatIntent,accountIntent,googleSetup,duration,requestKind,greeting,followup,checklist};
+  function instant(text,coach=false,now=new Date()){
+    const t=text.trim().toLowerCase().replace(/[أإآ]/g,'ا').replace(/[ًٌٍَُِّْ]/g,'')
+      .replace(/[.!?؟،,]+/g,' ').replace(/\s+/g,' ').trim()
+      .replace(/^(?:(?:hey|hi|hello|يا) )?(?:robin|روبن|روبين) /,'')
+      .replace(/ (?:يا )?(?:robin|روبن|روبين)$/,'');
+    const arabic=!coach&&/[ء-ي]/.test(text);
+    if(/^(?:(?:hey|hi|hello) )?(?:how are you(?: doing)?(?: today)?|how's it going|how is it going|how do you do|ازيك|ازي حضرتك|اخبارك ايه|عامل[هة]? ايه|ايه الاخبار)$/.test(t))
+      return arabic?'تمام يا ريس، وإنت؟':"I'm good, Boss. How are you?";
+    if(/^(?:hi|hello|hey|hey there|اهلا|هاي|السلام عليكم)$/.test(t))
+      return arabic?'أهلا يا ريس.':"Hey, Boss!";
+    if(/^(?:thank you(?: so much)?|thanks(?: a lot)?|شكرا|متشكر|تسلم[ي]?)$/.test(t))
+      return arabic?'العفو.':"You're welcome.";
+    if(/^(?:are you there|can you hear me|are you listening|سامعاني|انتي معايا|انت معايا)$/.test(t))
+      return arabic?'أنا معاك.':"I'm here.";
+    if(/^(?:what(?:'s| is) the time(?: now)?|what time is it(?: now)?|tell me the time|check the time|الساعة كام(?: دلوقتي)?|الساعه كام)$/.test(t))
+      return now.toLocaleTimeString(arabic?'ar-EG':'en-US',{hour:'numeric',minute:'2-digit'});
+    if(/^(?:what(?:'s| is) (?:today's date|the date today)|what day is it(?: today)?|النهارده كام|النهاردة كام|النهارده يوم ايه|تاريخ النهارده)$/.test(t))
+      return now.toLocaleDateString(arabic?'ar-EG':'en-US',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+    return null;
+  }
+  root.robinAssistant={instant,chatIntent,accountIntent,googleSetup,duration,requestKind,greeting,followup,checklist};
 })(globalThis);

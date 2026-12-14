@@ -211,3 +211,42 @@ assert voice.spoken_address('Send this to Taylor.',prefs)=='Send this to Taylor.
 assert voice.spoken_address('Taylor sent the email.',prefs)=='Taylor sent the email.'
 assert len(speaker.render('Good morning, Boss.')[1])>1000
 print('Preferred address applies only in greeting and direct address fixtures.')
+
+# Quiet USB input with room noise goes through the real detector and decoder.
+eng=voice.english_model(model)
+def recognition_test():
+    audio=synth('How are you today?')*.071
+    audio=np.pad(audio,(7680,2560-len(audio)%2560+38400))
+    audio+=np.random.default_rng(9).normal(0,.0006,len(audio)).astype('f')
+    commands=voice.queue.SimpleQueue()
+    commands.put({'test':True})
+    capture=MagicMock()
+    capture.muted=False
+    capture.read.side_effect=[np.clip(frame*32767,-32768,32767).astype('<i2').tobytes()
+                              for frame in audio.reshape(-1,2560)]
+    events=[]
+    def record(state,**fields):
+        events.append(state)
+        if state=='test-result':
+            assert 'how are you' in fields['text'].lower(),fields
+            raise Finish()
+    with patch.object(voice,'Capture',return_value=capture),patch.object(voice,'setup',return_value=model), \
+         patch.object(voice,'english_model',return_value=eng),patch.object(voice,'Speaker',return_value=speaker), \
+         patch.object(voice,'emit',side_effect=record),patch.object(voice.threading,'Thread'), \
+         patch.object(voice.queue,'SimpleQueue',return_value=commands):
+        try:voice.run()
+        except Finish:pass
+    assert 'test-result' in events and 'command' not in events
+recognition_test()
+short,long=voice.Segment(True),voice.Segment(True)
+for _ in range(3):short.feed(None,True)
+for _ in range(12):long.feed(None,True)
+for _ in range(3):assert short.feed(None,False) is None
+assert short.feed(None,False)=='decode'
+for _ in range(6):assert long.feed(None,False) is None
+assert long.feed(None,True) is None
+assert np.max(np.abs(voice.clean_utterance(np.zeros(5120,dtype='f'))))==0
+speaker.render("I'm good, Boss.")
+with patch.object(speaker,'_render',side_effect=AssertionError('Should be cached')):
+    assert speaker.render("I'm good, Boss.")[1]
+print('Quiet headset fixture, local-only mic test, variable endpoint and warm speech cache passed.')
