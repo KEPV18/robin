@@ -109,6 +109,25 @@ def import_previous(folder):
     return {'imported':True}
 
 
+def log_stage(stage):
+    # Only fixed stages and sanitized application outcomes belong in this file.
+    try:
+        with (root/'sign-in.log').open('a') as log:
+            log.write(f'{time.strftime("%Y-%m-%d %H:%M:%S")} browser {stage}\n')
+    except OSError:
+        pass
+
+
+class SignInBrowser:
+    def open(self,url,**options):
+        import webbrowser
+        browser=webbrowser.get()
+        if isinstance(browser,SignInBrowser) or not browser.open(url,**options):
+            raise webbrowser.Error()
+        log_stage('browser launch accepted, waiting for consent')
+        return True
+
+
 def connect(client, selected):
     from google_auth_oauthlib.flow import InstalledAppFlow
     if not selected or any(s not in services for s in selected) or len(set(selected))!=len(selected):
@@ -119,12 +138,19 @@ def connect(client, selected):
         return {'error':'Already connected. Refresh Connections first.'}
     config=desktop_config(client)
     if not config:
-        return {'error':'A compatible Google Desktop app client is required. Open Advanced setup to import one.'}
+        return {'error':'A compatible Google Desktop app client is required. Choose a Desktop OAuth JSON file and retry.'}
     scopes=[prefix+services[s][1] for s in selected]
     flow=InstalledAppFlow.from_client_config({'installed':config},scopes,autogenerate_code_verifier=True)
-    creds=flow.run_local_server(host='127.0.0.1',port=0,timeout_seconds=150,
-        authorization_prompt_message=None,prompt='consent select_account',
-        success_message='Google sign-in received. Return to Robin to check the result.')
+    import webbrowser
+    webbrowser.register('robin-sign-in',None,SignInBrowser())
+    log_stage('starting sign-in for '+str(len(selected))+' services')
+    try:
+        creds=flow.run_local_server(host='127.0.0.1',port=0,timeout_seconds=150,browser='robin-sign-in',
+            authorization_prompt_message=None,prompt='consent select_account',
+            success_message='Google sign-in received. Return to Robin to check the result.')
+    except webbrowser.Error:
+        return {'error':'Could not open the default browser. Check your browser settings and retry.'}
+    log_stage('consent returned, checking permissions')
     granted=creds.granted_scopes if creds.granted_scopes is not None else creds.scopes
     if not creds.refresh_token or not set(scopes).issubset(granted or []):
         return {'error':'Missing permissions or offline access. Try fewer services and approve each selected permission.'}
@@ -158,9 +184,13 @@ def run(data):
     service = data.get("target")
     github = root / "gh"
     if action=='importPrevious':
-        return import_previous(Path.home()/'.local/share/Trash/files')
+        result=import_previous(Path.home()/'.local/share/Trash/files')
+        log_stage('previous configuration imported' if result.get('imported') else 'previous configuration unavailable')
+        return result
     if action=='options':
-        return {'ready':bool(desktop_config(data.get('client')))}
+        ready=bool(desktop_config(data.get('client')))
+        log_stage('configuration ready' if ready else 'compatible configuration needed')
+        return {'ready':ready}
     if action == "status":
         return {s: grant(s).stem[6:] if grant(s).name.startswith('group-') else grant(s).exists() for s in services} | {
             "github": (github / "hosts.yml").exists()}
@@ -248,11 +278,5 @@ if __name__ == "__main__":
         result={'error':f'Account operation failed ({reason}). Check permissions and request details.'}
     if request.get('action')=='connect':
         # Never record the callback, account, authorization URL or exception message.
-        mode='browser'
-        outcome=result.get('error','connected')
-        try:
-            with (root/'sign-in.log').open('a') as log:
-                log.write(f'{time.strftime("%Y-%m-%d %H:%M:%S")} {mode} {outcome}\n')
-        except OSError:
-            pass
+        log_stage(result.get('error','connected'))
     print(json.dumps(result))

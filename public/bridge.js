@@ -667,38 +667,7 @@
     query.focus();
   }
 
-  let gmailPending=false;
-  async function signInGmail(){
-    const explain=(en,ar)=>{
-      const text=coach||english?en:ar;
-      setTranscript(text);desktopReply(text,false);
-      const feedback=$('gmailFeedback');
-      if(feedback)feedback.textContent=text;
-    };
-    if(gmailPending)return;
-    gmailPending=true;
-    try{
-      const status=await desktop.account('status');
-      if(!status || status.error || !('gmail' in status))
-        return explain('Could not check Gmail. Restart Robin and try again.','مش قادرة اتحقق من جيميل. اقفل روبن وافتحه تاني.');
-      if(status.gmail)return explain('Gmail already has a saved connection.','في ربط محفوظ لجيميل بالفعل.');
-      if(!await desktop.account('client'))return explain('Google setup is missing. Open Advanced setup in the Google panel.','إعداد جوجل ناقص. افتح Advanced setup في لوحة جوجل.');
-      explain('I’m opening Google sign-in in your browser.','بفتح تسجيل دخول جوجل في المتصفح.');
-      const result=await desktop.account('connect','gmail');
-      if(!result||result.error){
-        explain(result?.error||'Sign-in cancelled.','الربط ما تمش. راجع رسالة جوجل وحاول تاني.');
-        if(result?.error && $('gmailFeedback'))$('gmailFeedback').textContent=result.error;
-        return;
-      }
-      if(!(await desktop.account('status'))?.gmail)
-        return explain('Gmail connection could not be confirmed.','ماقدرتش أتأكد من الربط.');
-      window.robinEffects?.cue('done');
-      explain('Gmail is connected. I will ask before using it.','جيميل اتربط. هطلب إذنك قبل ما استخدمه.');
-      if(lastPanel==='security')refreshPanel();
-    }catch{
-      explain('Google sign-in failed. Retry from Google settings.','تعذر تسجيل الدخول. حاول تاني من إعدادات جوجل.');
-    }finally{gmailPending=false;}
-  }
+  let googlePreset='';
 
   async function runPrompt(prompt, uncertain = [], spoken = false, supplied = false) {
     if (!prompt || changingChat) return;
@@ -717,6 +686,7 @@
           setTranscript(quickReply);
           desktopReply(quickReply,spoken);
           if(desktop.localTurn)desktop.localTurn(conversationId,prompt,quickReply).then(()=>{
+            void updateChatName();
             if(lastPanel==='sessions')refreshPanel();
           }).catch(()=>note('Could not save local conversation.'));
           return;
@@ -736,12 +706,13 @@
         }
         const setup=assistant.accountIntent(prompt);
         if(setup){
+          googlePreset=['gmail','offer'].includes(setup)?'gmail':'';
           openPanel(setup==='alerts'?'activity':'security');
-          if(setup==='gmail')return signInGmail();
           const messages={
-            google:['Choose the services you want, then press Connect with Google.','اختار الخدمات واضغط Connect with Google.'],
-            email:['Is your email Gmail? If so, press Connect Gmail.','بريدك جيميل؟ لو جيميل اضغط Connect Gmail.'],
-            offer:['Use Connect Gmail to sign in with Google.','اضغط Connect Gmail عشان تسجل دخول بجوجل.'],
+            google:['Choose your services or select all, then press Connect Google.','اختار الخدمات أو حدّد الكل واضغط Connect Google.'],
+            gmail:['Review Gmail in the list, then press Connect Google if it is not already connected.','راجع جيميل في القائمة واضغط Connect Google لو مش مربوط.'],
+            email:['For Gmail, select it and press Connect Google.','لو بريدك جيميل اختاره واضغط Connect Google.'],
+            offer:['Choose Gmail and press Connect Google.','اختار جيميل واضغط Connect Google.'],
             alerts:['Press Connect Gmail alerts to enable inbox notifications.','اضغط Connect Gmail alerts لتفعيل تنبيهات البريد.']
           };
           const reply=messages[setup][coach||english?0:1];
@@ -981,6 +952,7 @@
 
     es.addEventListener('job_end', () => {
       window.robinSatellites = [];
+      void updateChatName();
       es.close();
       const next=current?.id===id && current.next;
       if (current && current.id === id) current = null;
@@ -1135,6 +1107,23 @@
   }
 
   let historyEpoch=0, changingChat=false;
+  let titleEpoch=0;
+  function showChatName(title){
+    titleEpoch++;
+    const name=$('currentChatName');
+    if(!name)return;
+    name.textContent=title||'New chat';
+    name.title=name.textContent;
+  }
+  async function updateChatName(){
+    if(!desktop?.history)return;
+    const epoch=titleEpoch;
+    const sessions=await desktop.history(null).catch(()=>null);
+    if(epoch===titleEpoch && Array.isArray(sessions)){
+      const chat=sessions.find(item=>item.id===conversationId);
+      if(chat)showChatName(chat.title);
+    }
+  }
   function remember(id){
     conversationId=id;
     try{localStorage.setItem('robin.conversation',id);}catch{}
@@ -1147,6 +1136,7 @@
     try{
       const result=desktop.manageChat?await desktop.manageChat(action,id,value):{active:id};
       if(!result?.active)throw Error();
+      showChatName(result.title);
       if(result.active!==conversationId || action==='restore'){
         if(['listening','speaking','transcribing'].includes(audioState)) desktop.audio('cancel');
         closeInput(); rows=[];renderSteps();
@@ -1220,6 +1210,7 @@
     const [sessions,messages]=await Promise.all([desktop.history(null),desktop.history(conversationId)]).catch(()=>[]);
     if(epoch!==historyEpoch) return;
     if(!Array.isArray(sessions)||!Array.isArray(messages)) {note('Unable to read local conversation history.');return;}
+    showChatName(sessions.find(item=>item.id===conversationId)?.title);
     section('SAVED SESSIONS · '+sessions.length);
     const filter=el('input',null,'session-search');
     filter.placeholder='Find a conversation';
@@ -1458,93 +1449,121 @@
     }
 
     if (key === 'security') {
-      section('GOOGLE & GITHUB');
+      section('GOOGLE');
       if(!desktop)return note('Open the desktop app to connect accounts.');
-      const [status,client]=await Promise.all([desktop.account('status'),desktop.account('client')]);
+      const preset=googlePreset;
+      googlePreset='';
+      const status=await desktop.account('status').catch(()=>null);
       if(epoch!==historyEpoch)return;
       if(!status || status.error)return note(status?.error||'Restart the desktop app to load connections.');
       const labels={gmail:'Gmail · read, modify and send',drive:'Drive · manage files',calendar:'Calendar · manage events',
         docs:'Docs',sheets:'Sheets',slides:'Slides',people:'Contacts',tasks:'Tasks',forms:'Forms',youtube:'YouTube',
         meet:'Meet · app-created spaces',chat:'Chat · messages',classroom:'Classroom · courses',keep:'Keep'};
-      const choices=[];
-      const block=panelContent();
-      const feedback=el('p');
-      feedback.setAttribute('role','status');
-      if(!status.gmail){
-        button('Connect Gmail · Browser',()=>signInGmail(),'primary');
-        if(!client)button('Import Desktop client and connect Gmail',()=>link('choose','gmail'));
-      }
-      else block.append(el('p','✓ Gmail · Connected','connected-account'));
-      if(!client){
-        const recover=button('Import Google setup from Trash',async()=>{
-          recover.disabled=true;
-          try{
-            const result=await desktop.account('importPrevious');
-            if(!result?.imported){mailFeedback.textContent=result?.error||'Import cancelled.';return;}
-            if(epoch===historyEpoch){
-              refreshPanel();
-              setTranscript('Desktop client imported. Choose Connect Gmail to sign in.');
-            }
-          }catch{mailFeedback.textContent='Could not import the Desktop client.';}
-          finally{recover.disabled=false;}
-        });
-      }
-      const mailFeedback=el('p',gmailPending?'Waiting for Google sign-in…':'');
-      mailFeedback.id='gmailFeedback';mailFeedback.setAttribute('role','status');block.append(mailFeedback);
-      if(status.github)block.append(el('p','✓ GitHub · Connected','connected-account'));
-      button(status.github?'Disconnect GitHub':'Connect GitHub',()=>link(status.github?'disconnect':'connect','github'));
-      block.append(el('p',client?'For Gmail, sign in above. For other services, select them below and press Connect with Google.':'No desktop configuration found. Open Advanced setup below.'));
-      block.append(el('p','Robin asks before each account action. Approved results go to your model. Services linked together disconnect together.'));
-      const connect=button('Connect with Google',()=>link('connect'),'primary');
-      const select=button('Select common services',()=>{
-        for(const [id,box] of choices)box.checked=['gmail','calendar','drive','docs','sheets','slides','tasks','people'].includes(id);
-      });
-      const all=button('Select all available services',()=>{
-        for(const [,box] of choices)box.checked=true;
-        feedback.textContent='Some services require an eligible Workspace account. If sign-in fails, select common services or a smaller group.';
-      });
-      const advanced=el('details');
-      advanced.append(el('summary','Advanced setup'));
-      button('Choose a different OAuth client file',()=>link('choose'),'module',advanced);
-      block.append(advanced);
-      block.append(feedback);
+      const block=panelContent(),choices=[],groups=new Map(),controls=[];
       let busy=false;
-      async function link(action,id){
-        if(busy)return;
-        const target=id||choices.filter(([,box])=>box.checked).map(([key])=>key);
-        if(!target.length){
-          if(action==='connect' && !status.gmail)return signInGmail();
-          feedback.textContent='Choose at least one service below.';return;
-        }
-        busy=true;connect.disabled=select.disabled=all.disabled=true;
-        feedback.textContent=action==='disconnect'?'Disconnecting…':'Review the sign-in request…';
-        try{
-          const result=await desktop.account(action,target);
-          if(result?.error || !result || id==='github' && result.message){
-            feedback.textContent=result?.error||result?.message||'Cancelled.';
-          }else if(epoch===historyEpoch)refreshPanel();
-        }catch{feedback.textContent='Connection failed. Check the desktop client and retry.';}
-        finally{busy=false;connect.disabled=select.disabled=all.disabled=false;}
-      }
-      const groups=new Set();
+      const master=el('label',null,'check google-service google-master');
+      const all=el('input'),count=el('span');
+      all.type='checkbox';
+      master.append(all,el('span','Select all'),count);
+      const list=el('div',null,'google-choices');
       for(const [id,label] of Object.entries(labels)){
         if(!(id in status))continue;
         if(status[id]){
           const group=typeof status[id]==='string'?status[id]:id;
-          if(groups.has(group))continue;
-          groups.add(group);
-          button('Disconnect · '+group.split('+').join(', '),()=>link('disconnect',id));
-        }else{
-          const row=el('label',null,'check google-service');
-          const box=el('input');box.type='checkbox';
-          row.append(box,el('span',label));block.append(row);choices.push([id,box]);
+          if(!groups.has(group))groups.set(group,id);
+          continue;
         }
+        const row=el('label',null,'check google-service');
+        const box=el('input');box.type='checkbox';box.checked=id===preset;
+        box.onchange=sync;
+        row.append(box,el('span',label));list.append(row);choices.push([id,box]);
       }
-      if(!choices.length)connect.hidden=select.hidden=all.hidden=true;
-      block.append(el('p','Some services require Workspace or administrator approval. Disconnect removes local access. Revoke grants in your Google account.'));
-      button('Gmail alerts · separate read-only consent',()=>openPanel('activity'));
-
+      const feedback=el('p'),setup=el('div',null,'google-setup');
+      feedback.setAttribute('role','status');
+      if(choices.length){
+        block.append(master,list);
+        block.append(el('p','Selected services connect and disconnect together. Some require Workspace approval.'));
+      }
+      const connect=button('Connect Google',()=>link('connect'),'primary');
+      connect.hidden=!choices.length;
+      block.append(feedback,setup);
+      function selected(){return choices.filter(([,box])=>box.checked).map(([id])=>id);}
+      function sync(){
+        const n=selected().length;
+        count.textContent=n+' / '+choices.length;
+        all.checked=n>0 && n===choices.length;
+        all.indeterminate=n>0 && n<choices.length;
+        connect.disabled=busy||!n;
+        all.disabled=busy;
+        for(const [,box] of choices)box.disabled=busy;
+        for(const control of controls)control.disabled=busy;
+        if(!n)setup.replaceChildren();
+      }
+      all.onchange=()=>{
+        for(const [,box] of choices)box.checked=all.checked;
+        sync();
+      };
+      function configuration(missing){
+        setup.replaceChildren();
+        button(missing?'Choose setup file':'Replace setup file',()=>link('choose'),'module',setup);
+      }
+      async function link(action,id){
+        if(busy)return;
+        const target=id||selected();
+        if(!target.length)return;
+        busy=true;sync();setup.replaceChildren();
+        feedback.textContent=action==='disconnect'?'Disconnecting…':'Checking setup…';
+        try{
+          if(!id){
+            if(action==='connect' && !await desktop.account('client')){
+              if(epoch!==historyEpoch)return;
+              feedback.textContent='Approve the previous setup or cancel to choose a Desktop OAuth file.';
+              const imported=await desktop.account('importPrevious');
+              if(!imported?.imported){
+                configuration(true);
+                feedback.textContent=(imported?.error||'Setup cancelled.')+' Choose a Desktop OAuth JSON file to continue.';
+                return;
+              }
+            }
+            if(epoch!==historyEpoch)return;
+          }
+          if(action!=='disconnect')feedback.textContent=id?'Review the sign-in request…':'Approve your selected services in the browser, then return here.';
+          const result=await desktop.account(action,target);
+          if(result?.error || !result || id==='github' && result.message){
+            feedback.textContent=result?.error||result?.message||'Cancelled.';
+            if(!id && result?.error)configuration(false);
+            return;
+          }
+          if(!id){
+            const saved=await desktop.account('status');
+            if(!target.every(service=>saved?.[service])){
+              feedback.textContent='Could not confirm all selected services. Check your connections.';
+              return;
+            }
+            const message=coach||english?'Google connected.':'تم ربط جوجل.';
+            window.robinEffects?.cue('done');
+            setTranscript(message);desktopReply(message,false);
+          }
+          if(epoch===historyEpoch)refreshPanel();
+        }catch{feedback.textContent='Connection failed. Check the setup and retry.';}
+        finally{busy=false;sync();}
+      }
+      if(groups.size){
+        section('CONNECTED SERVICES');
+        for(const [group,id] of groups){
+          const names=group.split('+').map(k=>labels[k]?.split(' · ')[0]||k).join(', ');
+          block.append(el('p','✓ '+names,'connected-account'));
+          controls.push(button('Disconnect · '+names,()=>link('disconnect',id)));
+        }
+        block.append(el('p','Disconnect removes local access. Revoke grants in your Google account.'));
+      }
+      block.append(el('p','Robin asks before each account action. Approved results go to your model.'));
+      section('GITHUB');
+      if(status.github)block.append(el('p','✓ GitHub · Connected','connected-account'));
+      controls.push(button(status.github?'Disconnect GitHub':'Connect GitHub',()=>link(status.github?'disconnect':'connect','github')));
+      sync();
       return;
+
     }
 
     if (key === 'voice' || key === 'mute') {

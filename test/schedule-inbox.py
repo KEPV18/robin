@@ -82,6 +82,27 @@ with TemporaryDirectory() as home:
         assert not grant('gmail_alerts').exists()
         assert run(dict(action='disconnect',target='gmail'))['disconnected']
         assert accounts.desktop_config(Path(home)/'google_client_secret.json')
+        complete=[key for key in accounts.services if key!='gmail_alerts']
+        scopes=[accounts.prefix+accounts.services[key][1] for key in complete]
+        browser.reset_mock()
+        browser.return_value=Credentials('fixture',refresh_token='example',scopes=scopes,granted_scopes=scopes)
+        assert 'message' in run(dict(request,target=complete))
+        browser.assert_called_once()
+        status=run({'action':'status'})
+        assert all(status[key] for key in complete) and not status['gmail_alerts']
+        assert run(dict(action='disconnect',target='drive'))['disconnected']
+    import webbrowser
+    with patch('webbrowser.get') as launcher:
+        launcher.return_value.open.return_value=False
+        try:
+            accounts.SignInBrowser().open('sensitive-url')
+            raise AssertionError('Failed launch ignored')
+        except webbrowser.Error:
+            pass
+        launcher.return_value.open.return_value=True
+        assert accounts.SignInBrowser().open('sensitive-url')
+        assert 'sensitive-url' not in (accounts.root/'sign-in.log').read_text()
+    print('One simulated sign-in for all services, separate alerts, private browser log passed.')
     folder=Path(home)/'test-trash'
     folder.mkdir()
     candidate=folder/'client_secret_test.apps.googleusercontent.com.json'

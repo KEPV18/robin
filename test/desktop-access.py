@@ -57,7 +57,8 @@ with tempfile.TemporaryDirectory() as temp:
     assert edit('restore')['active']=='second'
     assert edit('select','first')['last']=='first'
     assert edit('restore','second')['active']=='first'
-    edit('rename','first','مشروعي')
+    assert edit('rename','first','مشروعي')['title']=='مشروعي'
+    assert edit('restore')['title']=='مشروعي'
     edit('pin','first',True)
     item=history(root,{})[0]
     assert item['title']=='مشروعي' and item['pinned']

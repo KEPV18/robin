@@ -15,7 +15,8 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   },querySelector(){return null;},createElement:element};
   let receive,changeState;
   const accounts=[],panels=[],edits=[],captions=[];
-  let active='restored-chat';
+  let active='restored-chat',configured=true,allowImport=false;
+  const grants={gmail:false,drive:false,calendar:'calendar',keep:false,github:false,gmail_alerts:false};
   const ctx=vm.createContext({
     document,crypto,CustomEvent,dispatchEvent(){},setInterval(){},setTimeout(fn,ms){if(ms===1500)callbacks.ack=fn;},
     localStorage:{getItem:key=>store.get(key),setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)},
@@ -26,12 +27,14 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
       async manageChat(action,id,value){
         edits.push([action,id,value]);
         if(['select','new'].includes(action))active=id;
-        return {active,last:'Saved caption'};
+        return {active,title:action==='new'?'':(action==='select'?'Past session':'My project'),last:'Saved caption'};
       },
       async account(action,target){
-        if(action==='status')return {gmail:false,drive:false,keep:false,github:false};
-        if(action==='client')return true;
-        if(action==='options')return {fixed:true,available:['gmail','drive']};
+        if(action==='status')return {...grants};
+        if(action==='client')return configured;
+        if(action==='importPrevious'){configured=allowImport;return {imported:allowImport};}
+        if(action==='choose')return undefined;
+        if(action==='connect' && configured)for(const id of target)grants[id]=true;
         accounts.push([action,...(Array.isArray(target)?target:[target])]);return {message:'ok'};
       },
       async history(id){return id?[{role:'user',at:1,text:'Earlier prompt'}]:[{id:'old-session',at:1,title:'Past session'}];},
@@ -49,6 +52,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   for (const name of ['coach','assistant','bridge']) vm.runInContext(fs.readFileSync(new URL('../public/'+name+'.js',import.meta.url),'utf8'),ctx);
   await tick();
   assert.equal(captions[0],'Saved caption');
+  assert.equal(nodes.get('currentChatName').textContent,'My project');
   assert.equal(store.get('robin.conversation'),'restored-chat');
   assert.ok(audio.includes('init'));
   assert.equal(audio.find(item=>item.language).interruptions,true);
@@ -66,13 +70,40 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   callbacks['robin:panel']({detail:{key:'security'}});
   await tick();
   assert.equal(accounts.length,0);
-  controls.find(item=>item.textContent==='Select common services').click();
-  await controls.find(item=>item.textContent==='Connect with Google').click();
-  assert.deepEqual(accounts,[['connect','gmail','drive']]);
+  const connect=controls.find(item=>item.textContent==='Connect Google');
+  assert.equal(connect.disabled,true);
+  await connect.click();
+  assert.equal(accounts.length,0);
+  const boxes=controls.filter(item=>item.type==='checkbox');
+  const [all,gmail,drive,keep]=boxes.slice(-4);
+  all.checked=true;all.onchange();
+  assert.ok(gmail.checked && drive.checked && keep.checked && !connect.disabled);
+  keep.checked=false;keep.onchange();
+  assert.ok(all.indeterminate && !all.checked);
+  all.checked=false;all.onchange();
+  assert.ok(connect.disabled && !gmail.checked && !drive.checked);
+  all.checked=true;all.onchange();
+  await connect.click();
+  assert.deepEqual(accounts,[['connect','gmail','drive','keep']]);
+  assert.equal(audio.at(-1).say,'Google connected.');
+  grants.gmail=false;
+  configured=false;
   receive({text:'Connect my Gmail please'});
   await tick();
+  assert.equal(accounts.length,1);
+  assert.match(audio.at(-1).say,/Connect Google/);
+  callbacks['robin:panel']({detail:{key:'security'}});
+  await tick();
+  const single=controls.findLast(item=>item.textContent==='Connect Google');
+  assert.equal(single.disabled,false);
+  await single.click();
+  assert.equal(accounts.length,1);
+  await controls.find(item=>item.textContent==='Choose setup file').click();
+  assert.equal(accounts.length,1);
+  allowImport=true;
+  await single.click();
   assert.deepEqual(accounts.at(-1),['connect','gmail']);
-  assert.match(audio.at(-1).say,/could not be confirmed/);
+  assert.equal(audio.at(-1).say,'Google connected.');
   assert.equal(jobs.length,0);
   receive({text:'Open Google.'});
   await tick();
@@ -195,11 +226,13 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   assert.equal(edits.at(-1)[0],'pin');
   assert.ok(controls.find(item=>item.textContent==='Delete permanently'));
   await controls.find(item=>item.textContent?.endsWith('Past session')).click();
+  assert.equal(nodes.get('currentChatName').textContent,'Past session');
   await ctx.robinBridge.run('Resume');
   assert.equal(jobs.at(-1).sessionId,'old-session');
   events.job_end();
   await nodes.get('newChatButton').onclick();
   assert.equal(panels.at(-1),'sessions');
+  assert.equal(nodes.get('currentChatName').textContent,'New chat');
   await ctx.robinBridge.run('Fresh');
   assert.notEqual(jobs.at(-1).sessionId,'old-session');
   assert.equal(store.get('robin.conversation'),jobs.at(-1).sessionId);

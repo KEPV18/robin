@@ -476,13 +476,14 @@ async function start(){
     const req={action,target};
     if(action==='connect' && target!=='github'){
       req.client=chooseFile?null:googleClient();
-      if(!req.client && !chooseFile)return {error:'Google desktop configuration missing. Use Advanced setup in Google settings to import a Desktop OAuth client.'};
       if(chooseFile){
         const choice=await dialog.showOpenDialog(win,{title:'Choose a Google Desktop OAuth client JSON',
           defaultPath:app.getPath('downloads'),properties:['openFile'],filters:[{name:'OAuth',extensions:['json']}]});
         if(choice.canceled) return;
         req.client=choice.filePaths[0];
       }
+      if(!(await account({action:'options',client:req.client})).ready)
+        return {error:'This configuration is missing or incompatible. Choose a Google Desktop OAuth JSON file.'};
     }
     if(action==='connect' && connecting)return {error:'Finish the open sign-in first.'};
     if(action==='connect')connecting=true;

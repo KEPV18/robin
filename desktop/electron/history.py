@@ -151,7 +151,9 @@ def history(root,req,runtime=None):
     else:
         raise ValueError()
     save(path,json.dumps(state).encode())
-    result={'active':state['active']}
+    active=state['active']
+    title=labels.get(active) or next((i['title'] for i in items if i['id']==active),'')
+    result={'active':active,'title':title}
     if action in ('restore','select','delete'):
         turns=merged(root,{'id':state['active']})
         result['last']=turns[-1]['text'] if turns else ''

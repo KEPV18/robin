@@ -102,3 +102,12 @@ body.split-view:has(#sessionDock:not([hidden])) .hud-top-bar{top:65px}
 .session-actions:not([hidden]){grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px;padding:6px;background:#180d2e;border-radius:10px}
 #hologram .session-actions button{width:auto;flex:1;text-align:center;padding:7px}
 .session-actions span{width:100%;font-size:13px;color:#f7cee2}
+#hologram .google-master{border-bottom:1px solid #c095ff44;font-weight:600;padding-bottom:10px}
+.google-master span:last-child{margin-left:auto;color:#dbbaff;font-variant-numeric:tabular-nums}
+.google-choices{max-height:32vh;overflow:auto;scrollbar-color:#8952b6 transparent}
+#hologram .google-choices .google-service:hover{background:#9454cc24;border-radius:8px}
+#hologram .google-service input{flex-shrink:0}
+#hologram .google-setup:empty{display:none}
+#hologram button.primary:disabled{opacity:.55;cursor:not-allowed}
+#sessionDock #sessionsButton{padding:4px 9px;text-align:left}
+#currentChatName{display:block;max-width:95px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:500 11px/15px system-ui,sans-serif;color:#d7b4ff}
