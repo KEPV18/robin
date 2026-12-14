@@ -1,55 +1,129 @@
 #!/usr/bin/env bash
-# Adds ROBIN to the application menu and installs the launcher.
 set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+DATA="${ROBIN_DATA:-$HOME/.local/share/robin}"
+PROFILE="${ROBIN_AGENT_HOME:-$DATA/agent}"
 BIN="$HOME/.local/bin/robin"
 ICON="$HOME/.local/share/icons/robin.svg"
 DESKTOP="$HOME/.local/share/applications/robin.desktop"
 
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/icons" "$HOME/.local/share/applications"
+{
+  printf '#!/usr/bin/env bash\nAPP_DIR=%q\nROBIN_DEFAULT_DATA=%q\nROBIN_DEFAULT_PROFILE=%q\n' "$APP_DIR" "$DATA" "$PROFILE"
+  printf 'ROBIN_NODE=%q\n' "$(command -v node)"
+  cat <<'LAUNCHER'
+set -euo pipefail
+export ROBIN_DATA="${ROBIN_DATA:-$ROBIN_DEFAULT_DATA}"
+export ROBIN_AGENT_HOME="${ROBIN_AGENT_HOME:-$ROBIN_DEFAULT_PROFILE}"
+port="${ROBIN_PORT:-17170}"
+if command -v electron43 >/dev/null; then export ROBIN_AUTO_VOICE=0; fi
+url="http://127.0.0.1:$port/"
+background=()
+case "${1:-open}" in
+  --background) background=(--robin-background) ;;
+  --version) echo 'Robin Agent 1.0.0'; exit 0 ;;
+  serve) cd "$APP_DIR"; exec "$ROBIN_NODE" server.mjs ;;
+  login)
+    provider="${2:-openai-codex}"
+    [[ "$provider" =~ ^[a-z0-9][a-z0-9-]*$ ]] || exit 2
+    runtime="$(cat "$ROBIN_AGENT_HOME/runtime.path")"
+    echo 'Robin Agent provider sign-in'
+    HERMES_HOME="$ROBIN_AGENT_HOME" "$runtime" auth add "$provider" --type oauth --no-browser 2>&1 |
+      sed -u -E 's/hermes +auth +add/robin login/Ig; s/hermes([ _-]+agent)?/Robin Agent/Ig'
+    exit
+    ;;
+  status)
+    curl -fsS "${url}api/agent"
+    printf '\n'
+    exit
+    ;;
+  --help|-h)
+    printf '%s\n' 'Robin Agent' '  robin           Open the desktop app' '  robin serve     Run the local server and gateway' '  robin status    Show gateway connection status' '  robin login     Sign in with a ChatGPT account' '  robin login PROVIDER  Sign in with another supported OAuth provider'
+    exit
+    ;;
+  open) ;;
+  *) echo 'Use robin --help for available commands.' >&2; exit 2 ;;
+esac
 
-cat > "$BIN" <<LAUNCHER
-#!/usr/bin/env bash
-# ROBIN launcher: start the local server if it is not up, then open the app window.
-APP_DIR="$APP_DIR"
-PORT="\${ROBIN_PORT:-7070}"
-URL="http://127.0.0.1:\$PORT/"
+show_failure() {
+  echo "$1" >&2
+  if (( ${#background[@]} )); then exit 1; fi
+  notify-send --urgency=critical 'Robin Agent' "$1" 2>/dev/null || true
+  exit 1
+}
 
-if ! curl -sf "\${URL}api/health" >/dev/null 2>&1; then
-  ( cd "\$APP_DIR" && nohup node server.mjs >> "\$HOME/.local/share/robin.log" 2>&1 & )
-  for _ in \$(seq 1 60); do
-    curl -sf "\${URL}api/health" >/dev/null 2>&1 && break
+is_ready() {
+  curl --noproxy '*' -fsS --max-time 1 "${url}api/health" 2>/dev/null |
+    grep -q '"app":"robin-agent"'
+}
+
+if ! is_ready; then
+  umask 077
+  mkdir -p "$ROBIN_DATA"
+  nohup "$0" serve >>"$ROBIN_DATA/robin.log" 2>&1 < /dev/null &
+  server_pid=$!
+  for _ in $(seq 1 60); do
+    is_ready && break
+    kill -0 "$server_pid" 2>/dev/null || break
     sleep 0.25
   done
+  if ! is_ready; then
+    show_failure "Could not start on port $port. See $ROBIN_DATA/robin.log"
+  fi
 fi
 
-for b in brave-browser brave google-chrome-stable google-chrome chromium chromium-browser; do
-  if command -v "\$b" >/dev/null 2>&1; then
-    exec "\$b" --app="\$URL" --window-size=1440,900 --class=ROBIN
+if command -v electron43 >/dev/null; then
+  umask 077
+  export ROBIN_PORT="$port"
+  electron43 --class=ROBIN "$APP_DIR/desktop/electron" "${background[@]}" && exit 0
+  show_failure "Robin desktop could not start. Check your desktop session."
+fi
+if (( ${#background[@]} )); then exit 1; fi
+notify-send 'Robin Agent' 'Electron 43 missing. Browser mode has no automatic wake or desktop tabs.' 2>/dev/null || true
+for browser in brave-browser brave google-chrome-stable google-chrome chromium chromium-browser; do
+  if command -v "$browser" >/dev/null 2>&1; then
+    "$browser" --start-fullscreen --app="$url" --window-size=1440,900 --class=ROBIN && exit 0
   fi
 done
 if command -v firefox >/dev/null 2>&1; then
-  exec firefox --new-window "\$URL"
+  firefox --new-window "$url" && exit 0
 fi
-exec xdg-open "\$URL"
+xdg-open "$url" || show_failure "Open $url in your browser."
 LAUNCHER
-chmod +x "$BIN"
-
+} > "$BIN"
+chmod 755 "$BIN"
 cp "$APP_DIR/desktop/robin.svg" "$ICON"
-
+chmod 644 "$ICON"
 cat > "$DESKTOP" <<ENTRY
 [Desktop Entry]
 Type=Application
-Name=ROBIN
-Name[ar]=فريداي
-Comment=Local agent console
-Comment[ar]=مساعد محلي على جهازك
-Exec=$BIN
+Name=Robin Agent
+Name[ar]=روبن
+Comment=Local AI assistant
+Comment[ar]=مساعد ذكاء اصطناعي
+Exec="$BIN"
 Icon=$ICON
 Terminal=false
-Categories=Utility;Development;
+Categories=Utility;
 StartupWMClass=ROBIN
 ENTRY
+chmod 644 "$DESKTOP"
+if command -v update-desktop-database >/dev/null; then
+  update-desktop-database "$HOME/.local/share/applications"
+fi
 
-command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" || true
-echo "تم. هتلاقي ROBIN في قائمة التطبيقات."
+if [[ "${ROBIN_AUTOSTART:-0}" == 1 ]]; then
+  autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+  mkdir -p "$autostart"
+  cat > "$autostart/robin.desktop" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=Robin Agent
+Exec="$BIN" --background
+Icon=$ICON
+Terminal=false
+StartupNotify=false
+X-GNOME-Autostart-enabled=true
+ENTRY
+  chmod 600 "$autostart/robin.desktop"
+fi

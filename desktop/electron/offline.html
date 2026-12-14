@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>ROBIN</title>
+<title>Robin Agent</title>
 <style>
   html, body { margin: 0; height: 100%; background: #030108; color: #e9d5ff;
     font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; overflow: hidden; }
@@ -36,16 +36,10 @@
     <div class="status" id="status">WAITING FOR THE LOCAL SERVER</div>
   </main>
   <script>
-    const PORT = new URLSearchParams(location.search).get('port') || '7070';
-    async function check() {
-      try {
-        const r = await fetch(`http://127.0.0.1:${PORT}/api/health`, { cache: 'no-store' });
-        if (r.ok) { location.replace(`http://127.0.0.1:${PORT}/`); return; }
-      } catch {}
-      document.getElementById('status').textContent = 'WAITING FOR THE LOCAL SERVER';
-    }
-    document.getElementById('retry').addEventListener('click', check);
-    setInterval(check, 2000);
+    const PORT = new URLSearchParams(location.search).get('port') || '17170';
+    document.getElementById('retry').addEventListener('click', () => {
+      location.href = new URL(`http://127.0.0.1:${PORT}/`).href;
+    });
   </script>
 </body>
 </html>

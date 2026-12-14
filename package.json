@@ -2,14 +2,27 @@
   "name": "robin",
   "version": "1.0.0",
   "private": true,
-  "description": "ROBIN — local agent console: a voice-capable assistant that runs on your own machine on top of Ollama",
+  "description": "ROBIN — local agent console: a voice-capable assistant that runs on your own machine",
   "type": "module",
   "main": "server.mjs",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.mjs",
-    "demo": "ROBIN_MOCK=1 node server.mjs"
+    "test": "node --test",
+    "demo": "ROBIN_MOCK=1 node server.mjs",
+    "test:engine": "bash test/run-engine.sh",
+    "test:live": "node tools/live-check.mjs",
+    "test:voice": "bash test/run-voice.sh"
   },
-  "keywords": ["ollama", "local", "assistant", "agent", "voice", "linux"],
+  "keywords": [
+    "ollama",
+    "local",
+    "assistant",
+    "agent",
+    "voice",
+    "linux"
+  ],
   "license": "MIT"
 }

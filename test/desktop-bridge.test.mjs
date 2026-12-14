@@ -1,0 +1,127 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import fs from 'node:fs';
+
+test('desktop starts voice, respects coach toggle, routes tabs, and waits for done before speaking', async () => {
+  const store=new Map(), controls=[], callbacks={}, events={}, jobs=[], audio=[], urls=[];
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  const element=()=>({style:{},classList:{toggle(){}},append(...items){controls.push(...items);},
+    addEventListener(key,fn){this[key]=fn;},setAttribute(){},after(){},querySelector(){return {};}});
+  const document={readyState:'complete',getElementById:element,querySelector(){return null;},createElement:element};
+  let receive,changeState;
+  const ctx=vm.createContext({
+    document,crypto,CustomEvent,dispatchEvent(){},setInterval(){},setTimeout(){},
+    localStorage:{getItem:key=>store.get(key),setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)},
+    addEventListener:(key,fn)=>callbacks[key]=fn,
+    robinDesktop:{
+      async history(id){return id?[{role:'user',at:1,text:'Earlier prompt'}]:[{id:'old-session',at:1,title:'Past session'}];},
+      subscribe(state,command){changeState=state;receive=command;},
+      async audio(cmd){audio.push(cmd); return {state:'ready'};},
+      async open(site){urls.push(site);return {tab:1};},
+    },
+    EventSource:class {addEventListener(key,fn){events[key]=fn;} close(){}},
+    async fetch(url,opts){
+      if(url==='/api/jobs') jobs.push(JSON.parse(opts.body));
+      return {ok:true,json:async()=>({ok:true,up:true,job:{id:'id'}})};
+    },
+  });
+  ctx.window=ctx;
+  for (const name of ['coach','assistant','bridge']) vm.runInContext(fs.readFileSync(new URL('../public/'+name+'.js',import.meta.url),'utf8'),ctx);
+  await tick();
+  assert.ok(audio.includes('init'));
+  assert.equal(audio.find(item=>item.language).interruptions,false);
+  changeState({state:'speaking'});
+  ctx.robinBridge.listen();
+  assert.equal(audio.at(-1),'listen');
+  changeState({state:'ready'});
+  receive({text:'Timer 3 minutes'});
+  await tick();
+  assert.match(audio.at(-1).say,/180/);
+  assert.equal(JSON.parse(store.get('robin.localBoard')).length,1);
+  receive({text:'Open Google.'});
+  await tick();
+  assert.deepEqual(urls,['https://google.com']);
+  for(const [command,query] of [
+    ["Could you open Google Chrome and search for product news, okay?", "product news"],
+    ['Could you open Google Chrome and search for weather forecast?', 'weather forecast'],
+    ['Open Google and search for product latest news.', 'product latest news'],
+    ['Search Google for C++ & Java', 'C++ & Java'],
+    ['افتح جوجل وابحث عن حالة الطقس','حالة الطقس'],
+    ['دوري على جوجل عن حالة الطقس','حالة الطقس'],
+  ]){
+    receive({text:command});
+    await tick();
+    const url=new URL(urls.at(-1));
+    assert.equal(url.origin,'https://www.google.com');
+    assert.equal(url.pathname,'/search');
+    assert.equal(url.searchParams.get('q'),query);
+    assert.ok(audio.at(-1).followUp);
+  }
+  assert.equal(jobs.length,0);
+  callbacks['robin:panel']({detail:{key:'voice'}});
+  controls.find(item=>item.textContent==='Voice interruption · OFF').click();
+  assert.equal(audio.at(-1).interruptions,true);
+  assert.equal(store.get('robin.interrupt'),'on');
+  const toggle=controls.find(item=>item.textContent==='English Coach · OFF');
+  toggle.click();
+  assert.equal(store.get('robin.coach'),'on');
+  receive({text:'Yesterday I go home.',uncertain:['home','invalid-word!!!']});
+  await tick();
+  assert.equal(audio.at(-1).say,"I'm on it.");
+  assert.equal(audio.at(-1).followUp,false);
+  assert.match(jobs[0].prompt,/Yesterday I go home/);
+  assert.match(jobs[0].prompt,/Reply entirely in English/);
+  assert.match(jobs[0].prompt,/unsure about home/);
+  assert.doesNotMatch(jobs[0].prompt,/invalid-word/);
+  events.tool_start({data:JSON.stringify({name:'terminal',args:{preview:'ls'}})});
+  assert.match(audio.at(-1).say,/using the terminal/);
+  const toolCount=audio.length;
+  events.tool_start({data:JSON.stringify({name:'terminal'})});
+  assert.equal(audio.length,toolCount);
+  events.answer({data:JSON.stringify({text:'I went home.'})});
+  assert.equal(audio.some(x=>x.say==='I went home.'),false);
+  events.done({data:'{}'});
+  assert.ok(audio.some(x=>x.say==='I went home.' && x.followUp===true));
+  events.job_end();
+  toggle.click();
+  receive({text:'Hello'});
+  await tick();
+  assert.equal(jobs[1].prompt,'Hello');
+  assert.equal(jobs[0].sessionId,jobs[1].sessionId);
+  events.done({data:'{"aborted":true}'});
+  events.job_end();
+  await ctx.robinBridge.run('Typed request');
+  events.answer({data:'{"text":"Typed response"}'});
+  events.done({data:'{}'});
+  assert.ok(audio.some(x=>x.say==='Typed response' && !x.followUp));
+  events.job_end();
+  controls.find(item=>item.textContent==='Continuous conversation · ON').click();
+  receive({text:'A single turn'});
+  await tick();
+  events.answer({data:'{"text":"Single reply"}'});
+  events.done({data:'{}'});
+  assert.ok(audio.some(x=>x.say==='Single reply' && !x.followUp));
+  events.job_end();
+  receive({text:'Find the latest news about product'});
+  await tick();
+  assert.match(audio.at(-1).say,/look that up|Let me check/);
+  assert.equal(audio.at(-1).followUp,false);
+  events.job_end();
+  controls.find(item=>item.textContent==='Spoken acknowledgements · ON').click();
+  const count=audio.length;
+  receive({text:'Check the time'});
+  await tick();
+  assert.equal(audio.length,count);
+  events.job_end();
+  callbacks['robin:panel']({detail:{key:'sessions'}});
+  await tick();
+  controls.find(item=>item.textContent?.endsWith('Past session')).click();
+  await ctx.robinBridge.run('Resume');
+  assert.equal(jobs.at(-1).sessionId,'old-session');
+  events.job_end();
+  controls.find(item=>item.textContent==='+ New session').click();
+  await ctx.robinBridge.run('Fresh');
+  assert.notEqual(jobs.at(-1).sessionId,'old-session');
+  assert.equal(store.get('robin.conversation'),jobs.at(-1).sessionId);
+});

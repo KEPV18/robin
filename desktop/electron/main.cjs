@@ -1,70 +1,442 @@
-// Optional native window. Only needed if you want a real app window instead of
-// the browser's app mode: `cd desktop/electron && npm install && npm start`.
-const { app, BrowserWindow, shell } = require('electron');
-const { spawn } = require('node:child_process');
+const {app, BrowserWindow, WebContentsView, ipcMain, dialog, session} = require('electron');
+const {bounds,describe,Permissions,navigation}=require('./workspace.cjs');
+const permissions=new Permissions(info=>{
+  send('permission',info);
+  send('permissionState',!!info);
+  if(info && win && !win.isDestroyed() && win.isVisible()) win.webContents.focus();
+});
+const {spawn,execFile} = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
-const http = require('node:http');
-
-const APP_DIR = path.resolve(__dirname, '..', '..');
-const PORT = process.env.ROBIN_PORT || 7070;
-let server = null;
-
-function ping() {
-  return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port: PORT, path: '/api/health', timeout: 800 }, (res) => {
-      res.resume();
-      resolve(res.statusCode === 200);
-    });
-    req.on('error', () => resolve(false));
-    req.on('timeout', () => { req.destroy(); resolve(false); });
-  });
-}
-
-async function ensureServer() {
-  if (await ping()) return true;
-  if (!server) {
-    server = spawn('node', ['server.mjs'], {
-      cwd: APP_DIR,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined },
-      stdio: 'ignore',
-    });
-    server.on('exit', () => { server = null; });
+const net = require('node:net');
+const readline = require('node:readline');
+const data = process.env.ROBIN_DATA || path.join(app.getPath('home'), '.local/share/robin');
+const profile = process.env.ROBIN_AGENT_HOME || path.join(data, 'agent');
+const home = 'http://127.0.0.1:' + (process.env.ROBIN_PORT || 17170) + '/';
+const endpoint = path.join(profile, 'desktop.sock');
+const background=process.argv.includes('--robin-background');
+function reveal(){
+  if(!win || win.isDestroyed()) return;
+  if(win.isMinimized()) win.restore();
+  if(!win.isVisible()){
+    win.setSkipTaskbar(false);
+    win.show();
+    win.setFullScreen(true);
   }
-  for (let i = 0; i < 80; i++) {
-    if (await ping()) return true;
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  return false;
+  win.focus();
 }
-
-async function createWindow() {
-  const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 900,
-    minHeight: 640,
-    backgroundColor: '#0a0605',
-    autoHideMenuBar: true,
-    title: 'ROBIN',
-    icon: path.join(__dirname, '..', 'robin.svg'),
-    webPreferences: { contextIsolation: true, nodeIntegration: false },
-  });
-  // The window exists first, the server second: if she is not answering, the
-  // window says so and keeps checking instead of showing a blank page.
-  const up = await ensureServer();
-  if (up) win.loadURL(`http://127.0.0.1:${PORT}/`);
-  else win.loadFile(path.join(__dirname, 'offline.html'), { query: { port: String(PORT) } });
-
-  win.webContents.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
-    if (!isMainFrame) return;
-    win.loadFile(path.join(__dirname, 'offline.html'), { query: { port: String(PORT) } });
-  });
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
-    return { action: 'deny' };
+const disabled = path.join(data, 'mic-off');
+const microphonePath=path.join(data,'microphone');
+let microphone=fs.existsSync(microphonePath)?fs.readFileSync(microphonePath,'utf8'):'';
+function sources(){
+  return new Promise(resolve=>execFile('pw-dump',[],{maxBuffer:8388608,timeout:3000},(error,out)=>{
+    try{
+      const items=JSON.parse(out).map(n=>n.info?.props)
+        .filter(p=>p?.['media.class']==='Audio/Source' && p['node.name'])
+        .map(p=>({name:p['node.name'],label:p['node.description']||p['node.name']}));
+      resolve({items,selected:microphone});
+    }catch{resolve({items:[],selected:microphone});}
+  }));
+}
+const tabs = new Map();
+const searches = new Map();
+let speechOptions = {language:'en',coach:false,output:true,sensitivity:'near'};
+let win, worker, socket, active = 0, last = 0, serial = 0, voice = {state:'off'};
+app.setName('Robin Agent');
+fs.mkdirSync(path.join(data,'window'),{recursive:true,mode:0o700});
+app.setPath('userData', path.join(data,'window'));
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', (_event,argv) => { if (!argv.includes('--robin-background')) reveal(); });
+  app.whenReady().then(start).catch(() => {
+    if(!background) dialog.showErrorBox('Robin Agent', 'Desktop startup failed. Check the local server and relaunch.');
+    app.quit();
   });
 }
-
-app.whenReady().then(createWindow);
 app.on('window-all-closed', () => app.quit());
-app.on('quit', () => { if (server) server.kill(); });
+app.on('before-quit', () => {
+  permissions.clear();
+  stopVoice();
+  socket?.close();
+  for (const v of tabs.values()) v.webContents.close();
+});
+function send(channel, value) {
+  if (win && !win.isDestroyed() && win.webContents.getURL() === home) win.webContents.send(channel, value);
+}
+function state(d) { voice = d; send('voice', d); }
+function stopVoice() {
+  const child = worker;
+  worker = null;
+  if (child?.pid) { try { process.kill(-child.pid, 'SIGTERM'); } catch {} }
+}
+function startVoice() {
+  if (worker) return;
+  state({state:'starting'});
+  const child = worker = spawn('bash',[path.join(__dirname,'voice.sh')],{
+    detached:true, env:{...process.env, ROBIN_DATA:data, ROBIN_MIC_SOURCE:microphone}, stdio:['pipe','pipe','ignore']
+  });
+  child.stdin.on('error',()=>{});
+  child.stdin.write(JSON.stringify(speechOptions)+'\n');
+  readline.createInterface({input:child.stdout}).on('line', line => {
+    if (child !== worker) return;
+    try {
+      const msg = JSON.parse(line);
+      if(msg.state==='level'){if(win.isVisible()) send('level',msg.value);return;}
+      if (msg.state === 'activated') { reveal(); return; }
+      if (msg.state === 'failed') msg.stage = voice.state;
+      if ((msg.state === 'listening' && !msg.followUp) || msg.state === 'command') {
+        reveal();
+
+      }
+      if (msg.state === 'command') {
+        const control=navigation(msg.text);
+        if(control) send('navigation',navigate(control));
+        else send('command',{text:msg.text,uncertain:msg.uncertain || [],interrupted:!!msg.interrupted});
+      }
+      else state(msg);
+    } catch {}
+  });
+  function ended() {
+    if (child !== worker) return;
+    worker = null;
+    if (voice.state !== 'failed') state({state:'failed',stage:voice.state});
+  }
+  child.on('error',ended);
+  child.on('close',ended);
+}
+function ipc(name, fn) {
+  ipcMain.handle(name, (e,...args) => {
+    if (e.sender !== win.webContents || e.senderFrame !== win.webContents.mainFrame || e.senderFrame.url !== home)
+      throw Error('Access denied');
+    return fn(...args);
+  });
+}
+function bindKeys(wc) {
+  wc.on('before-input-event',(event,key) => {
+    if(key.type !== 'keyDown' || key.isAutoRepeat) return;
+    if(key.control && key.key.toLowerCase()==='k' && !permissions.queue.length) {
+      event.preventDefault();
+      win.webContents.focus();
+      send('quick');
+    }
+    if(key.key === 'F11') { event.preventDefault(); win.setFullScreen(!win.isFullScreen()); }
+    if(key.control && key.key.toLowerCase() === 'w' && active) { event.preventDefault(); close(active); }
+    if(key.control && key.key === '1') { event.preventDefault(); select(0); }
+  });
+}
+function update() {
+  const search = searches.get(active);
+  const url=tabs.get(active)?.webContents.getURL();
+  send('tabs',{active,origin:webURL(url)?new URL(url).origin:'',search:!!search,blocked:search?.blocked,items:[...tabs].map(([id,v])=>({id,title:v.webContents.getTitle().slice(0,36)||'Web'}))});
+}
+function size() {
+  const [width,height] = win.getContentSize();
+  tabs.get(active)?.setBounds(bounds(width,height));
+}
+function select(id) {
+  if (id && !tabs.has(id)) return;
+  active = id;
+  if(id) last=id;
+  for(const [n,v] of tabs) v.setVisible(n === active);
+  size(); update();
+  (permissions.queue.length ? win.webContents : tabs.get(id)?.webContents || win.webContents).focus();
+}
+function close(id) {
+  const v = tabs.get(id);
+  if(!v) return;
+  win.contentView.removeChildView(v);
+  searches.delete(id);
+  tabs.delete(id);
+  v.webContents.close();
+  if(last === id) last = [...tabs.keys()].at(-1) || 0;
+  select(id === active ? last : active);
+}
+function webURL(value) {
+  try {
+    const u = new URL(value);
+    return ['https:','http:'].includes(u.protocol) && !u.username && !u.password &&
+      !['localhost','[::1]','0.0.0.0'].includes(u.hostname) && !u.hostname.startsWith('127.');
+  } catch { return false; }
+}
+function open(value) {
+  if (!webURL(value) || tabs.size >= 16) return {error:'Invalid site or tab limit reached'};
+  const v = new WebContentsView({webPreferences:{partition:'persist:sites',sandbox:true,contextIsolation:true,nodeIntegration:false}});
+  const wc=v.webContents, id=++serial;
+  bindKeys(wc);
+  for(const event of ['will-navigate','will-redirect']) wc.on(event,(e,url)=>{ if(!webURL(url)) e.preventDefault(); });
+  wc.setWindowOpenHandler(({url})=>{ if(id===active) open(url); return {action:'deny'}; });
+  wc.on('page-title-updated',update);
+  wc.on('did-navigate',update);
+  const original = new URL(value);
+  if (original.origin==='https://www.google.com' && original.pathname==='/search' && original.searchParams.get('q')) {
+    // Never forward challenge tokens, page data or cookies to the system browser.
+    const query=original.searchParams.get('q');
+    const search={query,blocked:false};
+    searches.set(id,search);
+    wc.on('did-navigate',(_e,url)=>{
+      const location=new URL(url);
+      search.blocked=location.hostname.endsWith('.google.com') && location.pathname.startsWith('/sorry');
+      if (location.origin==='https://www.google.com' && location.pathname==='/search')
+        search.query=location.searchParams.get('q')||search.query;
+      else if(!search.blocked && location.hostname!=='consent.google.com') searches.delete(id);
+      update();
+    });
+  }
+  win.contentView.addChildView(v); tabs.set(id,v); select(id);
+  wc.loadURL(value).catch(e=>{ if(e.code!=='ERR_ABORTED' && tabs.has(id)) send('notice','Could not load site'); });
+  return {tab:id};
+}
+function navigate({action,id,site}) {
+  if(permissions.queue.length) return 'Please review the permission request first.';
+  if(action==='home') {select(0);return 'Back to Robin.';}
+  const ids=[...tabs.keys()];
+  if(!ids.length) return 'No tabs are open.';
+  if(action==='browser') id=last;
+  if(action==='site'){
+    const domain={google:'google.com',github:'github.com',youtube:'youtube.com',gmail:'mail.google.com'}[site];
+    id=ids.find(n=>{
+      const url=tabs.get(n).webContents.getURL();
+      if(!webURL(url)) return false;
+      const host=new URL(url).hostname;
+      return host===domain || host.endsWith('.'+domain);
+    });
+    if(!id) return 'That site is not open.';
+  }
+  if(action==='next' || action==='previous'){
+    const offset=action==='next'?1:-1;
+    id=ids[(ids.indexOf(active||last)+offset+ids.length)%ids.length];
+  }
+  if(id!==undefined){
+    if(!tabs.has(id)) return 'That tab is not open.';
+    select(id);
+    return 'Tab '+id+'.';
+  }
+  const wc=tabs.get(active)?.webContents;
+  if(!wc) return 'Show the browser first.';
+  const history=wc.navigationHistory;
+  switch(action){
+    case 'close': close(active);return 'Tab closed.';
+    case 'back': if(!history.canGoBack()) return 'No previous page.';history.goBack();break;
+    case 'forward': if(!history.canGoForward()) return 'No next page.';history.goForward();break;
+    case 'reload': wc.reload();break;
+    case 'down': case 'up':
+      wc.executeJavaScript(action==='up'?'scrollBy(0,-500)':'scrollBy(0,500)').catch(()=>send('notice','Unable to scroll.'));
+      break;
+  }
+  return '';
+}
+function helper(script,request) {
+  return new Promise(resolve=>{
+    const p=spawn(path.join(__dirname,'../../runtime/venv/bin/python'),['-I',path.join(__dirname,script)],
+      {env:{...process.env,ROBIN_AGENT_HOME:profile},timeout:135000,stdio:['pipe','pipe','ignore']});
+    let result='';
+    const fail=()=>resolve({error:'Account operation failed'});
+    p.on('error',fail); p.stdin.on('error',fail);
+    p.stdout.setEncoding('utf8');
+    p.stdout.on('data',b=>{result+=b;});
+    p.on('close',()=>{try{resolve(JSON.parse(result));}catch{fail();}});
+    p.stdin.end(JSON.stringify(request));
+  });
+}
+function account(request){return helper('accounts.py',request);}
+async function screenPreview(client) {
+  // Capture only after the user has agreed to a local preview.
+  await new Promise(resolve=>setTimeout(resolve,300));
+  if(client.destroyed) return {error:'Cancelled'};
+  const sources=await require('electron').desktopCapturer.getSources({
+    types:['screen'],thumbnailSize:{width:1600,height:1000},fetchWindowIcons:false
+  });
+  const images=sources.filter(s=>!s.thumbnail.isEmpty()).slice(0,6)
+    .map(s=>'data:image/jpeg;base64,'+s.thumbnail.toJPEG(85).toString('base64'));
+  if(!images.length) return {error:'No screen available. Check desktop capture permission.'};
+  const result=await permissions.ask({title:'Share this screenshot?',images,confirm:'Share once',
+    explanation:'Only the selected image goes to the current model. It may remain in conversation history. Check for private information first.'},client);
+  if(!result || client.destroyed) return {error:'Screenshot not shared'};
+  return {image:images[result.choice]};
+}
+function deviceInfo(){
+  const os=require('node:os');
+  const info={system:os.type(),release:os.release(),arch:os.arch(),cpu:os.cpus()[0]?.model,
+    freeMemory:os.freemem(),totalMemory:os.totalmem()};
+  const disk=fs.statfsSync(app.getPath('home'));
+  info.availableDisk=disk.bavail*disk.bsize;
+  try {
+    const root='/sys/class/power_supply';
+    info.batteries=fs.readdirSync(root).filter(n=>/^BAT[0-9]+$/.test(n)).map(name=>({
+      percent:Number(fs.readFileSync(path.join(root,name,'capacity'),'utf8')),
+      status:fs.readFileSync(path.join(root,name,'status'),'utf8').trim()
+    }));
+  } catch {}
+  return info;
+}
+async function tool(req,client) {
+  if(!win.isVisible()) return {error:'Open Robin to review this action.'};
+  const {action,target,tab=last}=req;
+  const wc=tabs.get(tab)?.webContents;
+  const url=wc?.getURL();
+  const pageAction=!['open','list','google','github','screen','device'].includes(action);
+  if(pageAction && (!wc || !webURL(url))) return {error:'No page loaded in this tab'};
+  const info=describe(req,tab,pageAction?new URL(url).origin:'');
+  if(!info || info.detail.length>3000) return {error:'Invalid action or request too long'};
+  if(pageAction && !permissions.queue.length) select(tab);
+  if(!await permissions.ask(info,client) || client.destroyed) return {error:'Denied or cancelled'};
+  if(action==='screen') {send('toolVoice','screen');return screenPreview(client);}
+  if(action==='device') return deviceInfo();
+  if(action==='google'||action==='github') return account(req);
+  if(['open','read','click','scroll','back','forward','reload'].includes(action)) send('toolVoice',action==='open'?'open':'browser');
+  if(action==='open') return open(target);
+  if(action==='list') return [...tabs].map(([id,v])=>({id,title:v.webContents.getTitle()}));
+  if(!wc || wc.isDestroyed() || url!==wc.getURL() || !webURL(url)) return {error:'Tab unavailable or changed'};
+  select(tab);
+  switch(action){
+    case 'close': close(tab); break;
+    case 'select': select(tab); break;
+    case 'back': wc.navigationHistory.goBack(); break;
+    case 'forward': wc.navigationHistory.goForward(); break;
+    case 'reload': wc.reload(); break;
+    case 'scroll': await wc.executeJavaScript(target==='up'?'scrollBy(0,-500)':'scrollBy(0,500)'); break;
+    case 'read': return {untrusted:await wc.executeJavaScript('document.body.innerText.slice(0,8000)')};
+    case 'click':
+      if(typeof target!=='string'||!target.trim()) return {error:'Specify a label'};
+      return {clicked:await wc.executeJavaScript("(()=>{const a=[...document.querySelectorAll('a,button')].filter(e=>e.offsetWidth && e.innerText.trim()==="+JSON.stringify(target)+");if(a.length!==1)return false;a[0].click();return true})()")};
+    default: return {error:'Unknown action'};
+  }
+  return {ok:true};
+}
+function workspace(){
+  if(fs.existsSync(endpoint) && fs.lstatSync(endpoint).isSocket()) fs.unlinkSync(endpoint);
+  socket=net.createServer(client=>{
+    let buf='';
+    client.on('error',()=>{});
+    client.setTimeout(145000,()=>client.destroy());
+    client.on('data',async b=>{
+      buf+=b;
+      if(buf.length>12000) return client.destroy();
+      if(!buf.includes('\n')) return;
+      client.pause();
+      try {client.end(JSON.stringify(await tool(JSON.parse(buf),client))+'\n');}
+      catch {client.end('{"error":"Action failed"}\n');}
+    });
+  });
+  socket.on('error',()=>send('notice','Desktop tools unavailable'));
+  socket.listen(endpoint,()=>fs.chmodSync(endpoint,0o600));
+}
+async function start(){
+  win=new BrowserWindow({width:1300,height:830,minWidth:880,minHeight:600,show:!background,skipTaskbar:background,fullscreen:!background,autoHideMenuBar:true,
+    title:'Robin Agent',backgroundColor:'#0a0605',icon:path.join(__dirname,'../robin.svg'),
+    webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,autoplayPolicy:'no-user-gesture-required',preload:path.join(__dirname,'preload.cjs')}});
+  const wc=win.webContents;
+  bindKeys(wc);
+  wc.on('did-start-navigation',(_event,_url,inPlace,mainFrame)=>{if(mainFrame && !inPlace) permissions.clear();});
+  wc.on('render-process-gone',()=>permissions.clear());
+  win.on('resize',size);
+  win.on('show',()=>send('present',true));
+  win.on('hide',()=>send('present',false));
+  ipc('timerDue',()=>{
+    const {Notification}=require('electron');
+    if(Notification.isSupported()) new Notification({title:'Robin Agent',body:'Timer finished.'}).show();
+  });
+  ipc('visible',()=>win.isVisible());
+  wc.on('will-navigate',e=>e.preventDefault());
+  wc.setWindowOpenHandler(({url})=>{open(url);return {action:'deny'};});
+  const sites=session.fromPartition('persist:sites');
+  sites.setPermissionRequestHandler((w,p,cb)=>cb(false));
+  sites.setPermissionCheckHandler(()=>false);
+  sites.on('will-download',e=>e.preventDefault());
+  sites.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(d,cb)=>cb({cancel:!webURL(d.url)}));
+  ipc('externalSearch',async id=>{
+    const search=searches.get(id);
+    if(!search || id!==active) return false;
+    try {
+      await require('electron').shell.openExternal('https://www.google.com/search?q='+encodeURIComponent(search.query));
+      return true;
+    } catch {return false;}
+  });
+  ipc('permissionDecision',(id,allow,choice)=>permissions.finish(id,allow===true,choice));
+  ipc('pageAction',action=>['back','forward','reload'].includes(action)?navigate({action}):'');
+  ipc('open',open); ipc('select',select); ipc('close',close);
+  ipc('sources',sources);
+  ipc('source',async name=>{
+    if(name!=='' && !(await sources()).items.some(item=>item.name===name)) return false;
+    fs.writeFileSync(microphonePath,name,{mode:0o600});
+    microphone=name;
+    if(!fs.existsSync(disabled)){ stopVoice();startVoice(); }
+    return true;
+  });
+  ipc('audio',cmd=>{
+    if(cmd?.language) {
+      speechOptions = {language:cmd.language==='ar'?'ar':'en',coach:!!cmd.coach,output:cmd.output!==false,interruptions:cmd.interruptions===true,meter:true,sensitivity:['near','quiet','strict'].includes(cmd.sensitivity)?cmd.sensitivity:speechOptions.sensitivity};
+      worker?.stdin.write(JSON.stringify(speechOptions)+'\n');
+      return voice;
+    }
+    if(cmd==='init'){ update(); if(!worker && !fs.existsSync(disabled)) startVoice(); return voice; }
+
+    if(cmd==='off'){
+      stopVoice();
+      state({state:'off'});
+      fs.writeFileSync(disabled,'',{mode:0o600});
+    }
+    else if(cmd==='on'){fs.rmSync(disabled,{force:true});stopVoice();startVoice();}
+    else if(worker && ['listen','cancel'].includes(cmd)) worker.stdin.write(JSON.stringify({[cmd]:true})+'\n');
+    else if(worker && typeof cmd?.say==='string') worker.stdin.write(JSON.stringify({say:cmd.say,followUp:cmd.followUp===true})+'\n');
+    else if(worker && cmd?.followUp===true) worker.stdin.write('{"followUp":true}\n');
+    return voice;
+  });
+  ipc('hide',()=>{
+    if(permissions.queue.length || !worker) return false;
+    worker.stdin.write('{"cancel":true}\n');
+    win.setSkipTaskbar(true);
+    win.hide();
+    return true;
+  });
+  const {monitor,morning}=require('./activity.cjs');
+  const alerts=monitor(profile,account,(type,count,unread)=>{
+    const body=type==='mail'?'You have new mail.':type==='schedule'?'A scheduled update is ready.':
+      type==='mail-error'?'Check your Gmail connection.':'Check the task schedule.';
+    send('activity',{type,count,unread,body});
+    const {Notification}=require('electron');
+    if(Notification.isSupported()) {
+      const notice=new Notification({title:'Robin Agent',body,silent:true});
+      notice.on('click',()=>{reveal();send('activity',{open:true});});
+      notice.show();
+    }
+  });
+  ipc('activity',read=>read===true ? alerts.read() : alerts.snapshot());
+  ipc('morning',()=>morning(profile,data));
+  ipc('history',id=>helper('history.py',{id}));
+  ipc('account',async(action,target)=>{
+    if(action==='status') return account({action});
+    if(!['connect','disconnect'].includes(action)||typeof target!=='string'||!Object.hasOwn(await account({action:'status'}),target)) return;
+    const req={action,target};
+    if(action==='connect' && target!=='github'){
+      const choice=await dialog.showOpenDialog(win,{title:'Select Google Desktop OAuth client JSON for '+target,
+        defaultPath:path.join(app.getPath('home'),'.hermes/google_client_secret.json'),properties:['openFile'],filters:[{name:'OAuth',extensions:['json']}]});
+      if(choice.canceled) return;
+      req.client=choice.filePaths[0];
+    }
+    const result=await account(req);
+    if(target==='gmail_alerts' && !result.error){alerts.resetMail();void alerts.poll();}
+    return result;
+  });
+  workspace();
+  await win.loadURL(home);
+  void alerts.poll();
+  const timer=setInterval(()=>void alerts.poll(),15000);
+  win.once('closed',()=>clearInterval(timer));
+  // An existing server may predate the first installation of the desktop tool.
+  // Only ask that server to reload an idle, unchanged account configuration.
+  try {
+    const config=JSON.parse(fs.readFileSync(path.join(profile,'config.yaml'),'utf8'));
+    if(config.model?.provider!=='openai-codex'||config.model.base_url||config.custom_providers?.length||
+       !config.plugins?.enabled?.includes('robin_workspace')) return;
+    const pid=fs.statSync(path.join(profile,'gateway.pid'));
+    if(pid.mtimeMs >= fs.statSync(path.join(profile,'plugins/robin_workspace/plugin.yaml')).mtimeMs) return;
+    const get=async route=>(await fetch(home+'api/'+route,{signal:AbortSignal.timeout(3000)})).json();
+    const current=await get('settings');
+    if(current.demo || current.provider!==config.model.provider || current.model!==config.model.default) return;
+    if((await get('jobs')).jobs.some(j=>['queued','waiting','running'].includes(j.status))) return;
+    const response=await fetch(home+'api/settings',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({provider:current.provider,model:current.model})});
+    if(!response.ok) send('notice','Save your model settings when idle to reload desktop tools.');
+  } catch { /* A freshly starting gateway may have no PID file yet. */ }
+}

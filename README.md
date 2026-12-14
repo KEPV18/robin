@@ -2,6 +2,10 @@
 
 # ROBIN - a local assistant on your own machine
 
+## Linux desktop update
+
+Use `./install.sh` for the current desktop app. Read the [installation and voice guide](docs/desktop-voice.md) and [feature and test status](docs/desktop-review.md) first. The desktop uses a private agent runtime and requires a compatible source runtime for initial installation. Use `npm run demo` only for a simulation. The older browser setup below describes the original version and some steps no longer apply.
+
 ROBIN is a personal assistant running on your own machine: a dark interface, an orb that moves with your voice, and it does real work - reads your files, opens applications, takes screenshots, reports the machine's status, and runs commands. The model and the voice are all local. No outside server, no subscription, no API key.
 
 The interface is Ahmed's own design file (`Singularity V3`) as it is: the same look, fonts, colors and motion. What we did is connect that file to the local agent through one file called `public/bridge.js` - no change at all in how the interface looks, and every number on it is real, from the machine.

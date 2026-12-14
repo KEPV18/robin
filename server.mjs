@@ -8,27 +8,31 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
+import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-import { TOOL_SCHEMAS, executeTool } from './lib/tools.mjs';
+import { executeTool } from './lib/tools.mjs';
 import { requiresApproval, blockedReason, describeRisk } from './lib/safety.mjs';
-import { streamChat, listModels, ollamaStatus } from './lib/ollama.mjs';
+import { demoChat } from './lib/demo.mjs';
 import { sttStatus, transcribe, ttsStatus, speak, ensureVoice, ackAudio, VOICES } from './lib/voice.mjs';
 import { recall, recentJobs, recordJob, formatFacts, formatJobs, memorySnapshot } from './lib/memory.mjs';
 import { skillsIndex, ensureSkills, listSkills, SKILLS_DIR } from './lib/skills.mjs';
-import { loadSettings, saveSettings, publicSettings } from './lib/settings.mjs';
-import { hermesStatus, startRun, streamRun, approve as hermesApprove, stopRun } from './lib/hermes.mjs';
-import { listModelsWithContext, contextVerdict } from './lib/models.mjs';
+import { loadSettings, saveSettings } from './lib/settings.mjs';
+import { agentStatus, startRun, streamRun, approve as agentApprove, stopRun } from './lib/agent.mjs';
+import {
+  AGENT_HOME, agentText, gatewayFailure, providerSettings,
+  restartGateway, saveProvider, startGateway, stopGateway,
+} from './lib/agent-runtime.mjs';
+import { loadJobs, saveJobs } from './lib/job-store.mjs';
 
 const execFileAsync = promisify(execFile);
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 
 const CFG = {
-  port: Number(process.env.ROBIN_PORT || 7070),
-  host: process.env.ROBIN_HOST || '127.0.0.1',
-  model: process.env.ROBIN_MODEL || 'qwen3.5:4b',
+  port: Number(process.env.ROBIN_PORT || 17170),
+  host: '127.0.0.1',
   mock: process.env.ROBIN_MOCK === '1',
   maxRounds: Number(process.env.ROBIN_MAX_ROUNDS || 8),
   approvalTimeoutMs: Number(process.env.ROBIN_APPROVAL_TIMEOUT_MS || 300000),
@@ -72,13 +76,12 @@ const sessions = new Map();
 const jobs = new Map();          // id -> job record, newest last
 const MAX_JOBS = 40;
 
-function createJob({ prompt, model, lang }) {
+function createJob({ prompt, lang, conversationId }) {
   const id = crypto.randomUUID().slice(0, 8);
   const job = {
     id,
     title: String(prompt).replace(/\s+/g, ' ').slice(0, 70),
     prompt,
-    model: model || CFG.model,
     lang: lang === 'ar' ? 'ar' : 'en',
     status: 'queued',            // queued | running | waiting | done | failed | stopped
     createdAt: Date.now(),
@@ -86,36 +89,38 @@ function createJob({ prompt, model, lang }) {
     events: [],                  // {event, data}
     answer: '',
     subscribers: new Set(),
-    brain: 'native',             // 'native' = our loop, 'hermes' = Hermes Agent
-    hermesRunId: null,
-    pendingApproval: null,       // {requestId, generation} while Hermes waits
+    conversationId,
+    agentRunId: null,
+    pendingApproval: null,
     session: getSession(`job-${id}`),
   };
   job.session.controller = new AbortController();
   jobs.set(id, job);
-  while (jobs.size > MAX_JOBS) jobs.delete(jobs.keys().next().value);
   return job;
 }
 
 function emitTo(job, event, data) {
   if (event === 'token') job.answer += data.text;
+  if (event === 'answer') job.answer = data.text;
   if (event === 'tool_start') {
     job.steps.push({ id: data.id, name: data.name, status: 'running', detail: JSON.stringify(data.args || {}) });
   }
   if (event === 'tool_result') {
     const step = job.steps.find((x) => x.id === data.id);
     if (step) {
-      step.status = /مرفوض|فشل/.test(data.result) ? 'failed' : 'done';
+      step.status = data.error || /مرفوض|فشل/.test(data.result) ? 'failed' : 'done';
       step.detail = String(data.result).slice(0, 300);
     }
   }
   if (event === 'approval_required') job.status = 'waiting';
   if (event === 'approval_resolved') job.status = 'running';
-  if (event === 'error') job.status = 'failed';
+  if (event === 'error') { job.status = 'failed'; job.error = data.message; }
   if (event === 'done') job.status = data.aborted ? 'stopped' : 'done';
+  if (event === 'job_end') job.ended = true;
 
-  job.events.push({ event, data, at: Date.now() });
-  for (const fn of job.subscribers) fn({ event, data });
+  const entry = { event, data, at: Date.now(), seq: job.events.length };
+  job.events.push(entry);
+  for (const fn of job.subscribers) fn(entry);
 }
 
 function publicJob(job, full = false) {
@@ -125,7 +130,7 @@ function publicJob(job, full = false) {
     status: job.status,
     createdAt: job.createdAt,
     steps: job.steps.map((st) => ({ id: st.id, name: st.name, status: st.status })),
-    answer: job.answer.slice(-400),
+    answer: agentText(job.answer).slice(-400),
   };
   if (full) base.events = job.events;
   return base;
@@ -164,68 +169,60 @@ async function runJob(job) {
     emit('context', ctx.meta);
     const arabic = /[\u0600-\u06FF]/.test(job.prompt);
     const replyLang = arabic ? 'Arabic' : job.lang === 'ar' ? 'Arabic' : 'English';
-    await runAgent(job.session, emit, { model: job.model, messages, context: ctx.text, replyLang });
+    await runDemo(job.session, emit, { messages, context: ctx.text, replyLang });
   } catch (err) {
     emit('error', { message: String(err?.message || err) });
   }
-  if (job.status === 'running' || job.status === 'waiting') job.status = 'done';
-  try {
-    await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer });
-  } catch {}
-  emitTo(job, 'job_end', { status: job.status });
 }
 
-// The Hermes brain: hand the prompt to Hermes, then translate its stream into
-// the events this interface already speaks. Hermes owns tools, approvals,
-// memory and skills here; we only carry them across.
-async function runHermesJob(job) {
-  const emit = (event, data) => emitTo(job, event, data);
-  try {
-    const settings = await loadSettings();
-    job.brain = 'hermes';
-    job.status = 'running';
-    emit('context', { facts: 0, jobs: 0, skills: 0, factList: [], brain: 'hermes', model: settings.model });
-    const { id } = await startRun(job.prompt, { model: job.model });
-    job.hermesRunId = id;
-    for await (const ev of streamRun(id, job.session.controller.signal)) {
-      if (job.session.aborted) break;
-      if (ev.type === 'token') emit('token', { text: ev.text });
-      else if (ev.type === 'tool_start') { job.status = 'running'; emit('tool_start', { id: ev.id, name: ev.name, args: ev.args }); }
-      else if (ev.type === 'tool_result') emit('tool_result', { id: ev.id, name: ev.name, result: ev.result });
-      else if (ev.type === 'approval') {
-        job.status = 'waiting';
-        job.pendingApproval = { requestId: ev.requestId, generation: ev.generation };
-        emit('approval_required', {
-          id: ev.requestId,
-          name: ev.name,
-          args: ev.args,
-          risk: ev.risk || 'Hermes is waiting for your decision on this step.',
-        });
-      } else if (ev.type === 'subagent_start') {
-        emit('subagent_start', { id: ev.id, name: ev.name });
-      } else if (ev.type === 'subagent_done') {
-        emit('subagent_done', { id: ev.id });
-      } else if (ev.type === 'done') {
-        job.status = 'done';
-        if (ev.answer && !job.answer) emit('token', { text: String(ev.answer) });
-        emit('done', { aborted: false });
-      } else if (ev.type === 'error') {
-        job.status = 'failed';
-        emit('error', { message: ev.message });
-      }
-    }
-    if (job.session.aborted) job.status = 'stopped';
-  } catch (err) {
-    if (job.session.aborted) job.status = 'stopped';
-    else { job.status = 'failed'; emit('error', { message: String(err?.message || err) }); }
+async function runRobinJob(job) {
+  const signal = job.session.controller.signal;
+  const selected = await providerSettings();
+  const instructions = (await fsp.readFile(path.join(AGENT_HOME, 'SOUL.md'), 'utf8').catch(() => '')).trim()
+    || await loadPersona();
+  const deadline = Date.now() + 20000;
+  let status;
+  do {
+    if (signal.aborted) return;
+    status = await agentStatus();
+    if (status.up || gatewayFailure()) break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  } while (Date.now() < deadline);
+  if (signal.aborted) return;
+  if (!status.up) throw new Error(gatewayFailure() || status.error || 'Robin Agent gateway is unavailable.');
+
+  // Keep the admission request alive during cancellation so we can stop any run it created.
+  const id = await startRun(job.input || job.prompt, {
+    sessionId: job.conversationId, instructions, signal: AbortSignal.timeout(10000),
+  });
+  job.agentRunId = id;
+  await persistJobs();
+  if (signal.aborted) {
+    await stopRun(id);
+    return;
   }
-  if (job.status === 'running' || job.status === 'waiting') job.status = 'done';
-  try { await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer }); } catch {}
-  emitTo(job, 'job_end', { status: job.status });
+  for await (const event of streamRun(id, signal)) {
+    if (signal.aborted) break;
+    if (event.type === 'approval') {
+      job.pendingApproval = { requestId: event.requestId, generation: event.generation };
+      emitTo(job, 'approval_required', { id: event.requestId, name: event.name, args: event.args, risk: event.risk });
+    } else if (event.type === 'done') {
+      if (!event.aborted && event.runtime) {
+        const expected = ['ollama', 'openai-api', 'custom'].includes(selected.provider) ? 'custom' : selected.provider;
+        const served = event.runtime.provider?.split(':')[0];
+        if (served !== expected || event.runtime.model !== selected.model) {
+          throw new Error('The gateway reported a provider or model different from the saved selection.');
+        }
+      }
+      if (event.answer) emitTo(job, 'answer', { text: agentText(event.answer) });
+      emitTo(job, 'done', { aborted: Boolean(event.aborted) });
+    } else {
+      const { type, ...data } = event;
+      emitTo(job, type, data);
+    }
+  }
 }
 
-// One instruction at a time, in the order he gave them. Each job is finished
-// and recorded before the next one starts, so a queue cannot interleave.
 // Wake word: an offline listener process, started only when he turns it on.
 // While it runs the microphone stays open; that is the whole cost of it.
 // The phrase is text, not a borrowed model: sherpa-onnx keyword spotting
@@ -278,29 +275,73 @@ function stopWake() {
 
 const queue = [];
 let pumping = false;
+let configuring = false;
+
+function persistJobs(ending) {
+  const newest = [...jobs.values()].slice(-MAX_JOBS);
+  const retained = new Set(newest.map((job) => job.id));
+  for (const [id, job] of jobs) {
+    if (job.ended && !retained.has(id)) jobs.delete(id);
+  }
+  return saveJobs([...jobs.values()].map((job) => ({
+    ...publicJob(job), answer: agentText(job.answer), error: job.error, conversationId: job.conversationId, ended: job.ended || job === ending,
+  })));
+}
+
+async function finishJob(job) {
+  job.pendingApproval = null;
+  try { await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer }); }
+  finally {
+    try { await persistJobs(job); }
+    finally { emitTo(job, 'job_end', { status: job.status }); }
+  }
+}
 
 async function pumpQueue() {
-  if (pumping) return;
+  if (pumping || configuring) return;
   pumping = true;
   try {
     while (queue.length) {
       const job = queue.shift();
       if (job.status === 'stopped') continue;
-      const settings = await loadSettings();
+      job.status = 'running';
       try {
-        if (settings.brain === 'hermes') await runHermesJob(job);
-        else await runJob(job);
+        if (CFG.mock) await runJob(job);
+        else await runRobinJob(job);
+        if (job.session.aborted && job.status !== 'stopped') emitTo(job, 'done', { aborted: true });
+        if (job.status === 'running' || job.status === 'waiting') throw new Error('The run ended without a completion event.');
       } catch (err) {
-        job.status = 'failed';
-        emitTo(job, 'error', { message: String(err?.message || err) });
-        emitTo(job, 'job_end', { status: job.status });
+        if (job.session.aborted) emitTo(job, 'done', { aborted: true });
+        else emitTo(job, 'error', { message: agentText(err.message) });
       }
-      // the next item only starts once this one is recorded
-      try { await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer }); } catch {}
+      await finishJob(job).catch((err) => console.error(`[Robin Agent] ${agentText(err.message)}`));
     }
   } finally {
     pumping = false;
   }
+}
+
+for (const stored of await loadJobs()) {
+  const { id, title, answer, createdAt, status, steps, conversationId } = stored;
+  const terminal = ['done', 'failed', 'stopped'].includes(status);
+  const restored = {
+    id, title, answer, createdAt, steps, conversationId, status: terminal ? status : 'failed',
+    events: [], subscribers: new Set(), ended: true,
+  };
+  if (answer) restored.events.push({ event: 'answer', data: { text: answer } });
+  if (status === 'done' || status === 'stopped') {
+    restored.events.push({ event: 'done', data: { aborted: status === 'stopped' } });
+  } else {
+    const message = stored.error || (terminal ? 'Robin Agent did not complete the request.'
+      : 'Robin Agent restarted before confirming completion.');
+    restored.events.push({ event: 'error', data: { message } });
+  }
+  restored.events.push({ event: 'job_end', data: { status: restored.status } });
+  jobs.set(id, restored);
+}
+
+function conversationKey(value) {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? `robin-${value}` : undefined;
 }
 
 function getSession(id) {
@@ -367,7 +408,7 @@ function clip(text, n) {
   return s.length > n ? s.slice(0, n) + `\n… (اتقص: ${s.length} حرف)` : s;
 }
 
-async function runAgent(session, send, { model, messages, context = '', replyLang = 'English' }) {
+async function runDemo(session, send, { messages, context = '', replyLang = 'English' }) {
   const persona = await loadPersona();
   const langRule = `Reply language: ${replyLang}. That is the interface language unless the user's own message is clearly in the other language, in which case follow the user. Do not switch mid-reply.`;
   let system = `${persona}\n\n--- operating rules ---\n${SYSTEM_PROMPT}\n- ${langRule}`;
@@ -383,13 +424,7 @@ async function runAgent(session, send, { model, messages, context = '', replyLan
     let text = '';
     const calls = [];
     try {
-      for await (const ev of streamChat({
-        model,
-        messages: conv,
-        tools: TOOL_SCHEMAS,
-        signal: session.controller.signal,
-        mock: CFG.mock,
-      })) {
+      for await (const ev of demoChat(conv)) {
         if (ev.type === 'token') {
           text += ev.text;
           send('token', { text: ev.text });
@@ -450,29 +485,42 @@ async function runAgent(session, send, { model, messages, context = '', replyLan
   send('done', { aborted: false, note: 'Hit the step limit for this run.' });
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-
+export async function handleRequest(req, res) {
+  const host = req.headers.host || 'localhost';
+  if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) ||
+      (req.headers.origin && req.headers.origin !== `http://${host}`)) {
+    return json(res, 403, { error: 'Robin Agent accepts requests from its local interface.' });
+  }
+  const url = new URL(req.url, `http://${host}`);
   try {
     if (url.pathname === '/api/health') {
-      const st = await ollamaStatus();
+      const profile = await providerSettings();
       return json(res, 200, {
-        ok: true,
-        mock: CFG.mock,
-        model: CFG.model,
-        ollama: st,
-        root: CFG.workRoot,
-        host: os.hostname(),
+        app: 'robin-agent', ok: true, mock: CFG.mock, model: CFG.mock ? 'demo' : profile.model || 'ROBIN',
+        root: CFG.workRoot, host: os.hostname(),
       });
     }
 
     if (url.pathname === '/api/settings') {
       if (req.method === 'POST') {
         const body = await readBody(req);
+        if (body.provider !== undefined) {
+          if (CFG.mock) return json(res, 400, { error: 'Provider settings are unavailable in the demo.' });
+          if (pumping || configuring) return json(res, 409, { error: 'Wait for active jobs before changing provider.' });
+          configuring = true;
+          try {
+            await saveProvider(body);
+            await restartGateway();
+          } catch (err) {
+            return json(res, 400, { error: agentText(err.message) });
+          } finally {
+            configuring = false;
+            void pumpQueue();
+          }
+        }
         await saveSettings(body);
-        return json(res, 200, await publicSettings());
       }
-      return json(res, 200, await publicSettings());
+      return json(res, 200, { ...await loadSettings(), ...await providerSettings(), demo: CFG.mock });
     }
 
     if (url.pathname === '/api/wake') {
@@ -492,28 +540,22 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (url.pathname === '/api/hermes') {
-      return json(res, 200, await hermesStatus());
+    if (url.pathname === '/api/agent') {
+      if (CFG.mock) return json(res, 200, { up: false, demo: true });
+      const status = await agentStatus();
+      return json(res, 200, { ...status, error: status.up ? undefined : gatewayFailure() || status.error });
     }
 
     if (url.pathname === '/api/memory') {
-      const settings = await loadSettings();
-      if (settings.brain === 'hermes') {
-        const home = process.env.HERMES_HOME || path.join(os.homedir(), '.hermes');
-        const dir = path.join(home, 'memories');
-        const facts = [];
-        try {
-          const files = (await fsp.readdir(dir)).filter((f) => !f.startsWith('.')).slice(0, 40);
-          for (const f of files) {
-            const body = await fsp.readFile(path.join(dir, f), 'utf8').catch(() => '');
-            const first = body.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2).join(' ');
-            if (first) facts.push({ id: f, text: first.slice(0, 180), at: null });
-          }
-        } catch {}
-        return json(res, 200, { source: 'hermes', facts, jobs: [] });
+      const snapshot = await memorySnapshot();
+      if (CFG.mock) return json(res, 200, snapshot);
+      const dir = path.join(AGENT_HOME, 'memories');
+      const facts = [];
+      for (const file of ['MEMORY.md', 'USER.md']) {
+        const text = await fsp.readFile(path.join(dir, file), 'utf8').catch(() => '');
+        if (text.trim()) facts.push({ id: file, text: agentText(text.trim()), at: null });
       }
-      const snap = await memorySnapshot();
-      return json(res, 200, { ...snap, source: 'native' });
+      return json(res, 200, { facts, jobs: snapshot.jobs });
     }
 
     if (url.pathname === '/api/skills' && req.method === 'POST') {
@@ -523,52 +565,26 @@ const server = http.createServer(async (req, res) => {
       const steps = String(body.steps || '').trim();
       if (!name || !steps) return json(res, 400, { error: 'A skill needs a name and its steps.' });
       const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'skill';
-      const settings = await loadSettings();
-      const home = process.env.HERMES_HOME || path.join(os.homedir(), '.hermes');
-      const dir = settings.brain === 'hermes' ? path.join(home, 'skills', 'custom') : SKILLS_DIR;
-      const file = path.join(dir, `${slug}.md`);
-      const text = `# ${name}\n\n**Use when:** ${useWhen || name}\n\n${steps}\n`;
-      try {
-        await fsp.mkdir(dir, { recursive: true });
-        await fsp.writeFile(file, text, 'utf8');
-        return json(res, 200, { ok: true, name: slug, path: file, brain: settings.brain });
-      } catch (err) {
-        return json(res, 500, { error: String(err?.message || err) });
-      }
+      const dir = CFG.mock ? SKILLS_DIR : path.join(AGENT_HOME, 'skills', 'custom', slug);
+      const file = path.join(dir, CFG.mock ? `${slug}.md` : 'SKILL.md');
+      const summary = (useWhen || name).replace(/\s+/g, ' ');
+      const header = CFG.mock ? '' : `---\nname: ${slug}\ndescription: ${JSON.stringify(summary)}\n---\n\n`;
+      await fsp.mkdir(dir, { recursive: true });
+      await fsp.writeFile(file, `${header}# ${name}\n\n**Use when:** ${summary}\n\n${steps}\n`, 'utf8');
+      return json(res, 200, { ok: true, name: slug });
     }
 
     if (url.pathname === '/api/skills') {
-      const settings = await loadSettings();
-      if (settings.brain === 'hermes') {
-        const home = process.env.HERMES_HOME || path.join(os.homedir(), '.hermes');
-        const root = path.join(home, 'skills');
-        const out = [];
-        try {
-          for (const group of (await fsp.readdir(root)).filter((f) => !f.startsWith('.'))) {
-            const sub = path.join(root, group);
-            const st = await fsp.stat(sub).catch(() => null);
-            if (!st) continue;
-            if (st.isDirectory()) {
-              for (const skill of (await fsp.readdir(sub)).slice(0, 20)) {
-                out.push({ name: `${group}/${skill}`, description: '' });
-              }
-            } else if (group.endsWith('.md')) {
-              out.push({ name: group.replace(/\.md$/, ''), description: '' });
-            }
-          }
-        } catch {}
-        return json(res, 200, { source: 'hermes', skills: out.slice(0, 60) });
-      }
-      const list = await listSkills();
-      return json(res, 200, { source: 'native', skills: list });
+      if (CFG.mock) return json(res, 200, { skills: await listSkills() });
+      const dirs = await fsp.readdir(path.join(AGENT_HOME, 'skills'), { recursive: true }).catch(() => []);
+      const skills = dirs.filter((file) => path.basename(file) === 'SKILL.md')
+        .map((file) => ({ name: path.dirname(file) })).slice(0, 60);
+      return json(res, 200, { source: 'robin', skills });
     }
 
     if (url.pathname === '/api/models') {
-      if (CFG.mock) return json(res, 200, { models: [{ id: 'demo:offline', context: null, passes: null, why: 'demo model' }], default: CFG.model });
-      const listed = await listModelsWithContext();
-      const settings = await loadSettings();
-      listed.models = listed.models.map((m) => ({ ...m, why: contextVerdict(m.context, listed.min_context) }));
-      return json(res, 200, { ...listed, default: settings.model });
+      const { provider, model } = await providerSettings();
+      return json(res, 200, { provider, default: model, models: model ? [{ id: model }] : [] });
     }
 
     if (url.pathname === '/api/metrics') {
@@ -696,47 +712,15 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { path: abs, parent: abs === CFG.workRoot ? null : path.dirname(abs), entries });
     }
 
-    if (url.pathname === '/api/approve' && req.method === 'POST') {
+    if (req.method === 'POST' && ['/api/approve', '/api/stop'].includes(url.pathname)) {
       const body = await readBody(req);
-      const s = getSession(body.sessionId);
-      const fn = s.pending.get(body.id);
-      if (fn) fn(Boolean(body.approved));
-      return json(res, 200, { ok: true, resolved: Boolean(fn) });
-    }
-
-    if (url.pathname === '/api/stop' && req.method === 'POST') {
-      const body = await readBody(req);
-      const s = getSession(body.sessionId);
-      s.aborted = true;
-      try { s.controller?.abort(); } catch {}
-      for (const [id, fn] of s.pending) { fn(false); s.pending.delete(id); }
-      return json(res, 200, { ok: true });
-    }
-
-    if (url.pathname === '/api/voice') {
-      const tts = await ttsStatus();
-      return json(res, 200, { stt: await sttStatus(), tts: { ...tts, voices: VOICES } });
-    }
-
-    if (url.pathname === '/api/tts' && req.method === 'POST') {
-      const body = await readBody(req);
-      try {
-        const wav = await speak(body.text, body.kind || 'normal');
-        res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' });
-        return res.end(wav);
-      } catch (err) {
-        return json(res, 503, { error: String(err?.message || err) });
-      }
-    }
-
-    if (url.pathname === '/api/ack') {
-      try {
-        const wav = await ackAudio(url.searchParams.get('i') || 0);
-        res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'public, max-age=86400' });
-        return res.end(wav);
-      } catch (err) {
-        return json(res, 503, { error: String(err?.message || err) });
-      }
+      const key = conversationKey(body.sessionId);
+      const job = key && [...jobs.values()].findLast((item) => item.conversationId === key && !item.ended);
+      if (!job) return json(res, 404, { error: 'No active Robin Agent job for this conversation.' });
+      const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
+        headers: req.headers, method: 'POST', url: `/api/jobs/${job.id}/${url.pathname.split('/').at(-1)}`,
+      });
+      return handleRequest(request, res);
     }
 
     if (url.pathname === '/api/transcribe' && req.method === 'POST') {
@@ -767,11 +751,10 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const prompt = String(body.prompt || '').trim();
       if (!prompt) return json(res, 400, { error: 'Empty request.' });
-      const settings = await loadSettings();
-      const job = createJob({ prompt, model: body.model || settings.model, lang: body.lang });
-      job.status = 'queued';
+      const job = createJob({ prompt, lang: body.lang, conversationId: conversationKey(body.sessionId) });
+      await persistJobs();
       queue.push(job);
-      pumpQueue().catch(() => {});
+      void pumpQueue();
       return json(res, 200, { job: publicJob(job) });
     }
 
@@ -790,73 +773,87 @@ const server = http.createServer(async (req, res) => {
           Connection: 'keep-alive',
           'X-Accel-Buffering': 'no',
         });
-        for (const e of job.events) res.write(`event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`);
+        const after = Number.parseInt(req.headers['last-event-id'], 10);
+        const write = (entry, position) => {
+          res.write(`id: ${position}\nevent: ${entry.event}\ndata: ${JSON.stringify(entry.data)}\n\n`);
+        };
+        job.events.forEach((entry, position) => {
+          if (Number.isNaN(after) || position > after) write(entry, position);
+        });
         const fn = (e) => {
           if (res.writableEnded) return;
-          res.write(`event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`);
+          write(e, e.seq);
           if (e.event === 'job_end') {
             job.subscribers.delete(fn);
             res.end();
           }
         };
-        job.subscribers.add(fn);
-        if (['done', 'failed', 'stopped'].includes(job.status)) { res.end(); }
-        else req.on('close', () => job.subscribers.delete(fn));
+        if (job.ended) res.end();
+        else {
+          job.subscribers.add(fn);
+          res.on('close', () => job.subscribers.delete(fn));
+        }
         return;
       }
 
       if (action === 'approve' && req.method === 'POST') {
         const body = await readBody(req);
-        if (job.brain === 'hermes') {
-          const pending = job.pendingApproval || {};
-          try {
-            await hermesApprove(job.hermesRunId, {
-              requestId: body.id || pending.requestId,
-              generation: pending.generation,
-              approved: Boolean(body.approved),
-            });
-            job.pendingApproval = null;
-            job.status = 'running';
-            emitTo(job, 'approval_resolved', { id: body.id, approved: Boolean(body.approved) });
-            return json(res, 200, { ok: true, resolved: true });
-          } catch (err) {
-            return json(res, 502, { error: String(err?.message || err) });
-          }
+        if (CFG.mock) {
+          const resolve = job.session.pending.get(body.id);
+          if (resolve) resolve(body.approved === true);
+          return json(res, 200, { ok: true, resolved: Boolean(resolve) });
         }
-        const fn = job.session.pending.get(body.id);
-        if (fn) fn(Boolean(body.approved));
-        return json(res, 200, { ok: true, resolved: Boolean(fn) });
+        const pending = job.pendingApproval;
+        if (!pending || !pending.requestId || body.id !== pending.requestId || typeof body.approved !== 'boolean') {
+          return json(res, 409, { error: 'This approval is no longer pending.' });
+        }
+        job.pendingApproval = null;
+        try {
+          await agentApprove(job.agentRunId, { ...pending, approved: body.approved });
+        } catch (err) {
+          if (job.status === 'waiting' && !job.pendingApproval) job.pendingApproval = pending;
+          return json(res, 502, { error: agentText(err.message) });
+        }
+        if (job.status === 'waiting' && !job.pendingApproval) {
+          emitTo(job, 'approval_resolved', { id: pending.requestId, approved: body.approved });
+        }
+        return json(res, 200, { ok: true, resolved: true });
       }
 
       if (action === 'stop' && req.method === 'POST') {
-        if (job.brain === 'hermes' && job.hermesRunId) { await stopRun(job.hermesRunId).catch(() => {}); }
+        if (job.ended || ['done', 'failed', 'stopped'].includes(job.status)) return json(res, 200, { ok: true });
+        if (job.agentRunId) {
+          try { await stopRun(job.agentRunId); }
+          catch (err) { return json(res, 502, { error: agentText(err.message) }); }
+        }
+        const queued = job.status === 'queued';
         job.session.aborted = true;
-        try { job.session.controller?.abort(); } catch {}
-        for (const [id, fn] of job.session.pending) { fn(false); job.session.pending.delete(id); }
-        job.status = 'stopped';
-        emitTo(job, 'done', { aborted: true });
+        job.session.controller.abort();
+        for (const fn of job.session.pending.values()) fn(false);
+        if (queued) {
+          emitTo(job, 'done', { aborted: true });
+          await finishJob(job);
+        }
         return json(res, 200, { ok: true });
       }
     }
 
     if (url.pathname === '/api/chat' && req.method === 'POST') {
-      // kept for simple clients: one prompt, one stream, no job record
       const body = await readBody(req);
-      const session = getSession(body.sessionId || 'default');
-      if (session.controller) { try { session.controller.abort(); } catch {} }
-      session.controller = new AbortController();
-      session.aborted = false;
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
+      const messages = Array.isArray(body.messages) ? body.messages.filter((m) =>
+        m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string') : [];
+      const prompt = messages.at(-1)?.role === 'user' ? messages.at(-1).content.trim() : '';
+      if (!prompt) return json(res, 400, { error: 'Send a user message.' });
+      const job = createJob({ prompt, conversationId: conversationKey(body.sessionId) });
+      job.input = messages.length > 1 ? messages : prompt;
+      job.subscribers.add(({ event, data }) => {
+        if (event === 'job_end') res.end();
+        else send(res, event, data);
       });
-      res.write(': connected\n\n');
-      await runAgent(session, (e, d) => send(res, e, d), {
-        model: body.model || CFG.model,
-        messages: Array.isArray(body.messages) ? body.messages : [],
-      });
-      res.end();
+      await persistJobs();
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
+      queue.push(job);
+      void pumpQueue();
       return;
     }
 
@@ -873,44 +870,27 @@ const server = http.createServer(async (req, res) => {
     });
     return res.end(data);
   } catch (err) {
-    if (!res.headersSent) return json(res, 500, { error: String(err?.message || err) });
-    try { send(res, 'error', { message: String(err?.message || err) }); res.end(); } catch {}
-  }
-});
-
-// A first run should not die on a model name that was never pulled. If the
-// configured model is missing, use one that is actually installed and say so
-// in the console; if Ollama has nothing at all, say what to pull.
-async function ensureModel() {
-  if (CFG.mock) return;
-  try {
-    const listed = await listModelsWithContext();
-    if (listed.error) {
-      console.log(`[robin] ollama is not answering (${listed.error}); start it with: ollama serve`);
-      return;
-    }
-    const ids = (listed.models || []).map((m) => m.id);
-    if (!ids.length) {
-      console.log('[robin] ollama has no models yet: ollama pull llama3.2:3b');
-      return;
-    }
-    const settings = await loadSettings();
-    if (ids.includes(settings.model)) return;
-    const pick = ids.find((id) => /llama3\.2:3b/.test(id)) || ids[0];
-    await saveSettings({ model: pick });
-    console.log(`[robin] ${settings.model} is not installed; using ${pick} (change it in the Models window)`);
-  } catch (err) {
-    console.log(`[robin] could not ask ollama for its models (${err?.message || err})`);
+    if (!res.headersSent) return json(res, 500, { error: agentText(err?.message || err) });
+    try { send(res, 'error', { message: agentText(err?.message || err) }); res.end(); } catch {}
   }
 }
 
-server.listen(CFG.port, CFG.host, () => {
-  // Her voice is part of the install, not a setting to find: first run fetches
-  // it into the data folder in the background. If it cannot, piper takes over.
-  ensureVoice();
-  ensureModel();
-  const line = `ROBIN  →  http://${CFG.host}:${CFG.port}`;
-  console.log('\n  ' + line);
-  console.log(`  model: ${CFG.model}${CFG.mock ? '  (وضع التجربة بدون Ollama)' : ''}`);
-  console.log(`  root:  ${CFG.workRoot}\n`);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const server = http.createServer(handleRequest);
+  server.on('error', (error) => {
+    console.error(`[Robin Agent] Cannot start the local web server: ${agentText(error.message)}`);
+    process.exitCode = 1;
+  });
+  server.listen(CFG.port, CFG.host, () => {
+    console.log(`[Robin Agent] http://${CFG.host}:${CFG.port}${CFG.mock ? ' (explicit demo)' : ''}`);
+    if (process.env.ROBIN_AUTO_VOICE !== '0') void ensureVoice().catch(() => {});
+    if (!CFG.mock) void startGateway().catch((err) => console.error(`[Robin Agent] ${agentText(err.message)}`));
+  });
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, async () => {
+      server.close();
+      await stopGateway();
+      process.exit(0);
+    });
+  }
+}

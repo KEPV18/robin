@@ -1,0 +1,99 @@
+const {contextBridge,ipcRenderer:ipc}=require('electron');
+const on=(channel,handler)=>ipc.on(channel,(_,value)=>handler(value));
+contextBridge.exposeInMainWorld('robinDesktop',{
+  quick:fn=>{on('quick',fn);},
+  timerDue:()=>ipc.invoke('timerDue'),
+  present:fn=>{on('present',fn);ipc.invoke('visible').then(fn);},
+  sources:()=>ipc.invoke('sources'),
+  source:name=>ipc.invoke('source',name),
+  level:fn=>{on('level',fn);},
+  hide:()=>ipc.invoke('hide'),
+  activity:read=>ipc.invoke('activity',read),
+  morning:()=>ipc.invoke('morning'),
+  watch:(update,permission)=>{on('activity',update);on('permissionState',permission);},
+  history:id=>ipc.invoke('history',id),
+  open:url=>ipc.invoke('open',url),
+  audio:command=>ipc.invoke('audio',command),
+  account:(action,target)=>ipc.invoke('account',action,target),
+  subscribe:(audio,command,notice,navigate,toolVoice)=>{
+    on('voice',audio); on('command',command); on('notice',notice); on('navigation',navigate); on('toolVoice',toolVoice);
+  }
+});
+window.addEventListener('DOMContentLoaded',()=>{
+  function element(parent,tag,text,cls){
+    const el=document.createElement(tag);
+    if(text) el.textContent=text;
+    if(cls) el.className=cls;
+    parent.append(el);
+    return el;
+  }
+  const bar=element(document.body,'nav',null,'workspace-bar');
+  const pane=element(document.body,'div',null,'workspace-pane');
+  bar.hidden=pane.hidden=true;
+  function button(parent,label,action,selected=false){
+    const b=element(parent,'button',label,selected?'chosen':'');
+    b.type='button';
+    b.onclick=action;
+    return b;
+  }
+  on('tabs',({active,items,search,blocked,origin})=>{
+    bar.replaceChildren(); pane.replaceChildren();
+    bar.hidden=!items.length;
+    pane.hidden=!active;
+    document.body.classList.toggle('split-view',!!active);
+    document.body.classList.toggle('has-sites',!!items.length);
+    button(bar,'ROBIN',()=>ipc.invoke('select',0),!active);
+    for(const {id,title} of items){
+      const item=button(bar,id+' · '+title,()=>ipc.invoke('select',id),id===active);
+      const close=button(bar,'×',()=>ipc.invoke('close',id));
+      close.setAttribute('aria-label','Close tab '+id);
+      if(id===active) item.scrollIntoView({inline:'nearest'});
+    }
+    if(!active) return;
+    const tools=element(pane,'div',null,'page-tools');
+    for(const [label,action] of [['←','back'],['→','forward'],['↻','reload']]){
+      button(tools,label,()=>ipc.invoke('pageAction',action)).title=action;
+    }
+    const address=element(tools,'span',blocked?'Google verification required':origin||'Loading…');
+    address.title=origin;
+    if(search) button(tools,'Default browser ↗',async()=>{
+      if(!await ipc.invoke('externalSearch',active)) address.textContent='Browser unavailable';
+    });
+    button(tools,'Hide',()=>ipc.invoke('select',0));
+  });
+  const card=element(document.body,'dialog',null,'robin-permission');
+  card.setAttribute('aria-labelledby','action-title');
+  card.addEventListener('keydown',event=>event.stopPropagation());
+  on('permission',request=>{
+    if(card.open) card.close();
+    card.replaceChildren();
+    if(!request) return;
+    element(card,'small','ROBIN  /  PERMISSION');
+    element(card,'h2',request.title).id='action-title';
+    if(request.detail) element(card,'pre',request.detail);
+    element(card,'p',request.explanation);
+    let choice=0;
+    if(request.images){
+      const preview=element(card,'img');
+      preview.alt='Selected screenshot preview';
+      preview.src=request.images[0];
+      if(request.images.length>1){
+        const picker=element(card,'select');
+        request.images.forEach((_,i)=>element(picker,'option','Screen '+(i+1)));
+        picker.onchange=()=>{choice=picker.selectedIndex;preview.src=request.images[choice];};
+      }
+    }
+    const row=element(card,'div',null,'decision-buttons');
+    let decided=false;
+    function decide(allow){
+      if(decided) return;
+      decided=true;
+      ipc.invoke('permissionDecision',request.id,allow,choice);
+    }
+    const deny=button(row,'Deny',()=>decide(false));
+    button(row,request.confirm||'Allow once',()=>decide(true),true);
+    card.oncancel=event=>{event.preventDefault();decide(false);};
+    card.showModal();
+    deny.focus();
+  });
+});

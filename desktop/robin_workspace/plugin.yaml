@@ -1,0 +1,5 @@
+name: robin_workspace
+version: 1.2.0
+description: Robin desktop tabs and permissioned account actions
+provides_tools:
+  - robin_workspace

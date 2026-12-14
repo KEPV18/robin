@@ -187,6 +187,7 @@
     @media(max-width:450px){.top-pills-row{gap:6px}.wake-badge,.eclipse-btn{font-size:8px;letter-spacing:.8px;padding:7px 9px}.hud-whisper-wrap{font-size:9px}.status-track{font-size:8px;letter-spacing:1px}}
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
   </style>
+  <link rel="stylesheet" href="/workspace.css">
 </head>
 <body>
   <div class="void-backdrop"></div>
@@ -195,10 +196,14 @@
   <!-- Top Wake-Word, Eclipse Toggle & Smart Micro-Alert -->
   <div class="hud-top-bar">
     <div class="top-pills-row">
+      <button type="button" id="quickButton" class="eclipse-btn" hidden title="Quick actions (Ctrl+K)">Ctrl K</button>
+      <button type="button" id="micToggle" class="eclipse-btn" hidden aria-label="Toggle microphone">MIC</button>
       <button type="button" id="wakeBadge" class="wake-badge font-mono-precision" title="Voice settings">
         <span class="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-pulse"></span>
         <span>WAKE: "HEY ROBIN" // OFFLINE</span>
       </button>
+      <button type="button" id="activityButton" class="eclipse-btn" hidden>UPDATES</button>
+      <button type="button" id="sessionsButton" class="eclipse-btn" hidden>SESSIONS</button>
       <button type="button" id="eclipseToggle" class="eclipse-btn font-mono-precision text-[10px] tracking-[0.15em] uppercase" title="Toggle Eclipse Night Mode">
         <span>☾</span>
         <span id="eclipseLabel">ECLIPSE</span>
@@ -216,10 +221,17 @@
     <div id="statusWhisper" role="status" aria-live="polite" class="font-mono-precision text-[11px] tracking-[0.2em] text-purple-200/80 uppercase text-center">
       R.O.B.I.N. // STANDBY — TAP CORE FOR AGENT MENU
     </div>
-    <div id="transcript" aria-live="polite"></div>
+    <div id="transcript" aria-live="polite" dir="auto"></div>
+    <form id="answerBox" hidden>
+      <label for="answerValue" id="answerQuestion"></label>
+      <input id="answerValue" autocomplete="off" dir="auto" required>
+      <button type="submit">Send</button>
+      <button type="button" id="cancelAnswer" aria-label="Cancel">×</button>
+    </form>
     <div class="status-track">SINGULARITY V3 · DEMO TELEMETRY · LOCAL BRIDGE OFFLINE</div>
   </div>
 
+  <aside id="taskList" hidden aria-label="Current task"><small>ROBIN / CHECKLIST</small><ol></ol></aside>
   <aside id="hologram" hidden role="region" aria-label="Orbital hologram">
     <header><button id="backPanel" aria-label="Back" hidden>‹</button><div><div class="eyebrow" id="panelCode">ORBITAL LINK / 01</div><strong id="panelTitle"></strong></div><button id="closePanel" aria-label="Close hologram">×</button></header>
     <div id="panelContent"></div><div id="panelNotice" role="status"></div>
@@ -321,14 +333,14 @@
         {id:'notes',label:'SUMMARIZE',sub:'Docs / Notes'}, {id:'mute',label:'VOICE: ON',sub:'Audio Output'}
       ];
 
-      let sleep=false, recognition=null, language='en-US', voiceRate=1, browserConsent=false, soundEnabled=false, history=[], panelKey='', metricItem=null, demoTimer=null, transcriptTimer=null, voiceEpoch=0, panelStack=[], micStream=null, audioContext=null, analyser=null, micData=null, micLevel=0, micEpoch=0, micTimer=null, lastTranscript='', selectedFile=null, pendingDemo=null, searchIntent=false, speechVoice='', panelAnchor=null, taskProgress=0;
+      let sleep=false, recognition=null, language='en-US', voiceRate=1, browserConsent=false, soundEnabled=false, history=[], panelKey='', metricItem=null, demoTimer=null, voiceEpoch=0, panelStack=[], micStream=null, audioContext=null, analyser=null, micData=null, micLevel=0, micEpoch=0, micTimer=null, lastTranscript='', selectedFile=null, pendingDemo=null, searchIntent=false, speechVoice='', panelAnchor=null, taskProgress=0;
       const $=id=>document.getElementById(id);
       const motionReduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const panel=$('hologram'), content=$('panelContent'), notice=$('panelNotice');
       const baseStatus=()=>sleep?'R.O.B.I.N. // DEEP SLEEP — CLICK CORE TO WAKE':state.eclipseMode?'R.O.B.I.N. // ECLIPSE STEALTH MODE':'R.O.B.I.N. // STANDBY — TAP CORE FOR AGENT MENU';
       const log=(t)=>{history.unshift({time:new Date().toLocaleTimeString(),text:String(t)});history=history.slice(0,60);window.dispatchEvent(new CustomEvent('robin:log',{detail:{text:String(t)}}));};
       telemetryNodes.forEach(n=>n.samples=[n.usage]);
-      const titles={voice:'Voice interface',apps:'Files & applications',web:'Web research',script:'Script console',system:'System control',optimize:'System optimization',notes:'Document synthesis',mute:'Voice output',guardian:'System guardian',memory:'Cognitive satellite',history:'Session history',demo:'State laboratory',security:'Privacy & permissions',sleep:'Power & sleep',about:'Singularity',models:'Local model bridge',tasks:'Task monitor',metric:'Deep telemetry',file:'Local file',search:'Search preview',permission:'Authorization',help:'Orbital controls'};
+      const titles={quick:'Quick actions',activity:'Reminders & reports',sessions:'Conversations',voice:'Voice interface',apps:'Files & applications',web:'Web research',script:'Script console',system:'System control',optimize:'System optimization',notes:'Document synthesis',mute:'Voice output',guardian:'System guardian',memory:'Cognitive satellite',history:'Session history',demo:'State laboratory',security:'Privacy & permissions',sleep:'Power & sleep',about:'Singularity',models:'Local model bridge',tasks:'Task monitor',metric:'Deep telemetry',file:'Local file',search:'Search preview',permission:'Authorization',help:'Orbital controls'};
       const groups={apps:['Find files','Launch application','Organize files','Recent documents'],web:['Quick search','Deep research','Compare sources','Summarize website'],script:['Python','Terminal','Saved scripts'],system:['Display & audio','Power profile','Connectivity','Running processes'],optimize:['Resource analysis','Thermal monitor','Storage analysis','Battery optimization'],notes:['Document','Clipboard','Current screen','Selected file']};
       const colors={idle:'#c084fc',listening:'#f0abfc',thinking:'#67e8f9',speaking:'#e9d5ff',executing:'#60a5fa',scanning:'#2dd4bf',permission:'#fbbf24',success:'#34d399',error:'#f87171',alert:'#fb923c'};
       function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
@@ -347,7 +359,7 @@
         const key=panelKey,item=metricItem;content.replaceChildren();notice.textContent='';
         $('panelCode').textContent=key==='metric'?'SENSOR ARRAY / DEMO':key==='guardian'?'ORBITAL-ALPHA / 01':key==='memory'?'ORBITAL-BETA / 02':'SINGULARITY / '+(key||'LINK').toUpperCase();
         $('panelTitle').textContent=key==='metric'?(item.label+' / '+item.detail):titles[key]||'Orbital link';
-        if(key==='voice'||key==='mute'){
+        if(window.robinDesktop&&['voice','mute','security','sessions','activity'].includes(key)){/* Desktop controls are populated by bridge.js. */}else if(key==='voice'||key==='mute'){
           p('Voice-only interaction. Browser speech is optional and may use online services. No always-on microphone.');
           button(state.voiceEnabled?'Voice output · ON':'Voice output · OFF',()=>{state.voiceEnabled=!state.voiceEnabled;radialMenuItems[7].label=state.voiceEnabled?'VOICE: ON':'VOICE: OFF';if(!state.voiceEnabled){voiceEpoch++;if(window.speechSynthesis)speechSynthesis.cancel();if(state.mode==='speaking')setMode('idle',baseStatus());}renderPanel();});
           const l=el('label','Recognition language','setting');const s=el('select');[['en-US','English (US)'],['ar-EG','Arabic (Egypt)']].forEach(([v,t])=>{const o=el('option',t);o.value=v;s.append(o)});s.value=language;s.onchange=()=>{language=s.value;speechVoice='';renderPanel();};l.append(s);content.append(l);
@@ -411,7 +423,16 @@
         window.dispatchEvent(new CustomEvent('robin:request',{detail:{action:name,preview:!handled}}));
       }
       function drawMetricGraph(c,item){const x=c.getContext('2d'),w=c.width,h=c.height;for(let i=1;i<5;i++){x.strokeStyle='#b491df25';x.beginPath();x.moveTo(0,i*h/5);x.lineTo(w,i*h/5);x.stroke();}const a=item.samples;let points=a.map((v,i)=>[a.length===1?w/2:i*w/(a.length-1),h-10-v*(h-20)/100]);if(points.length===1)points=[[0,points[0][1]],[w,points[0][1]]];x.beginPath();points.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py));x.lineTo(w,h);x.lineTo(0,h);x.closePath();const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#b88bf240');g.addColorStop(1,'#b88bf200');x.fillStyle=g;x.fill();x.beginPath();points.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py));x.strokeStyle='#d9baff';x.lineWidth=2;x.stroke();}
-      function setTranscript(t){clearTimeout(transcriptTimer);$('transcript').textContent=t; if(t)transcriptTimer=setTimeout(()=>$('transcript').textContent='',11000);}
+      function setTranscript(t){
+        const box=$('transcript');
+        const previous=box.textContent;
+        if(previous===t)return;
+        const append=previous && t.startsWith(previous);
+        const atBottom=box.scrollTop+box.clientHeight>=box.scrollHeight-12;
+        box.textContent=t;
+        if(!append) box.scrollTop=0;
+        else if(atBottom) box.scrollTop=box.scrollHeight;
+      }
       function stopMic(){micEpoch++;clearTimeout(micTimer);if(micStream)micStream.getTracks().forEach(t=>t.stop());micStream=null;analyser=null;micData=null;micLevel=0;if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}}
       function stop(close=true){window.robinBridge&&window.robinBridge.stop();voiceEpoch++;clearFlowTimer();clearTimeout(demoTimer);demoTimer=null;taskProgress=0;pendingDemo=null;searchIntent=false;if(recognition){const r=recognition;recognition=null;try{r.abort()}catch{}}stopMic();if(window.speechSynthesis)speechSynthesis.cancel();state.menuOpen=false;setTranscript('');setMode('idle',baseStatus());if(close)closePanel();}
       function wake(){if(sleep){sleep=false;if(state.eclipseMode)toggleEclipse();}setMode('idle',baseStatus());}
@@ -426,7 +447,7 @@
       $('closePanel').onclick=()=>closePanel();$('backPanel').onclick=()=>{const previous=panelStack.pop();if(previous){[panelKey,metricItem]=previous;$('backPanel').hidden=!panelStack.length;if(pendingDemo){pendingDemo=null;setMode('idle',baseStatus());}renderPanel();}};
       $('wakeBadge').onclick=()=>{if(sleep)wake();openPanel('voice');};
       // Native host integration surface. No automatic connections or privileged actions.
-      window.RobinUI=Object.freeze({receive(message){if(!message||typeof message!=='object')return false;if(message.type==='state'&&Object.hasOwn(PALETTES,message.mode)){setMode(message.mode,String(message.label||('HOST // '+message.mode)).slice(0,180));return true;}if(message.type==='transcript'){setTranscript(String(message.text||'').slice(0,500));return true;}return false;}});
+      window.RobinUI=Object.freeze({receive(message){if(!message||typeof message!=='object')return false;if(message.type==='state'&&Object.hasOwn(PALETTES,message.mode)){setMode(message.mode,String(message.label||('HOST // '+message.mode)).slice(0,180));return true;}if(message.type==='transcript'){setTranscript(String(message.text||''));return true;}return false;}});
       // ROBIN BRIDGE: the primitives the local backend drives.
       window.robinSpeak=triggerResponse;window.robinSetMode=setMode;window.robinOpenPanel=openPanel;window.robinSetTranscript=setTranscript;window.robinSetEnergy=v=>{const x=Math.max(0,Math.min(1,Number(v)||0));state.speakEnergy=Math.max(x,state.speakEnergy*0.82);};
       log('Singularity V3 initialized · standalone preview');
@@ -475,7 +496,7 @@
 
       function resize() {
         state.dpr = Math.min(window.devicePixelRatio || 1, 2);
-        state.width = window.innerWidth;
+        state.width = canvas.clientWidth;
         state.height = window.innerHeight;
         canvas.width = state.width * state.dpr;
         canvas.height = state.height * state.dpr;
@@ -483,6 +504,7 @@
       }
 
       window.addEventListener('resize', resize);
+      new ResizeObserver(resize).observe(canvas);
       resize();
 
       setInterval(() => {
@@ -596,6 +618,7 @@
         try{const u=new SpeechSynthesisUtterance(text);u.voice=v;u.lang=language;u.rate=voiceRate;u.pitch=1.04;u.onend=finish;u.onerror=finish;speechSynthesis.speak(u);state.flowTimer=setTimeout(finish,Math.min(45000,Math.max(5000,text.length*130)));}catch{finish();}
       }
       function startVoiceCommand(asSearch=false){
+        if(window.robinDesktop && window.robinBridge){window.robinBridge.listen();return;}
         stop(false);wake();searchIntent=asSearch;
         // ROBIN BRIDGE: record here, transcribe on this machine with Whisper.
         if(!asSearch&&window.robinBridge&&window.robinBridge.listen())return;
@@ -608,7 +631,7 @@
         }catch(e){recognition=null;setMode('error','VOICE START FAILED');}
       }
       function toggleMenu(){if(sleep){wake();return;}if(!panel.hidden)closePanel(false);state.menuOpen=!state.menuOpen;statusWhisper.textContent=state.menuOpen?'ORBITAL COMMAND // SELECT A MODULE':baseStatus();}
-      window.addEventListener('keydown',e=>{if(e.repeat)return;if(e.key==='Escape'){e.preventDefault();stop();return;}if(e.ctrlKey&&e.code==='Space'){e.preventDefault();startVoiceCommand();return;}if(/INPUT|SELECT|TEXTAREA|BUTTON|A/.test(e.target.tagName)&&e.target!==canvas)return;if(e.key.toLowerCase()==='e'){if(sleep){wake();return;}toggleEclipse();}if(e.key.toLowerCase()==='m'||(e.target===canvas&&['Enter',' '].includes(e.key))){e.preventDefault();toggleMenu();}if(e.key.toLowerCase()==='h')openPanel('history');if(e.key.toLowerCase()==='d')toggleSleep();if(e.key==='?'||e.key.toLowerCase()==='i')openPanel('help');if(state.menuOpen&&/^[1-8]$/.test(e.key)){state.menuOpen=false;radialMenuItems[+e.key-1].action();}});
+      window.addEventListener('keydown',e=>{if(e.repeat||document.querySelector('dialog[open]'))return;if(e.key==='Escape'){e.preventDefault();stop();return;}if(e.ctrlKey&&e.code==='Space'){e.preventDefault();startVoiceCommand();return;}if(/INPUT|SELECT|TEXTAREA|BUTTON|A/.test(e.target.tagName)&&e.target!==canvas)return;if(e.key.toLowerCase()==='e'){if(sleep){wake();return;}toggleEclipse();}if(e.key.toLowerCase()==='m'||(e.target===canvas&&['Enter',' '].includes(e.key))){e.preventDefault();toggleMenu();}if(e.key.toLowerCase()==='h')openPanel('history');if(e.key.toLowerCase()==='d')toggleSleep();if(e.key==='?'||e.key.toLowerCase()==='i')openPanel('help');if(state.menuOpen&&/^[1-8]$/.test(e.key)){state.menuOpen=false;radialMenuItems[+e.key-1].action();}});
       let pressStart=null,pressTimer=null,suppressClick=false;
       function coreHit(x,y){return Math.hypot(x-state.width/2,y-state.height*.46)<getBaseRadius()*.86;}
       canvas.addEventListener('pointerdown',e=>{suppressClick=false;if(e.button!==0||!coreHit(e.clientX,e.clientY)||sleep)return;pressStart=[e.clientX,e.clientY];pressTimer=setTimeout(()=>{if(pressStart){suppressClick=true;panelAnchor={x:e.clientX,y:e.clientY};openPanel('help');}},650);});
@@ -1194,6 +1217,7 @@
         ctx.restore();
 
         drawStateDetails(iX,iY,innerR,ringEclipseAlpha);
+        if(!sleep && !state.eclipseMode) window.robinEffects?.draw(ctx,iX,iY,R,now);
         // LAYER 6: FRONT HALF OF ORBIT & SATELLITES
         drawOrbitHalf(orbitCx, orbitCy, orbitRx, orbitRy, orbitTilt, true, state.orbitRipple, bgVisibility, state.curPrimary);
         if (bgVisibility > 0.02) {
@@ -1337,6 +1361,9 @@
       requestAnimationFrame(render);
     })();
   </script>
+  <script src="/effects.js"></script>
+  <script src="/coach.js"></script>
+  <script src="/assistant.js"></script>
   <script src="/bridge.js"></script>
 </body>
 </html>

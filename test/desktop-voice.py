@@ -1,0 +1,155 @@
+"""Offline end-to-end check using generated speech and the actual desktop models."""
+import os
+from pathlib import Path
+import sys
+import numpy as np
+from faster_whisper.vad import get_vad_model
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'desktop/electron'))
+import voice
+
+vad = get_vad_model()
+model = voice.setup()
+speaker = voice.Speaker()
+
+
+def recognize(phrase, armed=False, coach=False):
+    rate, raw = speaker.render(phrase)
+    assert len(raw)>1000
+    audio = np.frombuffer(raw,'<i2').astype('f') / 32768
+    x = np.interp(np.arange(0,len(audio),rate/16000),np.arange(len(audio)),audio).astype('f')
+    x = np.pad(x,(5120,30720))
+    segment = voice.Segment(armed)
+    for i in range(2560,len(x),2560):
+        speech = max(vad(x[max(0,i-20480):i].copy())[-5:])>.42
+        if segment.feed(x[i-2560:i],speech)=='decode':
+            return voice.decode(model,np.concatenate(segment.frames),armed,{'language':'en','coach':coach})[0]
+    raise AssertionError('no speech segment')
+
+
+assert recognize('Hey Robin.') == ''
+assert 'open google' in recognize('Hey Robin, open Google.').lower()
+assert recognize("I'm listening.") is None
+assert recognize('Yesterday I go to work.') is None
+assert 'go to work' in recognize('Yesterday I go to work.',True,True).lower()
+assert len(speaker.render('أنا معاك')[1])>1000
+assert voice.command('They told me hey robin was a phrase.', False) is None
+assert voice.command('Hey, Robin!',False)==''
+assert voice.command('Hey Robert!',False) is None
+assert voice.command('Open my files.',False) is None
+assert voice.command('Stop listening.',True) is None
+assert voice.command('خلاص كده',True) is None
+assert voice.command('What does stop listening mean?', True)
+capture=voice.Segment(True)
+assert all(capture.feed(b'',False) is None for _ in range(187))
+assert capture.feed(b'',False)=='reset'
+print('Voice passed: local English and Arabic synthesis, VAD, wake, follow-up, command, negatives and silence timeout.')
+
+from unittest.mock import patch, MagicMock
+from types import SimpleNamespace
+
+def synth(text):
+    rate,raw=speaker.render(text)
+    x=np.frombuffer(raw,'<i2').astype('f')/32768
+    return np.interp(np.arange(0,len(x),rate/16000),np.arange(len(x)),x).astype('f')
+
+reference=synth('I am checking the terminal and looking for an answer.')
+user=synth('Wait a second, I have a question.')
+echo=.26*reference[2560:5120]
+assert np.max(abs(voice.subtract_echo(echo,reference[:16000])))<.001
+
+class Finish(Exception):
+    pass
+
+def exercise(interrupt,protected=False):
+    expected=interrupt and not protected
+    inbox=voice.queue.SimpleQueue()
+    if not protected:
+        inbox.put({'language':'en','interruptions':True})
+    inbox.put({'say':'First answer','followUp':True})
+    events=[]
+    mic=MagicMock()
+    mic.__enter__.return_value=mic
+    frames=[bytes(5120)]
+    for pos in range(0,len(user)-2560,2560):
+        track=.15*reference[pos:pos+2560]
+        if interrupt:
+            track=track+user[pos:pos+2560]
+        frames.append((np.clip(track,-1,1)*32767).astype('<i2').tobytes())
+    frames.extend([bytes(5120)]*15)
+    if protected:
+        # Simulate a loud, delayed and clipped loudspeaker with room reflections.
+        leak=np.clip(np.roll(reference,900)*3+np.roll(reference,1900),-.65,.65)
+        frames=[bytes(5120)]+[(leak[i:i+2560]*32767).astype('<i2').tobytes()
+                              for i in range(0,len(leak)-2560,2560)]
+        frames.extend([frames[4],frames[5]]+[bytes(5120)]*12)
+        def read(_):
+            if len(frames)==15:
+                player.done.set()
+                events.append('finished')
+            if not frames:
+                raise Finish()
+            return frames.pop(0)
+        mic.stdout.read.side_effect=read
+    else:
+        mic.stdout.read.side_effect=frames
+    def record(state,**fields):
+        events.append(state)
+        if state=='command':
+            assert fields['interrupted'] and fields['text']
+            raise Finish()
+        if state=='listening' and not expected:
+            assert fields['followUp'] and 'finished' in events
+            if not protected:
+                raise Finish()
+    class Player:
+        error=None
+        def __init__(self,*args):
+            global player
+            player=self
+            self.done=voice.threading.Event()
+            self.offset=0
+        def clean(self,data):
+            self.offset+=2560
+            if self.offset>=len(user)-5120:
+                self.done.set()
+                events.append('finished')
+            return voice.subtract_echo(data,reference[:self.offset+2000])
+        def stop(self):
+            events.append('interrupted')
+    with patch.object(voice,'setup',return_value=model),patch.object(voice,'Speaker',return_value=speaker), \
+         patch.object(voice,'emit',side_effect=record),patch.object(voice.subprocess,'Popen',return_value=mic), \
+         patch.object(voice.queue,'SimpleQueue',return_value=inbox),patch.object(voice.threading,'Thread'), \
+         patch.object(voice,'Playback',Player):
+        try:
+            voice.run()
+        except Finish:
+            pass
+    if protected:
+        assert 'finished' in events and 'listening' in events and 'transcribing' not in events, events
+    assert ('interrupted' in events)==expected, events
+    assert ('command' in events)==expected, events
+exercise(False,True)
+exercise(False)
+exercise(True)
+print('Generated playback echo ignored. Overlapping speech stopped playback and produced a follow-up command.')
+long_answer=('Here is the next sentence. '*90)+'This is the last sentence.'
+assert ' '.join(voice.speech_chunks(long_answer))==long_answer
+print('Long spoken answer retains the final sentence.')
+gate=voice.SpeechGate()
+assert not gate.accepts(np.full(2560,.002,dtype='f'),.99)
+assert not gate.accepts(np.full(2560,.010,dtype='f'),.99,True)
+assert gate.accepts(np.full(2560,.025,dtype='f'),.98,True)
+assert not gate.accepts(np.full(2560,.010,dtype='f'),.98,False,'strict')
+assert not gate.accepts(np.full(2560,.04,dtype='f'),.10)
+print('Speech level gate rejected distant and non-speech fixtures.')
+gate.calibrate(np.full(5120,.065,dtype='f'))
+assert not gate.accepts(np.full(2560,.025,dtype='f'),.99,True)
+assert gate.accepts(np.full(2560,.055,dtype='f'),.99,True)
+impact=np.zeros(2560,dtype='f')
+impact[:512]=.5
+assert not gate.accepts(impact,.99,True)
+assert not voice.should_interrupt([(None,True),(None,True)])
+assert not voice.should_interrupt([(None,True),(None,False),(None,False),(None,True)])
+assert voice.should_interrupt([(None,True)]*3)
+print('Short impacts and speech well below the wake reference did not interrupt playback.')

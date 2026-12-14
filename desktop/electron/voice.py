@@ -1,0 +1,444 @@
+"""Local only. PCM stays in memory. Only wake or push-to-talk commands leave this process."""
+from collections import deque
+import json
+import os
+from pathlib import Path
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+root = Path(os.environ.get('ROBIN_DATA', '.')) / 'models' / 'desktop'
+
+
+def emit(state, **kw):
+    print(json.dumps(dict(state=state, **kw)), flush=True)
+
+
+def download(url, dest):
+    if dest.is_file():
+        return
+    temp = dest.with_suffix('.part')
+    with urllib.request.urlopen(url, timeout=90) as source, temp.open('wb') as f:
+        while block := source.read(1024 * 512):
+            f.write(block)
+        if source.headers.get('Content-Length') and f.tell() != int(source.headers['Content-Length']):
+            raise IOError('incomplete')
+    temp.replace(dest)
+
+
+def setup():
+    emit('speech-model')
+    from faster_whisper import WhisperModel
+    folder = root / 'base'
+    folder.mkdir(parents=True, exist_ok=True)
+    for filename in ('config.json', 'model.bin', 'tokenizer.json', 'vocabulary.txt'):
+        download('https://huggingface.co/Systran/faster-whisper-base/resolve/main/' + filename, folder / filename)
+    return WhisperModel(str(folder), device='cpu', compute_type='int8', cpu_threads=4)
+
+
+class Speaker:
+    def __init__(self):
+        import ctypes as c
+        import numpy as np
+        import onnxruntime as ort
+        self.render_lock=threading.Lock()
+        lib = root / 'libespeak-ng.so'
+        path = root
+        if not lib.exists():
+            import espeakng_loader
+            lib = espeakng_loader.get_library_path()
+            path = espeakng_loader.get_data_path()
+        self.synth = c.CDLL(str(lib))
+        self.rate = self.synth.espeak_Initialize(2, 0, os.fsencode(path), 0)
+        if self.rate <= 0:
+            raise RuntimeError('phonemes')
+        self.synth.espeak_TextToPhonemes.restype = c.c_char_p
+        folder = root.parent / 'kokoro'
+        folder.mkdir(exist_ok=True)
+        for name in ['kokoro-v1.0.onnx', 'voices-v1.0.bin']:
+            download('https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/' + name,folder/name)
+        opt = ort.SessionOptions()
+        opt.intra_op_num_threads = 4
+        self.model = ort.InferenceSession(str(folder / 'kokoro-v1.0.onnx'), opt, providers=['CPUExecutionProvider'])
+        self.style = np.load(folder / 'voices-v1.0.bin')['bf_emma']
+
+    def render(self, line):
+        with self.render_lock:
+            return self._render(line)
+
+    def _render(self, line):
+        import ctypes as c
+        import numpy as np
+        if re.search('[ء-ي]', line):
+            chunks = []
+            @c.CFUNCTYPE(c.c_int,c.c_void_p,c.c_int,c.c_void_p)
+            def collect(samples, count, events):
+                if samples and count:
+                    chunks.append(c.string_at(samples, count*2))
+                return 0
+            self.synth.espeak_SetSynthCallback(collect)
+            if self.synth.espeak_SetVoiceByName(b'ar'):
+                raise RuntimeError('Arabic voice missing')
+            raw = line.encode()
+            self.synth.espeak_Synth(raw, len(raw)+1, 0, 1, 0, 1, None, None)
+            self.synth.espeak_SetSynthCallback(None)
+            return self.rate, b''.join(chunks)
+        if self.synth.espeak_SetVoiceByName(b'en'):
+            raise RuntimeError('English voice missing')
+        ptr = c.c_char_p(line.encode())
+        phones = []
+        while ptr.value:
+            phone = self.synth.espeak_TextToPhonemes(c.byref(ptr), 1, 2)
+            if not phone:
+                break
+            phones.append(phone.decode())
+        ipa = ', '.join(phones).replace('tʃ','ʧ').replace('dʒ','ʤ').replace('g','ɡ')
+        if line[-1:] in '.?!':
+            ipa += line[-1:]
+        # English subset of https://huggingface.co/hexgrad/Kokoro-82M/blob/main/config.json
+        vocab = {ch:i for i,ch in enumerate('abcdefghijklmnopqrstuvwxyz',43)}
+        vocab.update({ch:i for i,ch in enumerate(';:,.!?',1)})
+        vocab.update(dict(zip(' ɑɐɒæɔðʤəɚɛɜɡɪŋθɹɾʃʧʊʌʒʔˈˌːᵻ',
+                              [16,69,70,71,72,76,81,82,83,85,86,87,92,102,112,119,123,125,131,133,135,138,147,148,156,157,158,177])))
+        ids = [vocab[ch] for ch in ipa if ch in vocab][:500]
+        if not ids:
+            return 24000,b''
+        audio = self.model.run(None, {'tokens':np.array([[0,*ids,0]],dtype='int64'),
+                                     'style':self.style[len(ids)], 'speed':np.array([1.0],dtype='f')})[0]
+        return 24000, (np.clip(audio,-1,1)*32767).astype('<i2').tobytes()
+
+
+def subtract_echo(samples, reference):
+    """Locate the matching playback window without assuming a fixed audio device delay."""
+    import numpy as np
+    if reference is None or len(reference)<len(samples):
+        return samples
+    length=len(samples)
+    n=1<<(len(reference)+length-1).bit_length()
+    corr=np.fft.irfft(np.fft.rfft(reference,n)*np.fft.rfft(samples[::-1],n),n)[length-1:len(reference)]
+    energy=np.cumsum(np.r_[0.,reference.astype('d')**2])
+    energy=energy[length:]-energy[:-length]
+    norm=np.sqrt(energy*np.dot(samples,samples)+1e-12)
+    score=np.abs(corr)/norm
+    pos=int(score.argmax())
+    if score[pos]<.24:
+        return samples
+    # Reject strong speaker leakage, retain novel speech mixed with the reference.
+    if score[pos]>.78:
+        return np.zeros_like(samples)
+    return samples-reference[pos:pos+length]*np.float32(corr[pos]/max(energy[pos],1e-9))
+
+
+def speech_chunks(text):
+    import textwrap
+    plain=re.sub(r'```[\s\S]*?```|https?://\S+|[*#_`]', '', text)
+    for sentence in re.split(r'(?<=[.!?؟])\s+|\n+',plain):
+        yield from textwrap.wrap(sentence,110)
+
+
+class Playback:
+    def __init__(self,speaker,text):
+        self.player=None
+        self.cancelled=threading.Event()
+        self.done=threading.Event()
+        self.reference=None
+        self.error=None
+        threading.Thread(target=self.play,args=(speaker,text),daemon=True).start()
+
+    def play(self,speaker,text):
+        import numpy as np
+        try:
+            for line in speech_chunks(text):
+                if self.cancelled.is_set():
+                    return
+                rate,pcm=speaker.render(line)
+                if not pcm or self.cancelled.is_set():
+                    continue
+                source=np.frombuffer(pcm,dtype='<i2').astype('f')/32768
+                ref=np.interp(np.arange(0,len(source),rate/16000),np.arange(len(source)),source).astype('f')
+                self.reference=(time.monotonic(),np.pad(ref,(2560,2560)))
+                with subprocess.Popen(['pw-play','--latency=40ms','--raw','--rate='+str(rate),
+                                       '--channels=1','--format=s16','-'],stdin=subprocess.PIPE) as player:
+                    self.player=player
+                    if self.cancelled.is_set():
+                        player.terminate()
+                        return
+                    try:
+                        player.communicate(pcm,timeout=90)
+                    except subprocess.TimeoutExpired:
+                        player.kill()
+                        raise
+                    if player.returncode and not self.cancelled.is_set():
+                        raise IOError('speaker')
+        except Exception as exc:
+            if not self.cancelled.is_set():
+                self.error=type(exc).__name__
+        finally:
+            self.done.set()
+
+    def clean(self,samples):
+        ref=self.reference
+        if ref is None:
+            return samples
+        start,pcm=ref
+        at=int((time.monotonic()-start)*16000)
+        return subtract_echo(samples,pcm[max(0,at-16000):at+8000])
+
+    def stop(self):
+        self.cancelled.set()
+        if self.player is not None and self.player.poll() is None:
+            self.player.terminate()
+
+
+WAKE = re.compile(r'^\s*(?:hey|hi|hay|هاي|هي|هى|يا)[\s,،.!-]+(?:robb?[iy]ns?|rubin|روب[يى]?ن)(?!\w)[\s،,.!?؟:;-]*',re.I)
+
+
+END_CHAT = re.compile(
+    r"(?:stop listening|end (?:the )?conversation|go to sleep|goodbye(?:,? robin)?|"
+    r"خلاص كده|خلاص كدا|وقف الاستماع|وقفي الاستماع|انهي المحادثة|تصبحي على خير)[.!?،؟ ]*", re.I)
+
+
+def command(text, armed):
+    if armed:
+        return None if END_CHAT.fullmatch(text.strip()) else text.strip()
+    match = WAKE.match(text)
+    return text[match.end():].strip() if match else None
+
+
+def decode(whisper, audio, armed, options):
+    parts, _ = whisper.transcribe(audio, beam_size=2, condition_on_previous_text=False,
+                                  language=options['language'] if armed else 'en',
+                                  word_timestamps=options['coach'])
+    parts = list(parts)
+    confident=[p for p in parts if p.no_speech_prob<.65 and p.avg_logprob> -1.1]
+    if not confident:
+        return None,[]
+    prompt = command(''.join(p.text for p in confident), armed)
+    uncertain = [w.word.strip() for p in parts for w in (p.words or [])
+                 if w.probability < .55 and w.word.strip().lower() in (prompt or '').lower()]
+    return prompt, uncertain
+
+
+class SpeechGate:
+    # Compare short-frame levels with room noise before admitting speech.
+    # Distance itself is not measurable from one uncalibrated laptop mic.
+    def __init__(self):
+        self.floor=.0015
+        self.level=0
+        self.reference=0
+
+    def calibrate(self,samples):
+        import numpy as np
+        frames=samples.reshape(-1,512)
+        levels=np.sqrt(np.mean(frames*frames,axis=1))
+        spoken=levels[levels>max(self.floor*2,.003)]
+        if len(spoken)>4:
+            self.reference=min(.1,float(np.median(spoken)))
+
+    def accepts(self,samples,score,playing=False,mode='near'):
+        import numpy as np
+        chunks=samples.reshape(-1,512)
+        self.level=float(np.median(np.sqrt(np.mean(chunks*chunks,axis=1))))
+        if score < .18 and not playing:
+            self.floor=.97*self.floor+.03*min(self.level,.012)
+        minimum={'quiet':.003,'near':.009,'strict':.018}.get(mode,.009)
+        fraction={'quiet':.15,'near':.32,'strict':.52}.get(mode,.32)
+        threshold=max(minimum,self.floor*3.2,self.reference*fraction)
+        if playing:
+            threshold=max(1.85*threshold,self.floor*5)
+        return self.level>=threshold and score>(.84 if playing else .55)
+
+
+def should_interrupt(recent):
+    return len(recent)>=3 and recent[-1][1] and sum(int(v) for _,v in recent)>=3
+
+
+class Segment:
+    """160 ms chunks. Keep a short pre-roll and never decode silence."""
+    def __init__(self, armed=False):
+        self.armed = armed
+        self.frames = deque(maxlen=160)
+        self.elapsed = self.quiet = self.voiced = 0
+
+    def feed(self, samples, speech):
+        self.frames.append(samples)
+        self.elapsed += 1
+        self.voiced += int(speech)
+        self.quiet = 0 if speech else self.quiet + 1
+        if not self.voiced and len(self.frames)>3:
+            self.frames.popleft()
+        if self.voiced and (self.quiet >= (6 if self.armed else 3) or len(self.frames)==160):
+            if self.voiced >= 2:
+                return 'decode'
+            # A single click or cough should not end the conversation.
+            self.voiced = self.quiet = 0
+            self.frames.clear()
+        if self.armed and not self.voiced and self.elapsed>=188:
+            return 'reset'
+
+
+def run():
+    whisper = setup()
+    import numpy as np
+    from faster_whisper.vad import get_vad_model
+    vad = get_vad_model()
+    emit('speaker')
+    try:
+        speaker = Speaker()
+    except Exception as exc:
+        speaker = None
+        emit('speaker-error',reason=type(exc).__name__)
+    options = {'language':'en','coach':False,'output':True}
+    commands = queue.SimpleQueue()
+
+    def control():
+        for line in sys.stdin:
+            commands.put(json.loads(line))
+        os._exit(0)
+    threading.Thread(target=control,daemon=True).start()
+    armed = follow_up = interrupted = False
+    gate=SpeechGate()
+    playing = None
+    waiting = deque()
+    segment = Segment()
+    buffer = deque(maxlen=8)
+    recent = deque(maxlen=4)
+    first = True
+    drain = 0
+
+    def status():
+        emit('listening' if armed else 'ready', speaker=bool(speaker), followUp=follow_up)
+
+    emit('microphone')
+    recorder=['pw-record','--rate=16000','--channels=1','--format=s16','--raw']
+    source=os.environ.get('ROBIN_MIC_SOURCE')
+    if source:
+        recorder+=['--target',source]
+    with subprocess.Popen([*recorder,'-'],
+                          stdout=subprocess.PIPE,stdin=subprocess.DEVNULL) as mic:
+        try:
+            while True:
+                data=mic.stdout.read(5120)
+                if len(data)!=5120:
+                    raise IOError('mic')
+                if first:
+                    status()
+                    first=False
+                while not commands.empty():
+                    cmd=commands.get()
+                    if cmd.get('language'):
+                        options.update(cmd)
+                    elif cmd.get('say') or cmd.get('followUp'):
+                        if not interrupted:
+                            waiting.append(cmd)
+                    else:
+                        if playing:
+                            playing.stop()
+                            drain=2
+                            playing=None
+                        waiting.clear()
+                        recent.clear()
+                        buffer.clear()
+                        interrupted=follow_up=False
+                        armed=bool(cmd.get('listen'))
+                        segment=Segment(armed)
+                        if not drain:
+                            status()
+                # Keep the acoustic tail out of the next utterance, including
+                # on devices that still have queued samples when pw-play exits.
+                if drain:
+                    drain-=1
+                    if not drain and not waiting:
+                        status()
+                    continue
+                if playing and playing.done.is_set():
+                    drain=2
+                    if playing.error:
+                        emit('speaker-error',reason=playing.error)
+                        armed=follow_up=False
+                    playing=None
+                    segment=Segment(armed)
+                    recent.clear()
+                    buffer.clear()
+                    continue
+                if not playing and waiting:
+                    cmd=waiting.popleft()
+                    armed=follow_up=bool(cmd.get('followUp'))
+                    segment=Segment(armed)
+                    buffer.clear()
+                    recent.clear()
+                    if cmd.get('say') and speaker:
+                        playing=Playback(speaker,cmd['say'])
+                        emit('speaking')
+                    else:
+                        status()
+                    continue
+                # With speaker protection, consume the capture stream but never
+                # feed playback into the detector, pre-roll or recognizer.
+                if playing and not options.get('interruptions',False):
+                    recent.clear()
+                    buffer.clear()
+                    continue
+                samples=np.frombuffer(data,dtype='<i2').astype('f')/32768
+                if playing:
+                    samples=playing.clean(samples)
+                buffer.append(samples)
+                score=float(np.median(vad(np.concatenate(buffer))[-5:]))
+                speech=gate.accepts(samples,score,playing is not None,options.get('sensitivity','near'))
+                if options.get('meter'):
+                    emit('level',value=min(1,gate.level*10))
+                if playing:
+                    recent.append((samples,speech))
+                    if should_interrupt(recent):
+                        playing.stop()
+                        playing=None
+                        waiting.clear()
+                        armed=follow_up=interrupted=True
+                        segment=Segment(True)
+                        for frame,voiced in recent:
+                            segment.feed(frame,voiced)
+                        recent.clear()
+                        emit('listening',followUp=True,interrupted=True)
+                    continue
+                event=segment.feed(samples,speech)
+                if not event:
+                    continue
+                if event=='decode':
+                    if armed:
+                        emit('transcribing')
+                    prompt,unclear=decode(whisper,np.concatenate(segment.frames),armed,options)
+                    if prompt is not None and not armed:
+                        gate.calibrate(np.concatenate(segment.frames))
+                        emit('activated')
+                    if prompt=='' and not armed:
+                        armed=True
+                        segment=Segment(True)
+                        if options['output'] and speaker:
+                            waiting.append({'say':"I'm listening." if options['language']=='en' else 'أنا معاك','followUp':True})
+                        else:
+                            status()
+                        continue
+                    if prompt:
+                        emit('command',text=prompt,uncertain=unclear,interrupted=interrupted)
+                was_armed=armed
+                armed=follow_up=interrupted=False
+                segment=Segment()
+                buffer.clear()
+                if was_armed:
+                    status()
+        finally:
+            if playing:
+                playing.stop()
+            mic.terminate()
+
+
+if __name__ == '__main__':
+    try:
+        run()
+    except Exception as exc:
+        emit('failed', reason=type(exc).__name__)
+        sys.exit(1)
