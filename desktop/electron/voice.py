@@ -40,7 +40,7 @@ def setup():
     return WhisperModel(str(folder), device='cpu', compute_type='int8', cpu_threads=4)
 
 
-COMMON_PHRASES=("I'm listening.", "I'm good, Boss.", "How are you?", "Hey, Boss!",
+COMMON_PHRASES=("I'm listening.", "Good morning, Boss!", "صباح النور يا ريس!", "I'm good, Boss.", "How are you?", "Hey, Boss!",
                 "You're welcome.", "I'm here.", "أنا معاك", "تمام يا ريس، وإنت؟")
 
 
