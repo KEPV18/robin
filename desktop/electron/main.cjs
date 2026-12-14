@@ -41,6 +41,7 @@ function sources(){
 const tabs = new Map();
 const searches = new Map();
 let speechOptions = {language:'en',coach:false,output:true,sensitivity:'near'};
+let githubLogin;
 let win, worker, socket, active = 0, last = 0, serial = 0, voice = {state:'off'};
 app.setName('Robin Agent');
 fs.mkdirSync(path.join(data,'window'),{recursive:true,mode:0o700});
@@ -55,6 +56,7 @@ else {
 }
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => {
+  githubLogin?.control('cancel');
   permissions.clear();
   stopVoice();
   socket?.close();
@@ -91,6 +93,7 @@ function startVoice() {
         reveal();
 
       }
+      if (msg.state === 'command' && githubLogin?.busy())return;
       if (msg.state === 'command') {
         const control=navigation(msg.text);
         if(control) send('navigation',navigate(control));
@@ -117,6 +120,12 @@ function ipc(name, fn) {
 function bindKeys(wc) {
   wc.on('before-input-event',(event,key) => {
     if(key.type !== 'keyDown' || key.isAutoRepeat) return;
+    if(key.control && key.shift && ['o','h'].includes(key.key.toLowerCase()) && !permissions.queue.length){
+      event.preventDefault();
+      win.webContents.focus();
+      send('chats',key.key.toLowerCase()==='o'?'new':'sessions');
+      return;
+    }
     if(key.control && key.key.toLowerCase()==='k' && !permissions.queue.length) {
       event.preventDefault();
       win.webContents.focus();
@@ -133,6 +142,7 @@ function update() {
   send('tabs',{active,origin:webURL(url)?new URL(url).origin:'',search:!!search,blocked:search?.blocked,items:[...tabs].map(([id,v])=>({id,title:v.webContents.getTitle().slice(0,36)||'Web'}))});
 }
 function size() {
+  githubLogin?.resize();
   const [width,height] = win.getContentSize();
   tabs.get(active)?.setBounds(bounds(width,height));
 }
@@ -231,7 +241,7 @@ function navigate({action,id,site}) {
 function helper(script,request) {
   return new Promise(resolve=>{
     const p=spawn(path.join(__dirname,'../../runtime/venv/bin/python'),['-I',path.join(__dirname,script)],
-      {env:{...process.env,ROBIN_AGENT_HOME:profile},timeout:135000,stdio:['pipe','pipe','ignore']});
+      {env:{...process.env,ROBIN_AGENT_HOME:profile},timeout:request.action==='connect'?220000:135000,stdio:['pipe','pipe','ignore']});
     let result='';
     const fail=()=>resolve({error:'Account operation failed'});
     p.on('error',fail); p.stdin.on('error',fail);
@@ -273,6 +283,7 @@ function deviceInfo(){
   return info;
 }
 async function tool(req,client) {
+  if(githubLogin?.busy())return {error:'Finish GitHub sign-in before using desktop tools.'};
   if(!win.isVisible()) return {error:'Open Robin to review this action.'};
   const {action,target,tab=last}=req;
   const wc=tabs.get(tab)?.webContents;
@@ -335,6 +346,12 @@ async function start(){
   win.on('resize',size);
   win.on('show',()=>send('present',true));
   win.on('hide',()=>send('present',false));
+  githubLogin=require('./github.cjs').loginController({electron:require('electron'),win,profile,send});
+  ipc('githubControl',action=>githubLogin.control(action));
+  win.on('close',()=>githubLogin.control('cancel'));
+  wc.on('did-start-navigation',(_event,_url,inPlace,mainFrame)=>{
+    if(mainFrame && !inPlace)githubLogin.control('cancel');
+  });
   ipc('timerDue',()=>{
     const {Notification}=require('electron');
     if(Notification.isSupported()) new Notification({title:'Robin Agent',body:'Timer finished.'}).show();
@@ -391,7 +408,7 @@ async function start(){
     return voice;
   });
   ipc('hide',()=>{
-    if(permissions.queue.length || !worker || micMuted) return false;
+    if(githubLogin.busy() || permissions.queue.length || !worker || micMuted) return false;
     worker.stdin.write('{"cancel":true}\n');
     win.setSkipTaskbar(true);
     win.hide();
@@ -417,10 +434,16 @@ async function start(){
   let connecting=false;
   ipc('account',async(action,target)=>{
     if(action==='status') return account({action});
+    if(action==='connect'&&target==='github'){
+      if(connecting || permissions.queue.length || !win.isVisible())return {error:'Finish pending requests and show Robin first.'};
+      select(0);
+      return githubLogin.start();
+    }
+    if(githubLogin.busy())return {error:'Finish GitHub sign-in first.'};
     if(action==='client') return Boolean(googleClient());
     if(action==='options')return account({action,client:googleClient()});
-    const chooseFile=action==='choose';
-    if(chooseFile) action='connect';
+    const chooseFile=action==='choose',reuse=action==='reuse';
+    if(chooseFile || reuse)action='connect';
     if(!['connect','disconnect'].includes(action)) return;
     const status=await account({action:'status'});
     const list=Array.isArray(target)?target:[target];
@@ -441,9 +464,10 @@ async function start(){
     if(action==='connect')connecting=true;
     let result;
     try{
-      if(req.client && !chooseFile){
+      if(req.client && reuse){
         const info=await account({action:'options',client:req.client});
         if(info.error)return info;
+        if(!info.fixed)return {error:'Use browser sign-in for this client.'};
         if(info.fixed){
           const missing=list.filter(service=>!info.available.includes(service));
           if(missing.length)return {error:'Saved Google access does not cover '+missing.join(', ')+'. Select available services or use a new Desktop OAuth client in Advanced setup.'};
@@ -459,7 +483,10 @@ async function start(){
           req.reuse=true;
         }
       }
-      result=await account(req);
+      const restore=req.client && !reuse && win.isFullScreen();
+      if(restore)win.setFullScreen(false);
+      try{result=await account(req);}
+      finally{if(restore&&!win.isDestroyed())win.setFullScreen(true);}
     }
     finally{if(action==='connect')connecting=false;}
     if(target==='gmail_alerts' && !result.error){alerts.resetMail();void alerts.poll();}

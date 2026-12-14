@@ -111,7 +111,9 @@ chmod 644 "$DESKTOP"
 # Refresh existing Robin shortcuts without replacing custom launcher settings.
 desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || printf '%s' "$HOME/Desktop")"
 shortcut="$desktop_dir/robin.desktop"
-if [[ -f "$shortcut" && ! -L "$shortcut" ]] && grep -Fqx "Exec=\"$BIN\"" "$shortcut"; then
+if [[ -L "$shortcut" && "$shortcut" -ef "$DESKTOP" ]]; then
+  chmod 755 "$DESKTOP"
+elif [[ -f "$shortcut" && ! -L "$shortcut" ]] && grep -Fqx "Exec=\"$BIN\"" "$shortcut"; then
   updated_shortcut="$(mktemp "$DESKTOP.XXXXXX")"
   while IFS= read -r line; do
     if [[ "$line" == Icon=* ]]; then line="Icon=$ICON"; fi

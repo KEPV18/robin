@@ -7,8 +7,12 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   const store=new Map(), controls=[], callbacks={}, events={}, jobs=[], audio=[], urls=[];
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
   const element=()=>({style:{},classList:{toggle(){}},append(...items){controls.push(...items);},
-    addEventListener(key,fn){this[key]=fn;},setAttribute(){},after(){},querySelector(){return {};}});
-  const document={readyState:'complete',getElementById:element,querySelector(){return null;},createElement:element};
+    replaceChildren(){},addEventListener(key,fn){this[key]=fn;},setAttribute(){},after(){},querySelector(){return {};}});
+  const nodes=new Map();
+  const document={readyState:'complete',getElementById:id=>{
+    if(!nodes.has(id))nodes.set(id,element());
+    return nodes.get(id);
+  },querySelector(){return null;},createElement:element};
   let receive,changeState;
   const accounts=[],panels=[];
   const ctx=vm.createContext({
@@ -142,13 +146,17 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   await tick();
   assert.equal(audio.length,count);
   events.job_end();
+  assert.equal(nodes.get('sessionDock').hidden,false);
+  nodes.get('sessionsButton').onclick();
+  assert.equal(panels.at(-1),'sessions');
   callbacks['robin:panel']({detail:{key:'sessions'}});
   await tick();
   controls.find(item=>item.textContent?.endsWith('Past session')).click();
   await ctx.robinBridge.run('Resume');
   assert.equal(jobs.at(-1).sessionId,'old-session');
   events.job_end();
-  controls.find(item=>item.textContent==='+ New session').click();
+  nodes.get('newChatButton').onclick();
+  assert.equal(panels.at(-1),'sessions');
   await ctx.robinBridge.run('Fresh');
   assert.notEqual(jobs.at(-1).sessionId,'old-session');
   assert.equal(store.get('robin.conversation'),jobs.at(-1).sessionId);

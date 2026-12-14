@@ -51,3 +51,5 @@ __pycache__/
 google_token.json
 google_oauth_pending.json
 *oauth*client*.json
+
+voice-address.json

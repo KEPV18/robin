@@ -71,7 +71,29 @@ with TemporaryDirectory() as home:
             patch.object(Credentials,'refresh',autospec=True) as refresh, \
             patch('googleapiclient.discovery.build') as build:
         assert accounts.options(fixture)=={'fixed':True,'available':['gmail']}
-        assert 'error' in run(request)
+        from urllib.parse import parse_qs,urlsplit
+        with patch('accounts.webbrowser.open',return_value=True) as launch, \
+             patch('accounts.shutil.which',return_value='/usr/bin/zenity'), \
+             patch('accounts.subprocess.run') as dialog, \
+             patch('google_auth_oauthlib.flow.Flow.fetch_token') as exchange:
+            dialog.return_value.returncode=0
+            dialog.return_value.stdout='http://localhost:1/?state=wrong&code=test'
+            assert 'error' in run(request)
+            exchange.assert_not_called()
+            uri=urlsplit(launch.call_args.args[0])
+            query=parse_qs(uri.query)
+            assert uri.hostname=='accounts.google.com'
+            assert query['redirect_uri']==['http://localhost:1'] and query['code_challenge_method']==['S256']
+            assert 'client_secret' not in query
+            dialog.return_value.stdout='http://localhost:1/?state=wrong&code=test'
+            def response(*args,**kwargs):
+                state=parse_qs(urlsplit(launch.call_args.args[0]).query)['state'][0]
+                return MagicMock(returncode=0,stdout='http://localhost:1/?code=test&state='+state)
+            dialog.side_effect=response
+            with patch('google_auth_oauthlib.flow.Flow.credentials',Credentials('fixture',refresh_token='example',scopes=[email_scope])):
+                assert 'message' in run(request)
+                exchange.assert_called_once_with(code='test')
+                run(dict(action='disconnect',target='gmail'))
         browser.assert_not_called()
         refresh.assert_not_called()
         request.update(reuse=True)

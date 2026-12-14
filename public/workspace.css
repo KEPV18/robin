@@ -22,7 +22,22 @@ body.split-view{--robin-width:46vw}
 .robin-permission img{width:100%;max-height:38vh;object-fit:contain}
 .decision-buttons{margin-top:20px;gap:12px}
 .decision-buttons button{flex:1;padding:10px}
-#sessionsButton[hidden]{display:none}
+#sessionDock:not([hidden]){position:fixed;inset:16px auto auto 16px;z-index:22;display:flex;gap:3px;padding:4px;border:1px solid #b991ff61;background:linear-gradient(125deg,#281739f5,#100a20f5);border-radius:16px;box-shadow:0 5px 24px #08021555;pointer-events:auto}
+#sessionDock button{display:flex;align-items:center;gap:7px;border:none;border-radius:11px;background:transparent;color:#eee5ff;font:600 14px/20px system-ui,sans-serif;padding:8px 12px;cursor:pointer}
+#sessionDock #newChatButton{color:#fff;background:linear-gradient(135deg,#7942bd,#6630a2)}
+#sessionDock button:hover,#sessionDock button:focus-visible{background:#673d90;outline:1px solid #d6acff}
+body.has-sites #sessionDock{top:58px}
+body:has(#sessionDock:not([hidden])):not(.split-view) .hud-top-bar{left:calc(50% + 116px);width:min(96vw - 262px,850px)}
+body.split-view:has(#sessionDock:not([hidden])) .hud-top-bar{top:65px}
+#hologram:has(.session-list){width:min(420px,calc(100vw - 34px))}
+#hologram .session-list button{display:block;text-align:left;width:100%;white-space:normal;overflow-wrap:anywhere}
+#hologram .session-list .primary{border-color:#c38cff;background:#65379670}
+#hologram input.session-search{box-sizing:border-box;width:100%;border-radius:10px;border:1px solid #bd8cff59;background:#100925;color:#f4edff;padding:9px 10px}
+@media(max-width:700px){
+ body:has(#sessionDock:not([hidden])):not(.split-view) .hud-top-bar{top:71px;left:50%;width:95vw}
+ #sessionDock:not([hidden]){top:10px;left:10px}
+ body.has-sites #sessionDock:not([hidden]){top:56px}
+}
 .top-pills-row{flex-wrap:wrap;justify-content:center}
 .session-list,.session-thread{overflow:auto;max-height:18vh}
 .session-thread{max-height:30vh}
@@ -64,3 +79,13 @@ body.split-view{--robin-width:46vw}
 #googleButton[hidden],#quickButton[hidden]{display:none}
 #hologram .google-service{display:flex;gap:10px;align-items:center;margin:5px 0;padding:7px;cursor:pointer;color:#ebdeff}
 #hologram .google-service input{width:16px;height:16px;margin:0;accent-color:#ab68ed}
+.github-login{position:fixed;inset:50% auto auto 2vw;transform:translateY(-50%);margin:0;width:34vw;max-height:78vh;overflow:auto;box-sizing:border-box;padding:22px;background:linear-gradient(145deg,#221335,#0e081a);border:1px solid #ae81f3a1;color:#f5efff;box-shadow:0 28px 88px #0009;border-radius:20px;font:14px/1.5 system-ui}
+.github-login::backdrop{background:#090412ce}
+.github-login small{letter-spacing:2px;color:#cfacff}
+.github-login h2{margin:9px 0}
+.github-login p{color:#dad1e8}
+.github-log{font:13px/1.6 ui-monospace,monospace;color:#e1cbff;max-height:32vh;overflow:auto;border:1px solid #ac76ff55;background:#08040f;padding:12px;border-radius:10px;user-select:text}
+.github-log div+div{margin-top:10px}
+.github-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.github-actions button{font:inherit;color:white;background:#432965;border:1px solid #ac79ef78;border-radius:10px;padding:7px 10px;cursor:pointer}
+.github-actions button:hover{background:#7142a3}

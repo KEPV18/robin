@@ -84,5 +84,11 @@
     return 'google';
   }
   function googleSetup(text){return Boolean(accountIntent(text));}
-  root.robinAssistant={accountIntent,googleSetup,duration,requestKind,greeting,followup,checklist};
+  function chatIntent(text){
+    const v=text.toLowerCase().trim().replace(/[.!?؟،]+$/,'').replace(/^(?:please |can you |could you |ممكن )/,'');
+    if(/^(?:(?:open|start|create) (?:a )?)?new (?:chat|session|conversation)$|^(?:(?:ابد[أاي]|افتح|اعمل)ي? )?(?:شات جديد|سيشن جديد[هة]?|محادثة جديدة|جلسة جديدة)$/.test(v))return 'new';
+    if(/^(?:(?:show|open) (?:me )?(?:my |the )?)?(?:sessions|chats|chat history|saved conversations|previous chats)$|^(?:(?:افتحي?|وريني|اعرضي?) )?(?:الجلسات|الشاتات|المحادثات|السيشنز|سجل المحادثات)$/.test(v))return 'sessions';
+    return null;
+  }
+  root.robinAssistant={chatIntent,accountIntent,googleSetup,duration,requestKind,greeting,followup,checklist};
 })(globalThis);

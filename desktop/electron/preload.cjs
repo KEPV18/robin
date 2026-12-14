@@ -1,6 +1,7 @@
 const {contextBridge,ipcRenderer:ipc}=require('electron');
 const on=(channel,handler)=>ipc.on(channel,(_,value)=>handler(value));
 contextBridge.exposeInMainWorld('robinDesktop',{
+  chats:fn=>{on('chats',fn);},
   quick:fn=>{on('quick',fn);},
   timerDue:()=>ipc.invoke('timerDue'),
   present:fn=>{on('present',fn);ipc.invoke('visible').then(fn);},
@@ -36,6 +37,37 @@ window.addEventListener('DOMContentLoaded',()=>{
     b.onclick=action;
     return b;
   }
+  const login=element(document.body,'dialog',null,'github-login');
+  login.setAttribute('aria-label','GitHub connection');
+  let log,copy,external,cancel,retry;
+  login.oncancel=e=>{e.preventDefault();cancel.click();};
+  on('githubProgress',event=>{
+    if(!login.open || retry && !retry.hidden && !event.done){
+      login.replaceChildren();
+      element(login,'small','ROBIN  /  CONNECTIONS');
+      element(login,'h2','GitHub sign-in');
+      element(login,'p','Sign in only on github.com. Review the requested access yourself.');
+      log=element(login,'div',null,'github-log');
+      log.setAttribute('role','log');
+      const buttons=element(login,'div',null,'github-actions');
+      copy=button(buttons,'Copy code',()=>ipc.invoke('githubControl','copy'));
+      external=button(buttons,'Open in browser',()=>ipc.invoke('githubControl','external'));
+      retry=button(buttons,'Retry',async()=>{
+        const result=await ipc.invoke('account','connect','github');
+        if(result?.connected)window.dispatchEvent(new CustomEvent('robin:githubConnected'));
+      });
+      cancel=button(buttons,'Cancel',()=>ipc.invoke('githubControl','cancel'));
+      if(!login.open)login.showModal();
+    }
+    element(log,'div','› '+event.message);
+    log.scrollTop=log.scrollHeight;
+    copy.hidden=external.hidden=!event.hasCode||!!event.done;
+    retry.hidden=!event.done||event.success;
+    if(event.done){
+      cancel.textContent='Close';
+      cancel.onclick=()=>login.close();
+    }
+  });
   on('tabs',({active,items,search,blocked,origin})=>{
     bar.replaceChildren(); pane.replaceChildren();
     bar.hidden=!items.length;

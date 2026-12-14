@@ -133,7 +133,32 @@ def subtract_echo(samples, reference):
     return samples-reference[pos:pos+length]*np.float32(corr[pos]/max(energy[pos],1e-9))
 
 
+def spoken_address(text,preferences):
+    """Only substitute direct forms of address, never arbitrary name mentions."""
+    names=preferences.get('names',[])
+    if not names:
+        return text
+    options='|'.join(re.escape(s) for s in names if isinstance(s,str) and s)
+    if not options:
+        return text
+    def replace(match):
+        ar=bool(re.search('[ء-ي]',match.group()))
+        label=preferences.get('ar' if ar else 'en')
+        return match.group('intro')+label if label else match.group()
+    return re.sub(r'(?P<intro>(?:\b(?:hi|hey|hello|thanks|okay|ok|sure|yes|right|good morning|good evening|يا|تمام|حاضر)\b[,،]?\s+|[,،]\s*))'
+                  r'(?:'+options+r')(?=\s*(?:[.!?,،؟…]|$))',replace,text,flags=re.I)
+
+
+def address_preferences():
+    try:
+        value=json.loads((root.parent.parent/'voice-address.json').read_text())
+        return value if isinstance(value,dict) else {}
+    except (OSError,ValueError):
+        return {}
+
+
 def speech_chunks(text):
+    text=spoken_address(text,address_preferences())
     import textwrap
     plain=re.sub(r'```[\s\S]*?```|https?://\S+|[*#_`]', '', text)
     for sentence in re.split(r'(?<=[.!?؟])\s+|\n+',plain):

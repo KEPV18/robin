@@ -204,3 +204,10 @@ def verify_mute(start_muted):
 verify_mute(True)
 verify_mute(False)
 print('Muted startup and mid-reply mute preserve speech, close capture and allow explicit unmute.')
+prefs={'names':['Taylor','نور'],'en':'Boss','ar':'ريس'}
+assert voice.spoken_address('Good morning, Taylor!',prefs)=='Good morning, Boss!'
+assert voice.spoken_address('تمام يا نور.',prefs)=='تمام يا ريس.'
+assert voice.spoken_address('Send this to Taylor.',prefs)=='Send this to Taylor.'
+assert voice.spoken_address('Taylor sent the email.',prefs)=='Taylor sent the email.'
+assert len(speaker.render('Good morning, Boss.')[1])>1000
+print('Preferred address applies only in greeting and direct address fixtures.')

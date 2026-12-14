@@ -6,6 +6,10 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import hmac
+import shutil
+import webbrowser
+from urllib.parse import urlsplit,parse_qs
 import sys
 
 os.umask(0o077)
@@ -104,6 +108,39 @@ def reuse(config,scopes):
     return creds
 
 
+def legacy_browser_login(config,scopes):
+    """Fixed-port client. Keep the callback inside a masked local OS prompt."""
+    from google_auth_oauthlib.flow import Flow
+    if not shutil.which('zenity'):
+        return {'error':'The local sign-in dialog needs Zenity. Use a Desktop OAuth client or an existing sign-in.'}
+    redirect='http://localhost:1'
+    flow=Flow.from_client_config({'installed':config},scopes,redirect_uri=redirect,
+                                 autogenerate_code_verifier=True)
+    url,state=flow.authorization_url(access_type='offline',prompt='consent select_account')
+    if not webbrowser.open(url,new=1,autoraise=True):
+        return {'error':'Could not open the system browser. Check your default browser and retry.'}
+    try:
+        reply=subprocess.run(['zenity','--entry','--hide-text','--title=Robin · Finish Google sign-in',
+            '--width=490','--ok-label=Finish sign-in',
+            '--text=Finish sign-in in your system browser. If localhost:1 cannot load after approval, copy the full localhost:1 address from the address bar and paste it here. Never share the address in chat. Clear your clipboard afterward.'],
+            stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+            text=True,timeout=180)
+    except subprocess.TimeoutExpired:
+        return {'error':'Sign-in timed out. Start a new Google sign-in.'}
+    if reply.returncode:
+        return {'error':'Sign-in cancelled.'}
+    parsed=urlsplit(reply.stdout.strip())
+    if parsed.scheme!='http' or parsed.netloc!='localhost:1' or parsed.path not in ('','/') or parsed.fragment:
+        return {'error':'Expected the localhost:1 return address from this sign-in.'}
+    args=parse_qs(parsed.query)
+    if len(args.get('state',[]))!=1 or not hmac.compare_digest(state,args['state'][0]):
+        return {'error':'This return address does not match the active sign-in. Start again.'}
+    if 'error' in args or len(args.get('code',[]))!=1:
+        return {'error':'Google did not approve this sign-in.'}
+    flow.fetch_token(code=args['code'][0])
+    return flow.credentials
+
+
 def connect(client, selected, use_previous=False):
     from google_auth_oauthlib.flow import InstalledAppFlow
     if not selected or any(s not in services for s in selected) or len(set(selected))!=len(selected):
@@ -121,10 +158,12 @@ def connect(client, selected, use_previous=False):
     if use_previous:
         creds=reuse(config,scopes)
         if not creds:
-            return {'error':'The saved Google sign-in was rejected. Use Advanced setup with a new Desktop OAuth client.'}
+            return {'error':'The saved sign-in was rejected. Click Connect Gmail for a new browser sign-in.'}
+    elif 'http://localhost:1' in config.get('redirect_uris',[]):
+        creds=legacy_browser_login(config,scopes)
+        if isinstance(creds,dict):
+            return creds
     else:
-        if 'http://localhost:1' in config.get('redirect_uris',[]):
-            return {'error':'This client has a fixed redirect. Use the saved sign-in or choose a new Desktop OAuth client in Advanced setup.'}
         flow=InstalledAppFlow.from_client_config({'installed':config},scopes,autogenerate_code_verifier=True)
         creds=flow.run_local_server(host='127.0.0.1',port=0,timeout_seconds=120,
             authorization_prompt_message=None,prompt='consent select_account',
@@ -137,8 +176,11 @@ def connect(client, selected, use_previous=False):
         try:
             build('gmail','v1',credentials=creds,static_discovery=True).users().getProfile(
                 userId='me',fields='historyId').execute()
-        except Exception:
-            return {'error':'Gmail verification failed. Check the network, Gmail API and account permissions. Nothing was connected.'}
+        except Exception as exc:
+            code=getattr(getattr(exc,'resp',None),'status',None)
+            reason={401:'Sign-in expired. Sign in again.',403:'Check the Gmail API and account permissions.',
+                    429:'Too many requests. Wait and retry.'}.get(code,'Check the network and Gmail API.')
+            return {'error':'Gmail verification failed. '+reason}
     if any(grant(s).exists() for s in selected):
         return {'error':'Connections changed. Refresh and try again.'}
     target=grant(selected[0]) if len(selected)==1 else root/('group-'+'+'.join(sorted(selected))+'.json')
@@ -161,11 +203,7 @@ def run(data):
         if action == "disconnect":
             (github / "hosts.yml").unlink(missing_ok=True)
             return {"disconnected": True}
-        subprocess.Popen(["konsole", "-e", "gh", "auth", "login", "--hostname", "github.com",
-                          "--web", "--git-protocol", "https", "--skip-ssh-key"],
-                         env={**os.environ, "GH_CONFIG_DIR": str(github)}, start_new_session=True,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return {"message": "Complete GitHub sign-in in the terminal, then reopen Connections."}
+        return {'error':'Start GitHub sign-in from the Robin desktop account panel.'}
     params = json.loads(data.get("params") or "{}")
     if not isinstance(params, dict):
         raise ValueError()
@@ -236,7 +274,20 @@ def run(data):
 
 
 if __name__ == "__main__":
+    request={}
     try:
-        print(json.dumps(run(json.load(sys.stdin))))
+        request=json.load(sys.stdin)
+        result=run(request)
     except Exception as error:
-        print(json.dumps({"error": f"Account operation failed ({type(error).__name__}). Check permissions and request details."}))
+        reason=type(error).__name__
+        result={'error':f'Account operation failed ({reason}). Check permissions and request details.'}
+    if request.get('action')=='connect':
+        # Never record the callback, account, authorization URL or exception message.
+        mode='existing' if request.get('reuse') else 'browser'
+        outcome=result.get('error','connected')
+        try:
+            with (root/'sign-in.log').open('a') as log:
+                log.write(f'{time.strftime("%Y-%m-%d %H:%M:%S")} {mode} {outcome}\n')
+        except OSError:
+            pass
+    print(json.dumps(result))

@@ -78,3 +78,11 @@ test('spoken account requests distinguish consent from mail content and service 
   assert.equal(greeting('Okay, good morning, can I get my report?'),true);
   assert.equal(greeting('صباح الخير فين تقرير امبارح'),true);
 });
+test('explicit local chat controls avoid sending session navigation to the model',()=>{
+  const intent=globalThis.robinAssistant.chatIntent;
+  assert.equal(intent('Open my sessions'),'sessions');
+  assert.equal(intent('وريني المحادثات'),'sessions');
+  assert.equal(intent('Start a new chat.'),'new');
+  assert.equal(intent('افتحي شات جديد'),'new');
+  assert.equal(intent('Describe a new chat feature'),null);
+});
