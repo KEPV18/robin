@@ -667,6 +667,13 @@
     query.focus();
   }
 
+  function browserNotice(setupOnly){
+    const text=setupOnly
+      ? (english||coach?'Opening Google Cloud in your browser. Choose Desktop app and download the JSON file.':'هفتح جوجل كلاود في المتصفح. اختار Desktop app ونزّل ملف الإعداد.')
+      : (english||coach?'Check your browser for Google sign-in. It may open on another screen.':'تابع تسجيل الدخول في المتصفح، ممكن يفتح على الشاشة التانية.');
+    setTranscript(text);
+    desktopReply(text,false);
+  }
   let googlePreset='';
 
   async function runPrompt(prompt, uncertain = [], spoken = false, supplied = false) {
@@ -1458,7 +1465,7 @@
       if(!status || status.error)return note(status?.error||'Restart the desktop app to load connections.');
       const labels={gmail:'Gmail · read, modify and send',drive:'Drive · manage files',calendar:'Calendar · manage events',
         docs:'Docs',sheets:'Sheets',slides:'Slides',people:'Contacts',tasks:'Tasks',forms:'Forms',youtube:'YouTube',
-        meet:'Meet · app-created spaces',chat:'Chat · messages',classroom:'Classroom · courses',keep:'Keep'};
+        meet:'Meet · app-created spaces',chat:'Chat · messages',classroom:'Classroom · courses'};
       const block=panelContent(),choices=[],groups=new Map(),controls=[];
       let busy=false;
       const master=el('label',null,'check google-service google-master');
@@ -1503,9 +1510,18 @@
         for(const [,box] of choices)box.checked=all.checked;
         sync();
       };
-      function configuration(missing){
+      function configuration(){
         setup.replaceChildren();
-        button(missing?'Choose setup file':'Replace setup file',()=>link('choose'),'module',setup);
+        setup.append(el('p','In Google Cloud, choose Desktop app, name it ROBIN, then download the JSON. Enable the APIs for your selected services. Only choose a file you created.'));
+        button('Create new client in Google Cloud',async()=>{
+          browserNotice(true);
+          try{
+            const result=await desktop.account('createClient');
+            feedback.textContent=result?.opened?'Finish setup in the browser, then choose the downloaded file here.':result?.error||'Could not open Google Cloud.';
+          }catch{feedback.textContent='Could not open Google Cloud in the default browser.';}
+        },'module',setup);
+        button('Choose setup file',()=>link('choose'),'module',setup);
+        feedback.scrollIntoView?.({block:'nearest'});
       }
       async function link(action,id){
         if(busy)return;
@@ -1517,21 +1533,22 @@
           if(!id){
             if(action==='connect' && !await desktop.account('client')){
               if(epoch!==historyEpoch)return;
-              feedback.textContent='Approve the previous setup or cancel to choose a Desktop OAuth file.';
-              const imported=await desktop.account('importPrevious');
-              if(!imported?.imported){
-                configuration(true);
-                feedback.textContent=(imported?.error||'Setup cancelled.')+' Choose a Desktop OAuth JSON file to continue.';
-                return;
-              }
+              feedback.textContent='One-time setup required. Create a Desktop client or choose your new file.';
+              configuration();
+              return;
             }
             if(epoch!==historyEpoch)return;
           }
           if(action!=='disconnect')feedback.textContent=id?'Review the sign-in request…':'Approve your selected services in the browser, then return here.';
+          if(!id){
+            feedback.scrollIntoView?.({block:'nearest'});
+            if(action==='choose')feedback.textContent='Choose your Desktop OAuth JSON. Google sign-in will open in your browser.';
+
+          }
           const result=await desktop.account(action,target);
           if(result?.error || !result || id==='github' && result.message){
             feedback.textContent=result?.error||result?.message||'Cancelled.';
-            if(!id && result?.error)configuration(false);
+            if(!id)configuration();
             return;
           }
           if(!id){
@@ -1710,6 +1727,7 @@
         setTranscript(message);
         desktopReply(message,false);
       });
+      desktop.googleSignIn?.(()=>browserNotice(false));
       const google=$('googleButton');
       if(google && desktop.account){
         google.hidden=false;

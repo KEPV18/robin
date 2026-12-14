@@ -455,16 +455,10 @@ async function start(){
     }
     if(githubLogin.busy())return {error:'Finish GitHub sign-in first.'};
     if(action==='client') return (await account({action:'options',client:googleClient()})).ready===true;
-    if(action==='importPrevious'){
+    if(action==='createClient'){
       if(!win.isVisible()||connecting||permissions.queue.length)return {error:'Finish other account requests first.'};
-      const accepted=await permissions.ask({
-        title:'Import a Google Desktop client from Trash?',
-        detail:'Only files named client_secret*.apps.googleusercontent.com.json in your local Trash will be considered.',
-        explanation:'Robin will check for one compatible app configuration and copy it to your private profile. The original stays in Trash. No passwords, mail or account tokens are imported. Sign in separately with Google.',
-        confirm:'Import configuration'
-      },win);
-      if(!accepted)return {error:'Import cancelled.'};
-      return account({action:'importPrevious'});
+      await require('electron').shell.openExternal('https://console.cloud.google.com/auth/clients/create');
+      return {opened:true};
     }
     const chooseFile=action==='choose';
     if(chooseFile)action='connect';
@@ -489,10 +483,8 @@ async function start(){
     if(action==='connect')connecting=true;
     let result;
     try{
-      const restore=req.client && win.isFullScreen();
-      if(restore)win.setFullScreen(false);
-      try{result=await account(req);}
-      finally{if(restore&&!win.isDestroyed())win.setFullScreen(true);}
+      if(req.client)send('googleSignIn',true);
+      result=await account(req);
     }
     finally{if(action==='connect')connecting=false;}
     if(target==='gmail_alerts' && !result.error){alerts.resetMail();void alerts.poll();}

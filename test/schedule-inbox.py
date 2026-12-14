@@ -103,14 +103,6 @@ with TemporaryDirectory() as home:
         assert accounts.SignInBrowser().open('sensitive-url')
         assert 'sensitive-url' not in (accounts.root/'sign-in.log').read_text()
     print('One simulated sign-in for all services, separate alerts, private browser log passed.')
-    folder=Path(home)/'test-trash'
-    folder.mkdir()
-    candidate=folder/'client_secret_test.apps.googleusercontent.com.json'
-    candidate.write_text(fixture.read_text())
-    installed=Path(home)/'google_client_secret.json'
-    installed.write_text('{"installed":{"redirect_uris":["http://localhost:1"]}}')
-    assert accounts.import_previous(folder)=={'imported':True}
-    assert candidate.is_file() and accounts.desktop_config(installed)
-    assert installed.stat().st_mode & 0o777==0o600
-    assert 'error' in accounts.import_previous(folder)
+    assert 'keep' not in accounts.services
+    assert len(complete)==13
     print('Fixed redirect guarded. Simulated OAuth, Gmail verification, failures and disconnect passed.')

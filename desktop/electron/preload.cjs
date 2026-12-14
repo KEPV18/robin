@@ -1,6 +1,7 @@
 const {contextBridge,ipcRenderer:ipc}=require('electron');
 const on=(channel,handler)=>ipc.on(channel,(_,value)=>handler(value));
 contextBridge.exposeInMainWorld('robinDesktop',{
+  googleSignIn:fn=>on('googleSignIn',fn),
   githubStatus:fn=>{on('githubProgress',event=>{if(event.done)fn(event.success===true);});},
   chats:fn=>{on('chats',fn);},
   quick:fn=>{on('quick',fn);},

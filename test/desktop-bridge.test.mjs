@@ -15,8 +15,8 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   },querySelector(){return null;},createElement:element};
   let receive,changeState;
   const accounts=[],panels=[],edits=[],captions=[];
-  let active='restored-chat',configured=true,allowImport=false;
-  const grants={gmail:false,drive:false,calendar:'calendar',keep:false,github:false,gmail_alerts:false};
+  let active='restored-chat',configured=true,allowChoose=false;
+  const grants={gmail:false,drive:false,calendar:'calendar',docs:false,github:false,gmail_alerts:false};
   const ctx=vm.createContext({
     document,crypto,CustomEvent,dispatchEvent(){},setInterval(){},setTimeout(fn,ms){if(ms===1500)callbacks.ack=fn;},
     localStorage:{getItem:key=>store.get(key),setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)},
@@ -29,12 +29,16 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
         if(['select','new'].includes(action))active=id;
         return {active,title:action==='new'?'':(action==='select'?'Past session':'My project'),last:'Saved caption'};
       },
+      googleSignIn(fn){callbacks.googleSignIn=fn;},
       async account(action,target){
         if(action==='status')return {...grants};
         if(action==='client')return configured;
-        if(action==='importPrevious'){configured=allowImport;return {imported:allowImport};}
-        if(action==='choose')return undefined;
-        if(action==='connect' && configured)for(const id of target)grants[id]=true;
+        if(action==='createClient')return {opened:true};
+        if(action==='choose'){
+          if(!allowChoose)return undefined;
+          configured=true;
+        }
+        if(['connect','choose'].includes(action) && configured)for(const id of target)grants[id]=true;
         accounts.push([action,...(Array.isArray(target)?target:[target])]);return {message:'ok'};
       },
       async history(id){return id?[{role:'user',at:1,text:'Earlier prompt'}]:[{id:'old-session',at:1,title:'Past session'}];},
@@ -70,21 +74,23 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   callbacks['robin:panel']({detail:{key:'security'}});
   await tick();
   assert.equal(accounts.length,0);
+  callbacks.googleSignIn();
+  assert.match(audio.at(-1).say,/another screen/);
   const connect=controls.find(item=>item.textContent==='Connect Google');
   assert.equal(connect.disabled,true);
   await connect.click();
   assert.equal(accounts.length,0);
   const boxes=controls.filter(item=>item.type==='checkbox');
-  const [all,gmail,drive,keep]=boxes.slice(-4);
+  const [all,gmail,drive,docs]=boxes.slice(-4);
   all.checked=true;all.onchange();
-  assert.ok(gmail.checked && drive.checked && keep.checked && !connect.disabled);
-  keep.checked=false;keep.onchange();
+  assert.ok(gmail.checked && drive.checked && docs.checked && !connect.disabled);
+  docs.checked=false;docs.onchange();
   assert.ok(all.indeterminate && !all.checked);
   all.checked=false;all.onchange();
   assert.ok(connect.disabled && !gmail.checked && !drive.checked);
   all.checked=true;all.onchange();
   await connect.click();
-  assert.deepEqual(accounts,[['connect','gmail','drive','keep']]);
+  assert.deepEqual(accounts,[['connect','gmail','drive','docs']]);
   assert.equal(audio.at(-1).say,'Google connected.');
   grants.gmail=false;
   configured=false;
@@ -100,9 +106,11 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   assert.equal(accounts.length,1);
   await controls.find(item=>item.textContent==='Choose setup file').click();
   assert.equal(accounts.length,1);
-  allowImport=true;
-  await single.click();
-  assert.deepEqual(accounts.at(-1),['connect','gmail']);
+  await controls.findLast(item=>item.textContent==='Create new client in Google Cloud').click();
+  assert.match(audio.at(-1).say,/Google Cloud/);
+  allowChoose=true;
+  await controls.findLast(item=>item.textContent==='Choose setup file').click();
+  assert.deepEqual(accounts.at(-1),['choose','gmail']);
   assert.equal(audio.at(-1).say,'Google connected.');
   assert.equal(jobs.length,0);
   receive({text:'Open Google.'});
