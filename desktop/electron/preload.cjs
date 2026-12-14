@@ -1,6 +1,7 @@
 const {contextBridge,ipcRenderer:ipc}=require('electron');
 const on=(channel,handler)=>ipc.on(channel,(_,value)=>handler(value));
 contextBridge.exposeInMainWorld('robinDesktop',{
+  canvas:(action,m)=>ipc.invoke('canvas',action,m),
   tokenUsage:(action,id)=>ipc.invoke('tokenUsage',action,id),
   accessRules:(action,value)=>ipc.invoke('accessRules',action,value),
   googleSignIn:fn=>on('googleSignIn',fn),

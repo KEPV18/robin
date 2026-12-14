@@ -291,3 +291,33 @@ def continuous_fixture():
     assert states[-1]=='ready' and states.count('activated')==1,states
 continuous_fixture()
 print('One wake, over 60 seconds of silence, follow-up and explicit standby passed.')
+
+citation='([Robin Agent.nousresearch.com](https://Robin Agent.nousresearch.com/?trk=public_post_comment-text&utm_source=openai))'
+assert list(voice.speech_chunks('I checked it '+citation+'.'))==['I checked it.']
+assert not list(voice.speech_chunks(citation))
+assert list(voice.speech_chunks('See [the guide](https://example.org/a_(b)).'))==['See the guide.']
+assert list(voice.speech_chunks('تمام [1] https://example.org/?utm_source=a'))==['تمام']
+assert list(voice.speech_chunks('Version 1.23 costs 4.50.'))==['Version 1.23 costs 4.50.']
+
+def sheet_followup():
+    commands=voice.queue.SimpleQueue()
+    commands.put({'language':'en','continuous':True,'interruptions':True})
+    commands.put({'say':'The sheet opened.','followUp':True})
+    a=np.pad(synth('Open Google.'),(2560,2560*20))
+    capture=MagicMock(muted=False)
+    capture.read.side_effect=[*((a[i:i+2560]*32767).astype('<i2').tobytes() for i in range(0,len(a)-2559,2560)),Finish()]
+    heard=[]
+    def record(state,**fields):
+        if state=='command':heard.append(fields)
+    player=MagicMock(error=None)
+    player.done.is_set.return_value=True
+    player.clean.side_effect=lambda x:x
+    with patch.object(voice,'Capture',return_value=capture),patch.object(voice,'setup',return_value=model), \
+         patch.object(voice,'english_model',return_value=model),patch.object(voice,'Speaker',return_value=speaker), \
+         patch.object(voice,'Playback',return_value=player),patch.object(voice,'emit',side_effect=record), \
+         patch.object(voice.threading,'Thread'),patch.object(voice.queue,'SimpleQueue',return_value=commands):
+        try:voice.run()
+        except Finish:pass
+    assert len(heard)==1 and 'open google' in heard[0]['text'].lower() and heard[0]['pcm']
+sheet_followup()
+print('Spoken citations filtered and immediate follow-up after a simulated sheet reply recognized.')

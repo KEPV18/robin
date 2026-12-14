@@ -1,4 +1,5 @@
-"""Local only. PCM stays in memory. Only wake or push-to-talk commands leave this process."""
+"""Local only. Recognized command clips may be attached to local cards. Only wake or push-to-talk commands leave this process."""
+import base64
 from collections import deque
 import json
 import os
@@ -185,8 +186,19 @@ def address_preferences():
 
 def speech_chunks(text):
     text=spoken_address(text,address_preferences())
-    plain=re.sub(r'```[\s\S]*?```|https?://\S+|[*#_`]', '', text)
-    plain=' '.join(plain.split())
+    # Strip citations before splitting on whitespace. Branded URLs may contain spaces.
+    domain=r'(?i)\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|dev|app|co|edu|gov|me|info|xyz|tech|cloud|site|uk|eg|de|fr|us)\b'
+    def label(match):
+        name=match[1].strip()
+        return '' if re.search(domain,name) or re.match(r'(?i)(?:https?:|www\.|\d+$)',name) else name
+    plain=re.sub(r'```[\s\S]*?(?:```|$)', ' ',text)
+    plain=re.sub(r'!?\[([^\]\n]*)\]\(\s*(?:https?://|www\.)[^()\n]*(?:\([^()\n]*\)[^()\n]*)*\)',label,plain,flags=re.I)
+    plain=re.sub(r'(?i)<?(?:https?://|www\.)(?:Robin Agent\.)?[^\s<>]+>?',' ',plain)
+    plain=re.sub(domain+r'(?:[/?#][^\s]*)?', ' ',plain)
+    plain=re.sub(r'(?i)[?&]?(?:utm_\w+|trk|gclid|fbclid)=\S+|\[\d+(?:,\s*\d+)*\]|\(\s*\)|[*#_`]', '',plain)
+    plain=re.sub(r'\s+([.!?؟،,])',r'\1',' '.join(plain.split()))
+    if not re.search(r'\w',plain):
+        return
     for sentence in re.split(r'(?<=[.!?؟])\s+',plain):
         while len(sentence)>360:
             cuts=[m.end() for m in re.finditer(r'[,،;؛:]\s+',sentence[:360]) if m.end()>140]
@@ -477,10 +489,12 @@ def run():
     recent = deque(maxlen=4)
     first = True
     drain = 0
+    tail_player=None
+    tail_frames=0
 
     def status():
         emit('muted' if mic.muted else ('listening' if armed else 'ready'), speaker=bool(speaker),
-             followUp=follow_up, englishModel='base.en' if english is not whisper else 'base',testing=testing)
+             followUp=follow_up, conversation=conversation, englishModel='base.en' if english is not whisper else 'base',testing=testing)
 
     if not mic.muted:
         emit('microphone')
@@ -500,6 +514,7 @@ def run():
                     armed=follow_up=interrupted=False
                     segment=Segment()
                     conversation=False
+                    tail_player=None
                     ended=True
                     gate=SpeechGate()
                     testing=False
@@ -537,17 +552,31 @@ def run():
                     status()
                 continue
             if playing and playing.done.is_set():
-                drain=2
+                # Keep the first syllables after playback. Suppress echo against
+                # the last reference instead of dropping three capture frames.
                 if playing.error:
                     emit('speaker-error',reason=playing.error)
-                    armed=follow_up=False
+                if conversation and not mic.muted and not ended:
+                    armed=follow_up=True
+                tail_player=playing if armed and options.get('interruptions') else None
+                tail_frames=3 if tail_player else 0
                 playing=None
                 segment=Segment(armed)
+                if tail_player and recent:
+                    for frame,voiced in list(recent)[-2:]:
+                        segment.feed(frame,voiced)
                 recent.clear()
                 buffer.clear()
-                continue
+                if not waiting:
+                    status()
+                if not armed or not options.get('interruptions'):
+                    drain=2
+                    continue
             if not playing and waiting:
                 cmd=waiting.popleft()
+                tail_player=None
+                if cmd.get('followUp') and options.get('continuous') and not ended and not mic.muted:
+                    conversation=True
                 armed=follow_up=not mic.muted and not ended and (conversation or bool(cmd.get('followUp')))
                 segment=Segment(armed)
                 buffer.clear()
@@ -569,6 +598,11 @@ def run():
             samples=np.frombuffer(data,dtype='<i2').astype('f')/32768
             if playing:
                 samples=playing.clean(samples)
+            elif tail_player:
+                samples=tail_player.clean(samples)
+                tail_frames-=1
+                if not tail_frames:
+                    tail_player=None
             buffer.append(samples)
             votes=vad(np.concatenate(buffer))[-5:]
             continuing=segment.voiced>=2 and segment.quiet<6
@@ -640,7 +674,9 @@ def run():
                         status()
                     continue
                 if prompt:
-                    emit('command',text=prompt,uncertain=unclear,interrupted=interrupted)
+                    clip=np.clip(np.concatenate(segment.frames),-1,1)
+                    emit('command',text=prompt,uncertain=unclear,interrupted=interrupted,
+                         pcm=base64.b64encode((clip*32767).astype('<i2').tobytes()).decode('ascii'))
             if testing:
                 emit('test-result',text='')
                 testing=False

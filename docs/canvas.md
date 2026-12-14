@@ -1,0 +1,7 @@
+# Desktop canvas
+
+Open **Canvas** to view current and previous work. The chat index searches saved cards. Session view groups cards by minute. Select a failed badge to inspect the error. Pin a card to keep it accessible across chats. Rerun sends the reviewed request to the active chat through the normal agent and approvals. Tool retries use the available input preview and may require clarification.
+
+The desktop subscribes to live run events while open. Questions, document reads, executions and event logs persist in robin-canvas.sqlite in the local agent profile. Recognized voice commands include a playable clip by default. The footer switch controls saving future clips. Deleting a conversation removes its canvas and audio. Missing completion leaves an interrupted card after restart. Requests processed before installation have no canvas. Sequential placement uses the preceding completed step when the runtime supplies no parent. The model gateway can truncate tool output and omit exit codes. The log contains the events delivered by the runtime. Payload, media, value and progress types are reserved.
+
+The reference task uses simulated events, real SQLite and a DOM harness. The voice tests use generated audio and the local speech models. Launch animation and quota responses use fixtures. Physical microphone performance, screen painting and human failure-recognition time require a desktop trial.

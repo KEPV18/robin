@@ -42,6 +42,7 @@ function sources(){
 }
 const tabs = new Map();
 const searches = new Map();
+const clips=new Map();
 let speechOptions = {language:'en',coach:false,output:true,sensitivity:'near'};
 let githubLogin;
 let win, worker, socket, active = 0, last = 0, serial = 0, voice = {state:'off'};
@@ -100,8 +101,14 @@ function startVoice() {
       if (msg.state === 'command' && githubLogin?.busy())return;
       if (msg.state === 'command') {
         const control=navigation(msg.text);
-        if(control) send('navigation',navigate(control));
-        else send('command',{text:msg.text,uncertain:msg.uncertain || [],interrupted:!!msg.interrupted});
+        const audioKey=require('node:crypto').randomUUID();
+        if(msg.pcm){
+          if(clips.size>=5)clips.delete(clips.keys().next().value);
+          clips.set(audioKey,Buffer.from(msg.pcm,'base64'));
+          setTimeout(()=>clips.delete(audioKey),120000).unref();
+        }
+        send('command',{text:msg.text,uncertain:msg.uncertain || [],interrupted:!!msg.interrupted,
+          audioKey,...(control?{navigation:navigate(control)}:{})});
       }
       else state(msg);
     } catch {}
@@ -531,10 +538,25 @@ async function start(){
     const row=JSON.stringify({id,prompt,reply,at:Date.now()})+'\n';
     await fs.promises.appendFile(path.join(profile,'local-turns.jsonl'),row,{mode:0o600});
   }));
+  let board;
+  const canvas=()=>board??=new (require('./canvas.cjs').Canvas)(path.join(profile,'robin-canvas.sqlite'));
+  ipc('canvas',(action,m)=>{
+    if(action==='event'){
+      const clip=clips.get(m.audioKey);
+      clips.delete(m.audioKey);
+      return canvas().ingest(m,m.saveClip?clip:null);
+    }
+    if(!['pin','snapshot','audio'].includes(action))throw Error('Unknown action');
+    return canvas().action(action,m);
+  });
   ipc('history',id=>serialize(()=>helper('history.py',{id})));
   ipc('manageChat',(action,id,value)=>{
     if(!['restore','select','new','rename','delete','pin'].includes(action))throw Error('Invalid session action');
-    return serialize(()=>helper('history.py',{action,id,value}));
+    return serialize(async()=>{
+      const result=await helper('history.py',{action,id,value});
+      if(result?.active && ['delete','rename'].includes(action))canvas().action(action,{id,title:value});
+      return result;
+    });
   });
   let measurement;
   ipc('tokenUsage',(action,id)=>serialize(async()=>{

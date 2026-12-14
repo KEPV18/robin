@@ -312,7 +312,7 @@ async function pumpQueue() {
         if (job.status === 'running' || job.status === 'waiting') throw new Error('The run ended without a completion event.');
       } catch (err) {
         if (job.session.aborted) emitTo(job, 'done', { aborted: true });
-        else emitTo(job, 'error', { message: agentText(err.message) });
+        else emitTo(job, 'error', { message: agentText(err.message),retryAt:err.retryAt });
       }
       await finishJob(job).catch((err) => console.error(`[Robin Agent] ${agentText(err.message)}`));
     }
@@ -775,7 +775,7 @@ export async function handleRequest(req, res) {
         });
         const after = Number.parseInt(req.headers['last-event-id'], 10);
         const write = (entry, position) => {
-          res.write(`id: ${position}\nevent: ${entry.event}\ndata: ${JSON.stringify(entry.data)}\n\n`);
+          res.write(`id: ${position}\nevent: ${entry.event}\ndata: ${JSON.stringify({...entry.data,at:entry.at})}\n\n`);
         };
         job.events.forEach((entry, position) => {
           if (Number.isNaN(after) || position > after) write(entry, position);

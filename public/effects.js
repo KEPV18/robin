@@ -80,11 +80,17 @@
     sound=!sound;localStorage.setItem('robin.cues',sound?'on':'off');
     if(sound) cue('switch');
   }};
+  let first=true;
+  window.robinEffects.preview=()=>window.robinIntro?.start(notes=>chord(notes,true));
   if(window.robinDesktop?.present){
     window.robinDesktop.present(value=>{
+      if(visible===value)return;
       visible=value;
       pulses.length=0;
-      if(visible) cue('reveal');
+      if(!visible){window.robinIntro?.stop();return;}
+      if(first && window.robinIntro && !reduced.matches)window.robinEffects.preview();
+      else cue('reveal');
+      first=false;
     });
   }
 })();
