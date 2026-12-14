@@ -1,5 +1,6 @@
 (function(root){
   function requestKind(text){
+    if(!/https?:\/\//i.test(text) && /(?:\b(?:open|read|review|check|look at|summari[sz]e) (?:this|the) (?:google )?(?:spreadsheet|sheet)(?: link)?|(?:افتح|اقر|شوف|راجع|لخص)\S* (?:ال)?شيت (?:ده|دا|دي))(?:[.!?؟ ]*)$/i.test(text))return 'link';
     if(/https?:\/\/|\b[A-Z]{1,12}-\d+|\d{2,}|[٠-٩]{2,}/i.test(text)) return null;
     if(/\b(?:open|review|check|look at|summari[sz]e|inspect|visit|send|paste|share|provide)\b.{0,55}\b(?:link|url)\b|(?:افتح|شوف|راجع|لخص|ابعت|ابعث|هات|ارسل|أرسل).{0,35}(?:لينك|رابط)/i.test(text)) return 'link';
     if(/\b(?:review|check|status of|which|send|provide|share|track)\b.{0,50}\b(?:tasks?|tickets?|issues?)\b|(?:راجع|شوف|تابع|حالة|أنهي|ايه|أرقام|ابعت|ابعث).{0,40}(?:تاسك|مهام|تيكت)/i.test(text)) return 'tasks';

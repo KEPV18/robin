@@ -1,9 +1,22 @@
 const fs=require('node:fs');
 const {randomUUID}=require('node:crypto');
 
-function bounds(width,height) {
-  const x=Math.round(width*.46);
-  return {x,y:96,width:width-x-12,height:height-108};
+function bounds(width,height,offset={x:0,y:0}){
+  const w=Math.min(1120,Math.round(width*.78)),h=Math.min(780,Math.round(height*.64));
+  const x=Math.max(12,Math.min(width-w-12,Math.round((width-w)/2+offset.x)));
+  const y=Math.max(102,Math.min(height-h-14,Math.round((height-h)/2+34+offset.y)));
+  return {x,y,width:w,height:h};
+}
+
+function sheetLink(value){
+  try{
+    const u=new URL(value);
+    if(u.origin!=='https://docs.google.com'||u.username||u.password)return null;
+    const match=u.pathname.match(/^\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]{10,180})(?:\/|$)/);
+    if(!match)return null;
+    const gid=new URLSearchParams(u.hash.slice(1)).get('gid')??u.searchParams.get('gid');
+    return {key:match[1],gid};
+  }catch{return null;}
 }
 
 function describe(req,tab,origin) {
@@ -155,4 +168,4 @@ function navigation(text) {
   if(named) return {action:'site',site:({'جوجل':'google','يوتيوب':'youtube','جيت هاب':'github'})[named[1]]||named[1]};
   return null;
 }
-module.exports={AccessRules,permissionKey,bounds,describe,Permissions,navigation};
+module.exports={sheetLink,AccessRules,permissionKey,bounds,describe,Permissions,navigation};

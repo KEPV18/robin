@@ -1,5 +1,5 @@
 const {app, BrowserWindow, WebContentsView, ipcMain, dialog, session} = require('electron');
-const {bounds,describe,Permissions,navigation,AccessRules,permissionKey}=require('./workspace.cjs');
+const {bounds,sheetLink,describe,Permissions,navigation,AccessRules,permissionKey}=require('./workspace.cjs');
 const {spawn,execFile} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,6 +10,7 @@ const profile = process.env.ROBIN_AGENT_HOME || path.join(data, 'agent');
 const home = 'http://127.0.0.1:' + (process.env.ROBIN_PORT || 17170) + '/';
 const access=new AccessRules(profile);
 const permissions=new Permissions(info=>{
+  tabs.get(active)?.setVisible?.(!info);
   send('permission',info);
   send('permissionState',!!info);
   if(info && win && !win.isDestroyed() && win.isVisible()) win.webContents.focus();
@@ -61,7 +62,7 @@ app.on('before-quit', () => {
   permissions.clear();
   stopVoice();
   socket?.close();
-  for (const v of tabs.values()) v.webContents.close();
+  for (const v of tabs.values()) v.webContents?.close();
 });
 function send(channel, value) {
   if (win && !win.isDestroyed() && win.webContents.getURL() === home) win.webContents.send(channel, value);
@@ -141,29 +142,32 @@ function bindKeys(wc) {
 }
 function update() {
   const search = searches.get(active);
-  const url=tabs.get(active)?.webContents.getURL();
-  send('tabs',{active,origin:webURL(url)?new URL(url).origin:'',search:!!search,blocked:search?.blocked,items:[...tabs].map(([id,v])=>({id,title:v.webContents.getTitle().slice(0,36)||'Web'}))});
+  const url=tabs.get(active)?.webContents?.getURL();
+  send('tabs',{active,sheet:tabs.get(active)?.sheet,origin:webURL(url)?new URL(url).origin:'',search:!!search,blocked:search?.blocked,items:[...tabs].map(([id,v])=>({id,title:titleOf(v).slice(0,36)}))});
 }
+let offset={x:0,y:0};
 function size() {
   githubLogin?.resize();
   const [width,height] = win.getContentSize();
-  tabs.get(active)?.setBounds(bounds(width,height));
+  const frame=bounds(width,height,offset);
+  tabs.get(active)?.setBounds?.(frame);
+  if(active)send('frame',frame);
 }
 function select(id) {
   if (id && !tabs.has(id)) return;
   active = id;
   if(id) last=id;
-  for(const [n,v] of tabs) v.setVisible(n === active);
+  for(const [n,v] of tabs) v.setVisible?.(n===active && !permissions.queue.length);
   size(); update();
   (permissions.queue.length ? win.webContents : tabs.get(id)?.webContents || win.webContents).focus();
 }
 function close(id) {
   const v = tabs.get(id);
   if(!v) return;
-  win.contentView.removeChildView(v);
+  if(v.webContents)win.contentView.removeChildView(v);
   searches.delete(id);
   tabs.delete(id);
-  v.webContents.close();
+  v.webContents?.close();
   if(last === id) last = [...tabs.keys()].at(-1) || 0;
   select(id === active ? last : active);
 }
@@ -174,12 +178,53 @@ function webURL(value) {
       !['localhost','[::1]','0.0.0.0'].includes(u.hostname) && !u.hostname.startsWith('127.');
   } catch { return false; }
 }
+async function loadSheet(ref,page=0){
+  const result=await account({action:'sheetPreview',key:ref.key,gid:ref.gid,page});
+  if(!Array.isArray(result?.values))return {error:result?.error||'Unable to read Google Sheets.'};
+  return result;
+}
+async function openSheet(ref,client=win){
+  if(!win.isVisible() || tabs.size>=16)return {error:'Show Robin and close unused tabs first.'};
+  const approved=await permissions.ask({
+    title:'Preview this Google Sheet?',
+    detail:'Read worksheet names and up to 50 rows in columns A–Z with your connected Google account.',
+    explanation:'The preview stays in Robin. Sharing data with the model uses a separate read permission.'
+  },client,'Google · sheets · preview');
+  if(!approved||client.destroyed)return {error:'Sheet preview declined.'};
+  const sheet=await loadSheet(ref);
+  if(sheet.error)return sheet;
+  if(client.destroyed||win.isDestroyed()||tabs.size>=16)return {error:'Could not display this sheet.'};
+  const id=++serial;
+  tabs.set(id,{sheet,ref});
+  select(id);
+  return {tab:id,sheet:true,range:sheet.area,hasRows:sheet.values.length>0};
+}
+async function changeSheet(id,gid,page){
+  const view=tabs.get(id);
+  if(!view?.sheet || id!==active || !view.sheet.tabs.some(t=>t.id===gid))return {error:'Select an open worksheet.'};
+  const next=await loadSheet({...view.ref,gid},page);
+  if(next.error)return next;
+  if(tabs.get(id)!==view)return {error:'Tab closed.'};
+  view.sheet=next;
+  update();
+  return {ok:true};
+}
+function titleOf(view){return view.sheet?.title||view.webContents?.getTitle()||'Web';}
 function open(value) {
+  const ref=sheetLink(value);
+  if(ref)return openSheet(ref);
+  if(/^https:\/\/docs\.google\.com\/spreadsheets\//i.test(value))return {error:'Use the Google Sheets share link for this file.'};
   if (!webURL(value) || tabs.size >= 16) return {error:'Invalid site or tab limit reached'};
   const v = new WebContentsView({webPreferences:{partition:'persist:sites',sandbox:true,contextIsolation:true,nodeIntegration:false}});
   const wc=v.webContents, id=++serial;
   bindKeys(wc);
-  for(const event of ['will-navigate','will-redirect']) wc.on(event,(e,url)=>{ if(!webURL(url)) e.preventDefault(); });
+  for(const event of ['will-navigate','will-redirect']) wc.on(event,(e,url)=>{
+    if(!webURL(url)){e.preventDefault();return;}
+    if(sheetLink(url)){
+      e.preventDefault();
+      if(id===active)openSheet(sheetLink(url)).then(result=>{if(result.error)send('notice',result.error);});
+    }
+  });
   wc.setWindowOpenHandler(({url})=>{ if(id===active) open(url); return {action:'deny'}; });
   wc.on('page-title-updated',update);
   wc.on('did-navigate',update);
@@ -211,7 +256,7 @@ function navigate({action,id,site}) {
   if(action==='site'){
     const domain={google:'google.com',github:'github.com',youtube:'youtube.com',gmail:'mail.google.com'}[site];
     id=ids.find(n=>{
-      const url=tabs.get(n).webContents.getURL();
+      const url=tabs.get(n).webContents?.getURL();
       if(!webURL(url)) return false;
       const host=new URL(url).hostname;
       return host===domain || host.endsWith('.'+domain);
@@ -226,6 +271,12 @@ function navigate({action,id,site}) {
     if(!tabs.has(id)) return 'That tab is not open.';
     select(id);
     return 'Tab '+id+'.';
+  }
+  const sheet=tabs.get(active)?.sheet;
+  if(sheet){
+    if(action==='close'){close(active);return 'Tab closed.';}
+    if(['up','down'].includes(action)){send('sheetScroll',action);return '';}
+    return 'Use the worksheet toolbar.';
   }
   const wc=tabs.get(active)?.webContents;
   if(!wc) return 'Show the browser first.';
@@ -289,6 +340,21 @@ async function tool(req,client) {
   if(githubLogin?.busy())return {error:'Finish GitHub sign-in before using desktop tools.'};
   if(!win.isVisible()) return {error:'Open Robin to review this action.'};
   const {action,target,tab=last}=req;
+  if(action==='open' && sheetLink(target))return openSheet(sheetLink(target),client);
+  const sheet=tabs.get(tab)?.sheet;
+  if(sheet && ['read','select','close','scroll','reload','back','forward','click'].includes(action)){
+    if(!['read','select','close','scroll'].includes(action))return {error:'Use the Sheets API for spreadsheet actions.'};
+    const info=describe(req,tab,'Sheets preview');
+    if(action==='read')info.explanation='Share up to 8,000 characters of the current preview with your selected model.';
+    if(!await permissions.ask(info,client,'Google · sheets · preview.'+action) || client.destroyed)
+      return {error:'Denied or cancelled'};
+    if(tabs.get(tab)?.sheet!==sheet)return {error:'The preview changed. Check the selected range.'};
+    select(tab);
+    if(action==='read')return {range:sheet.area,untrusted:JSON.stringify(sheet.values).slice(0,8000),spreadsheetId:tabs.get(tab).ref.key};
+    if(action==='close')close(tab);
+    if(action==='scroll')send('sheetScroll',target==='up'?'up':'down');
+    return {ok:true};
+  }
   const wc=tabs.get(tab)?.webContents;
   const url=wc?.getURL();
   const pageAction=!['open','list','google','github','screen','device'].includes(action);
@@ -302,7 +368,7 @@ async function tool(req,client) {
   if(action==='google'||action==='github') return account(req);
   if(['open','read','click','scroll','back','forward','reload'].includes(action)) send('toolVoice',action==='open'?'open':'browser');
   if(action==='open') return open(target);
-  if(action==='list') return [...tabs].map(([id,v])=>({id,title:v.webContents.getTitle()}));
+  if(action==='list') return [...tabs].map(([id,v])=>({id,title:titleOf(v)}));
   if(!wc || wc.isDestroyed() || url!==wc.getURL() || !webURL(url)) return {error:'Tab unavailable or changed'};
   select(tab);
   switch(action){
@@ -392,6 +458,13 @@ async function start(){
     return access.save(value,access.rules);
   });
   ipc('pageAction',action=>['back','forward','reload'].includes(action)?navigate({action}):'');
+  ipc('changeSheet',changeSheet);
+  ipc('moveFrame',(x,y)=>{
+    if(!active || !Number.isFinite(x)||!Number.isFinite(y))return;
+    const [w,h]=win.getContentSize(),frame=bounds(w,h,offset);
+    offset={x:frame.x-(w-frame.width)/2+x,y:frame.y-(h-frame.height)/2-34+y};
+    size();
+  });
   ipc('open',open); ipc('select',select); ipc('close',close);
   ipc('sources',sources);
   ipc('source',async name=>{
@@ -403,7 +476,7 @@ async function start(){
   });
   ipc('audio',cmd=>{
     if(cmd?.language) {
-      speechOptions = {language:cmd.language==='ar'?'ar':'en',coach:!!cmd.coach,output:cmd.output!==false,interruptions:cmd.interruptions===true,meter:true,sensitivity:['near','quiet','strict'].includes(cmd.sensitivity)?cmd.sensitivity:speechOptions.sensitivity};
+      speechOptions = {language:cmd.language==='ar'?'ar':'en',coach:!!cmd.coach,output:cmd.output!==false,interruptions:cmd.interruptions===true,continuous:cmd.continuous===true,meter:true,sensitivity:['near','quiet','strict'].includes(cmd.sensitivity)?cmd.sensitivity:speechOptions.sensitivity};
       worker?.stdin.write(JSON.stringify(speechOptions)+'\n');
       return voice;
     }
@@ -459,7 +532,22 @@ async function start(){
     await fs.promises.appendFile(path.join(profile,'local-turns.jsonl'),row,{mode:0o600});
   }));
   ipc('history',id=>serialize(()=>helper('history.py',{id})));
-  ipc('manageChat',(action,id,value)=>serialize(()=>helper('history.py',{action,id,value})));
+  ipc('manageChat',(action,id,value)=>{
+    if(!['restore','select','new','rename','delete','pin'].includes(action))throw Error('Invalid session action');
+    return serialize(()=>helper('history.py',{action,id,value}));
+  });
+  let measurement;
+  ipc('tokenUsage',(action,id)=>serialize(async()=>{
+    if(action==='usage')return helper('history.py',{action,id});
+    if(action==='baseline'){
+      const baseline=await helper('history.py',{action,id});
+      measurement=baseline?.counts?{id,baseline}:null;
+    }else if(action==='record' && measurement?.id===id){
+      const start=measurement;
+      measurement=null;
+      return helper('history.py',{action,...start});
+    }
+  }));
   const googleClient=()=>path.join(profile,'google_client_secret.json');
   let connecting=false;
   ipc('account',async(action,target)=>{
@@ -506,6 +594,7 @@ async function start(){
     if(action==='disconnect' && result?.disconnected){
       const group=typeof status[target]==='string'?status[target].split('+'):[target];
       access.disconnect(group);
+      if(group.includes('sheets'))for(const [id,view] of tabs)if(view.sheet)close(id);
     }
     if(target==='gmail_alerts' && !result.error){alerts.resetMail();void alerts.poll();}
     return result;

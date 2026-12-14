@@ -264,3 +264,30 @@ with patch.object(voice.subprocess,'Popen') as spawn:
     assert spawn.call_count==1 and player.stdin.write.call_count==3
     assert all(len(call.args[0])>1000 for call in player.stdin.write.call_args_list)
 print('Continuous sentence and single player across mixed-rate English and Arabic replies passed.')
+
+# Use the real gate, decoder and worker. A foreground conversation outlives the
+# old 30-second silence window, then explicitly returns to wake mode.
+def continuous_fixture():
+    commands=voice.queue.SimpleQueue()
+    commands.put({'language':'en','continuous':True,'output':False})
+    segments=[]
+    for phrase,quiet in [('Hey Robin.',415),('Open Google.',22),('Stop listening.',18),('Open Google.',12)]:
+        a=np.pad(synth(phrase),(5120,2560*quiet))
+        segments.extend((a[i:i+2560]*32767).astype('<i2').tobytes() for i in range(0,len(a)-2559,2560))
+    capture=MagicMock(muted=False)
+    capture.read.side_effect=[*segments,Finish()]
+    heard=[]
+    states=[]
+    def record(state,**fields):
+        states.append(state)
+        if state=='command':heard.append(fields['text'])
+    with patch.object(voice,'Capture',return_value=capture),patch.object(voice,'setup',return_value=model), \
+         patch.object(voice,'english_model',return_value=model),patch.object(voice,'Speaker',return_value=speaker), \
+         patch.object(voice,'emit',side_effect=record),patch.object(voice.threading,'Thread'), \
+         patch.object(voice.queue,'SimpleQueue',return_value=commands):
+        try:voice.run()
+        except Finish:pass
+    assert len(heard)==1 and 'open google' in heard[0].lower(),(heard,states)
+    assert states[-1]=='ready' and states.count('activated')==1,states
+continuous_fixture()
+print('One wake, over 60 seconds of silence, follow-up and explicit standby passed.')

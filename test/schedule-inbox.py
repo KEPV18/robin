@@ -85,11 +85,31 @@ with TemporaryDirectory() as home:
         complete=[key for key in accounts.services if key!='gmail_alerts']
         scopes=[accounts.prefix+accounts.services[key][1] for key in complete]
         browser.reset_mock()
-        browser.return_value=Credentials('fixture',refresh_token='example',scopes=scopes,granted_scopes=scopes)
+        browser.return_value=Credentials('fixture',refresh_token='example',client_id='fixture',client_secret='fixture',scopes=scopes,granted_scopes=scopes)
         assert 'message' in run(dict(request,target=complete))
         browser.assert_called_once()
         status=run({'action':'status'})
         assert all(status[key] for key in complete) and not status['gmail_alerts']
+        preview=dict(action='sheetPreview',key='fake-sheet-id',gid='24')
+        sheets=build.return_value.spreadsheets.return_value
+        sheets.get.return_value.execute.return_value={'properties':{'title':'Book'},'sheets':[
+           {'properties':{'title':'First','sheetId':1}},
+           {'properties':{'title':"Rob's sheet",'sheetId':24,'gridProperties':{'rowCount':60}}}]}
+        values=sheets.values.return_value.get
+        values.return_value.execute.return_value={'values':[['<script>','Data'],['x'*400,0]]}
+        result=run(preview)
+        assert result['area']=="'Rob''s sheet'!A1:Z50" and result['more']
+        assert len(result['values'][1][0])==300 and result['values'][1][1]=='0'
+        assert 'fixture' not in json.dumps(result)
+        values.return_value.execute.return_value={}
+        result=run(dict(preview,page=1))
+        assert not result['values'] and not result['more'] and result['area'].endswith('A51:Z60')
+        assert 'error' in run(dict(preview,gid='999'))
+        failure=Exception('private')
+        failure.resp=MagicMock(status=403)
+        values.return_value.execute.side_effect=failure
+        assert 'refused' in run(preview)['error'] and 'private' not in str(run(preview))
+        print('Simulated Sheets preview, worksheet selection, paging, empty range and access denial passed.')
         assert run(dict(action='disconnect',target='drive'))['disconnected']
     import webbrowser
     with patch('webbrowser.get') as launcher:

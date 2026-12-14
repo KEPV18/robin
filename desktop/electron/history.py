@@ -98,10 +98,67 @@ def remove_chat(root, key, runtime):
             db.close()
     if local.exists():
         save(local,remaining)
+    (root/('usage-'+key+'.json')).unlink(missing_ok=True)
+
+
+COUNTERS=('input_tokens','cache_read_tokens','cache_write_tokens','output_tokens','reasoning_tokens','api_call_count')
+
+
+def counts(row):
+    values={k:int(row[k] or 0) if row else 0 for k in COUNTERS}
+    values['total']=sum(values[k] for k in COUNTERS[:4])
+    return values
+
+
+def usage(root,req):
+    key=req.get('id')
+    if not isinstance(key,str) or not VALID.fullmatch(key):
+        raise ValueError()
+    sid='robin-'+key
+    path=root/'state.db'
+    journal=root/('usage-'+key+'.json')
+    report={'counts':counts(None),'models':[],'tools':[],'turns':[],'hasSession':False}
+    if not path.is_file():
+        return {'cursor':0,'counts':counts(None)} if req['action']=='baseline' else report
+    with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=2) as db:
+        db.row_factory=sqlite3.Row
+        db.execute('BEGIN')
+        row=db.execute('SELECT '+','.join(COUNTERS)+' FROM sessions WHERE id=?',(sid,)).fetchone()
+        report['counts']=counts(row)
+        report['hasSession']=row is not None
+        if req['action']=='baseline':
+            cursor=db.execute('SELECT COALESCE(MAX(id),0) FROM messages WHERE session_id=?',(sid,)).fetchone()[0]
+            return {'cursor':cursor,'counts':report['counts']}
+        entries=json.loads(journal.read_text()) if journal.exists() else {}
+        if req['action']=='record':
+            start=req['baseline']
+            turns=db.execute("SELECT id FROM messages WHERE session_id=? AND role='user' AND id>? LIMIT 2",
+                             (sid,start['cursor'])).fetchall()
+            delta={k:val-start['counts'][k] for k,val in report['counts'].items()}
+            if len(turns)!=1 or min(delta.values())<0 or not delta['total']:
+                return {'recorded':False}
+            entries[str(turns[0][0])]=delta
+            save(journal,json.dumps(entries).encode())
+            return {'recorded':True}
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_model_usage'").fetchone():
+            for model in db.execute('SELECT model,billing_provider,task,'+','.join(COUNTERS)+
+                                    ' FROM session_model_usage WHERE session_id=?',(sid,)):
+                report['models'].append(dict(model=clean(model['model'] or 'Unknown model')[:96],
+                    provider=clean(model['billing_provider'] or '')[:64],task=clean(model['task'] or '')[:64],
+                    **counts(model)))
+        report['tools']=[dict(name=clean(name or 'Other')[:64],calls=n) for name,n in db.execute(
+            "SELECT tool_name,COUNT(*) FROM messages WHERE session_id=? AND role='tool' GROUP BY tool_name ORDER BY 2 DESC",(sid,))]
+        if entries:
+            for mid,at,text in db.execute("SELECT id,timestamp,content FROM messages WHERE session_id=? AND role='user' ORDER BY id DESC",(sid,)):
+                if str(mid) in entries:
+                    report['turns'].append(dict(at=int(at*1000),title=clean(text or '')[:80],counts=entries[str(mid)]))
+    return report
 
 
 def history(root,req,runtime=None):
     action=req.get('action','read')
+    if action in ('baseline','record','usage'):
+        return usage(root,req)
     key=req.get('id')
     if action=='read' and key is not None:
         return merged(root,req)

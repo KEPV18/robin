@@ -256,4 +256,24 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   await ctx.robinBridge.run('Fresh');
   assert.notEqual(jobs.at(-1).sessionId,'old-session');
   assert.equal(store.get('robin.conversation'),jobs.at(-1).sessionId);
+  events.job_end();
+  const beforeSheet=jobs.length;
+  const sheet='https://docs.google.com/spreadsheets/d/sample-file-id/edit#gid=24';
+  ctx.robinDesktop.open=async()=>({error:'No access to spreadsheet.'});
+  await ctx.robinBridge.run('Review '+sheet);
+  assert.equal(captions.at(-1),'No access to spreadsheet.');
+  assert.equal(jobs.length,beforeSheet);
+  ctx.robinDesktop.open=async()=>({tab:5,sheet:true,hasRows:true});
+  await ctx.robinBridge.run('Open '+sheet);
+  assert.match(captions.at(-1),/preview/);
+  await ctx.robinBridge.run('Review '+sheet);
+  assert.match(jobs.at(-1).prompt,/tab 5.*read/);
+  assert.ok(!jobs.at(-1).prompt.includes('sample-file-id'));
+  events.job_end();
+  ctx.robinDesktop.tokenUsage=async()=>({hasSession:true,
+    counts:{input_tokens:100,output_tokens:10,reasoning_tokens:8,cache_read_tokens:40,cache_write_tokens:0,total:150,api_call_count:2},
+    models:[{task:'vision',total:4},{task:'',total:150}],tools:[{name:'calendar',calls:1}],turns:[]});
+  callbacks['robin:panel']({detail:{key:'usage'}});
+  await tick();
+  assert.ok(controls.some(item=>item.textContent==='154 tokens'));
 });

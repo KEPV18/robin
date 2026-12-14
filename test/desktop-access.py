@@ -79,3 +79,32 @@ with tempfile.TemporaryDirectory() as temp:
     assert edit('delete','second',True)['active']==fresh
     assert not history(root,{})
 print('Session restore, rename, pin, unpin, confirmed deletion and empty session persistence passed.')
+
+with tempfile.TemporaryDirectory() as temp:
+    root=Path(temp)
+    os.environ['HERMES_HOME']=temp
+    db=SessionDB(root/'state.db')
+    db.create_session('robin-meter','api_server')
+    db.update_token_counts('robin-meter',model='before',input_tokens=100,cache_read_tokens=70,output_tokens=12,reasoning_tokens=7,api_call_count=1)
+    def meter(action,**kw):
+        return history(root,dict(action=action,id='meter',**kw),runtime)
+    before=meter('baseline')
+    assert before['counts']['total']==182
+    db.append_message('robin-meter','user','Check my calendar')
+    db.append_message('robin-meter','tool','private data',tool_name='calendar')
+    db.update_token_counts('robin-meter',model='after',input_tokens=30,output_tokens=14,cache_write_tokens=2,api_call_count=1)
+    db.record_auxiliary_usage('robin-meter','vision',model='eyes',input_tokens=8)
+    assert meter('record',baseline=before)['recorded']
+    report=meter('usage')
+    assert report['counts']['total']==228 and report['turns'][0]['counts']['total']==46
+    assert sum(m['total'] for m in report['models'] if m['task'])==8
+    assert report['tools']==[{'name':'calendar','calls':1}]
+    assert 'private data' not in json.dumps(report)
+    file=root/'usage-meter.json'
+    assert file.stat().st_mode&0o777==0o600 and 'calendar' not in file.read_text()
+    assert not meter('record',baseline=meter('baseline'))['recorded']
+    db.close()
+    meter('restore')
+    meter('delete',value=True)
+    assert not file.exists()
+print('Per-session usage, measured request changes, tool counts, cache, auxiliary tasks and deletion passed.')

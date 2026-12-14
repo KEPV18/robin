@@ -1,6 +1,7 @@
 const {contextBridge,ipcRenderer:ipc}=require('electron');
 const on=(channel,handler)=>ipc.on(channel,(_,value)=>handler(value));
 contextBridge.exposeInMainWorld('robinDesktop',{
+  tokenUsage:(action,id)=>ipc.invoke('tokenUsage',action,id),
   accessRules:(action,value)=>ipc.invoke('accessRules',action,value),
   googleSignIn:fn=>on('googleSignIn',fn),
   githubStatus:fn=>{on('githubProgress',event=>{if(event.done)fn(event.success===true);});},
@@ -76,11 +77,77 @@ window.addEventListener('DOMContentLoaded',()=>{
       cancel.onclick=()=>login.close();
     }
   });
-  on('tabs',({active,items,search,blocked,origin})=>{
+  on('frame',frame=>{
+    Object.assign(pane.style,{left:(frame.x-6)+'px',top:(frame.y-44)+'px',width:(frame.width+12)+'px',height:(frame.height+50)+'px'});
+  });
+  on('sheetScroll',direction=>pane.querySelector('.sheet-grid')?.scrollBy(0,direction==='up'?-350:350));
+  function dragHandle(node){
+    node.classList.add('workspace-grip');
+    let point;
+    node.onpointerdown=e=>{
+      if(e.button!==0)return;
+      point=[e.screenX,e.screenY];node.setPointerCapture(e.pointerId);
+    };
+    node.onpointermove=e=>{
+      if(!point)return;
+      ipc.invoke('moveFrame',e.screenX-point[0],e.screenY-point[1]);
+      point=[e.screenX,e.screenY];
+    };
+    node.onlostpointercapture=()=>{point=null;};
+  }
+  function sheetView(sheet,active,tools){
+    const title=element(tools,'span','▦  '+sheet.title);
+    title.title='Google Sheets · Connected account · Drag to move';
+    dragHandle(title);
+    const select=element(tools,'select');
+    select.setAttribute('aria-label','Worksheet');
+    for(const tab of sheet.tabs){
+      const option=element(select,'option',tab.name);
+      option.value=String(tab.id);
+    }
+    select.value=String(sheet.gid);
+    const status=element(pane,'div','Google Sheets · Read-only preview · '+sheet.area+' · 300 characters per cell','sheet-note');
+    let loading=false;
+    async function load(id,page){
+      if(loading)return;
+      loading=true;
+      status.textContent='Checking Google Sheets…';
+      select.disabled=true;
+      try{
+        const result=await ipc.invoke('changeSheet',active,id,page);
+        if(!result?.ok)status.textContent=(result?.error||'Unable to refresh.')+' Showing previous preview · '+sheet.area;
+      }catch{status.textContent='Unable to refresh. Showing previous preview · '+sheet.area;}
+      finally{loading=false;select.disabled=false;select.value=String(sheet.gid);}
+    }
+    select.onchange=()=>load(Number(select.value),0);
+    button(tools,'←',()=>load(sheet.gid,sheet.page-1)).disabled=sheet.page===0;
+    button(tools,'→',()=>load(sheet.gid,sheet.page+1)).disabled=!sheet.more;
+    button(tools,'↻',()=>load(sheet.gid,sheet.page)).title='Refresh';
+    const grid=element(pane,'div',null,'sheet-grid');
+    if(!sheet.values.length){
+      element(grid,'p','No values returned in this range.');
+      return;
+    }
+    const table=element(grid,'table');
+    const head=element(element(table,'thead'),'tr');
+    element(head,'th','#');
+    const columns=Math.max(...sheet.values.map(row=>row.length));
+    for(let i=0;i<columns;i++)element(head,'th',String.fromCharCode(65+i));
+    const body=element(table,'tbody');
+    sheet.values.forEach((row,index)=>{
+      const tr=element(body,'tr');
+      element(tr,'th',String(sheet.page*50+index+1));
+      for(let i=0;i<columns;i++){
+        const cell=element(tr,'td',row[i]||'');
+        cell.dir='auto';
+      }
+    });
+  }
+  on('tabs',({active,items,search,blocked,origin,sheet})=>{
     bar.replaceChildren(); pane.replaceChildren();
     bar.hidden=!items.length;
     pane.hidden=!active;
-    document.body.classList.toggle('split-view',!!active);
+    document.body.classList.toggle('floating-view',!!active);
     document.body.classList.toggle('has-sites',!!items.length);
     button(bar,'ROBIN',()=>ipc.invoke('select',0),!active);
     for(const {id,title} of items){
@@ -91,11 +158,17 @@ window.addEventListener('DOMContentLoaded',()=>{
     }
     if(!active) return;
     const tools=element(pane,'div',null,'page-tools');
+    if(sheet){
+      sheetView(sheet,active,tools);
+      button(tools,'Hide',()=>ipc.invoke('select',0));
+      button(tools,'×',()=>ipc.invoke('close',active)).title='Close sheet';
+      return;
+    }
     for(const [label,action] of [['←','back'],['→','forward'],['↻','reload']]){
       button(tools,label,()=>ipc.invoke('pageAction',action)).title=action;
     }
     const address=element(tools,'span',blocked?'Google verification required':origin||'Loading…');
-    address.title=origin;
+    address.title=origin+' · Drag to move';dragHandle(address);
     if(search) button(tools,'Default browser ↗',async()=>{
       if(!await ipc.invoke('externalSearch',active)) address.textContent='Browser unavailable';
     });

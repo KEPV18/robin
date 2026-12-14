@@ -9,6 +9,8 @@ const {greeting,requestKind,followup,checklist}=globalThis.robinAssistant;
 test('requested task references and links get appropriate input forms',()=>{
   assert.equal(requestKind('راجعي حالة التاسكات'),'tasks');
   assert.equal(requestKind('شوفي اللينك'),'link');
+  assert.equal(requestKind('Review this Google Sheet'),'link');
+  assert.equal(requestKind('افتحي الشيت ده'),'link');
   assert.equal(requestKind('Check the status of my tasks'),'tasks');
   assert.equal(requestKind('Review task QA-101'),null);
   assert.equal(requestKind('Open https://example.org'),null);

@@ -15,10 +15,12 @@ test('spoken controls are local and never interpret consent as a navigation acti
   assert.deepEqual(navigation('Switch to Google'),{action:'site',site:'google'});
   for(const text of ['Yes, allow once','Explain how to close a tab','Open Google','Do not close this tab']) assert.equal(navigation(text),null);
 });
-test('web view leaves the core and toolbar visible',()=>{
+test('floating web view centers, moves and stays in bounds',()=>{
   for(const [w,h] of [[880,600],[1440,900],[1920,1080]]){
     const panel=bounds(w,h);
-    assert.ok(panel.x>w*.45 && panel.y>=92 && panel.x+panel.width<w && panel.height+panel.y<h);
+    assert.ok(Math.abs(2*panel.x+panel.width-w)<=1 && panel.y>=102 && panel.height+panel.y<h);
+    const moved=bounds(w,h,{x:9000,y:-9000});
+    assert.ok(moved.x>panel.x && moved.x+moved.width<w && moved.y>=102);
   }
 });
 test('in-app approval binds each choice, rejects replay, disconnect and invalid screenshots',async()=>{
@@ -120,4 +122,13 @@ test('desktop rules are scoped, reversible and private across restarts', async t
   assert.notEqual(permissionKey({action:'github',target:'/user/repos',method:'GET'}),permissionKey({action:'github',target:'/user/repos',method:'POST'}));
   fs.writeFileSync(restored.path,'invalid');
   assert.equal(new AccessRules(dir).mode,'ask');
+});
+
+test('Google Sheets viewer uses the exact secure origin, document ID and worksheet',()=>{
+  const {sheetLink}=workspace;
+  const key='sample-file-id';
+  assert.deepEqual(sheetLink('https://docs.google.com/spreadsheets/d/'+key+'/edit?usp=sharing#gid=23'),{key,gid:'23'});
+  assert.deepEqual(sheetLink('https://docs.google.com/spreadsheets/u/1/d/'+key+'/edit?gid=0'),{key,gid:'0'});
+  for(const prefix of ['http://docs.google.com','https://docs.google.com.fake.test','https://user@docs.google.com'])
+    assert.equal(sheetLink(prefix+'/spreadsheets/d/'+key+'/edit'),null);
 });

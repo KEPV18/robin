@@ -153,7 +153,53 @@ def connect(client, selected):
     return {'message':'Connected to '+', '.join(selected)}
 
 
+def sheet_preview(data):
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+    key=data.get('key','')
+    gid=data.get('gid')
+    page=data.get('page',0)
+    if not re.fullmatch(r'[a-zA-Z0-9_-]{10,180}',key) or not isinstance(page,int) or not 0<=page<200000:
+        return {'error':'Invalid Google Sheets link or page.'}
+    path=grant('sheets')
+    if not path.exists():
+        return {'error':'Connect Google Sheets in Robin before opening this file.'}
+    try:
+        creds=Credentials.from_authorized_user_file(path)
+        token=creds.token
+        api=build('sheets','v4',credentials=creds,static_discovery=True).spreadsheets()
+        book=api.get(spreadsheetId=key,fields='properties(title),sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))').execute()
+        sheets=[item['properties'] for item in book['sheets']]
+        tab=next((s for s in sheets if gid is None or str(s['sheetId'])==str(gid)),None)
+        if not tab:
+            return {'error':'The linked worksheet was not found.'}
+        grid=tab.get('gridProperties',{})
+        start=page*50+1
+        end=min(start+49,grid.get('rowCount',start+49))
+        if start>end:
+            return {'error':'No more rows on this worksheet.'}
+        title=tab['title'].replace("'","''")
+        area=f"'{title}'!A{start}:Z{end}"
+        result=api.values().get(spreadsheetId=key,range=area,valueRenderOption='FORMATTED_VALUE').execute()
+        if not path.exists():
+            return {'error':'Sheets access was disconnected.'}
+        if creds.token!=token:
+            save(path,creds)
+        values=result.get('values',[])
+        return dict(title=book['properties']['title'],tabs=[dict(id=t['sheetId'],name=t['title']) for t in sheets],
+                    gid=tab['sheetId'],area=area,page=page,more=end<grid.get('rowCount',end),
+                    values=[[str(cell)[:300] for cell in row[:26]] for row in values[:50]])
+    except Exception as exc:
+        status=getattr(getattr(exc,'resp',None),'status',None)
+        return {'error':{401:'Google sign-in expired. Reconnect Sheets.',
+                         403:'Google refused access. Check file sharing and the Sheets API in Google Cloud.',
+                         404:'Sheet not found or not shared with the connected Google account.',
+                         429:'Google Sheets is busy. Retry shortly.'}.get(status,'Could not verify Google Sheets access. Check the connection and retry.')}
+
+
 def run(data):
+    if data['action']=='sheetPreview':
+        return sheet_preview(data)
     action = data["action"]
     service = data.get("target")
     github = root / "gh"

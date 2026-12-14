@@ -275,7 +275,7 @@ WAKE = re.compile(r'^\s*(?:hey|hi|hay|هاي|هي|هى|يا)[\s,،.!-]+(?:robb?[
 
 
 END_CHAT = re.compile(
-    r"(?:stop listening|end (?:the )?conversation|go to sleep|goodbye(?:,? robin)?|"
+    r"(?:(?:hey[, ]+)?(?:robin[, ]+)?(?:stop listening|end (?:the )?(?:conversation|chat)|go to sleep|stand by|goodbye|that[’\x27]s all)(?:,? robin)?|"
     r"خلاص كده|خلاص كدا|وقف الاستماع|وقفي الاستماع|انهي المحادثة|تصبحي على خير)[.!?،؟ ]*", re.I)
 
 
@@ -467,6 +467,7 @@ def run():
             commands.put(cmd)
         os._exit(0)
     threading.Thread(target=control,daemon=True).start()
+    conversation = ended = False
     armed = follow_up = interrupted = False
     gate=SpeechGate()
     playing = None
@@ -498,6 +499,8 @@ def run():
                     buffer.clear()
                     armed=follow_up=interrupted=False
                     segment=Segment()
+                    conversation=False
+                    ended=True
                     gate=SpeechGate()
                     testing=False
                     data=None
@@ -505,6 +508,8 @@ def run():
                         status()
                 elif cmd.get('language'):
                     options.update(cmd)
+                    if not options.get('continuous',False):
+                        conversation=False
                 elif cmd.get('say') or cmd.get('followUp'):
                     if not interrupted and not testing:
                         waiting.append(cmd)
@@ -519,6 +524,8 @@ def run():
                     interrupted=follow_up=False
                     testing=not mic.muted and bool(cmd.get('test'))
                     armed=not mic.muted and (testing or bool(cmd.get('listen')))
+                    ended=not armed or testing
+                    conversation=armed and not testing and options.get('continuous',False)
                     segment=Segment(armed)
                     if not drain:
                         status()
@@ -541,7 +548,7 @@ def run():
                 continue
             if not playing and waiting:
                 cmd=waiting.popleft()
-                armed=follow_up=not mic.muted and bool(cmd.get('followUp'))
+                armed=follow_up=not mic.muted and not ended and (conversation or bool(cmd.get('followUp')))
                 segment=Segment(armed)
                 buffer.clear()
                 recent.clear()
@@ -575,6 +582,8 @@ def run():
                     playing.stop()
                     playing=None
                     waiting.clear()
+                    ended=False
+                    conversation=options.get('continuous',False)
                     armed=follow_up=interrupted=True
                     segment=Segment(True)
                     for frame,voiced in recent:
@@ -584,6 +593,11 @@ def run():
                 continue
             event=segment.feed(samples,speech)
             if not event:
+                continue
+            if event=='reset' and conversation and not testing:
+                # Roll the silence window without releasing an explicitly opened conversation.
+                segment=Segment(True)
+                buffer.clear()
                 continue
             if event=='decode':
                 if armed:
@@ -608,7 +622,13 @@ def run():
                     emit('unclear')
                     status()
                     continue
+                if armed and prompt is None:
+                    conversation=False
+                    ended=True
+                    waiting.clear()
                 if prompt is not None and not armed:
+                    ended=False
+                    conversation=options.get('continuous',False)
                     gate.calibrate(np.concatenate(segment.frames))
                     emit('activated')
                 if prompt=='' and not armed:
@@ -625,10 +645,11 @@ def run():
                 emit('test-result',text='')
                 testing=False
             was_armed=armed
-            armed=follow_up=interrupted=False
-            segment=Segment()
+            armed=follow_up=conversation and not mic.muted
+            interrupted=False
+            segment=Segment(armed)
             buffer.clear()
-            if was_armed:
+            if was_armed or armed:
                 status()
     finally:
         if playing:
