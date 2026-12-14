@@ -250,3 +250,17 @@ speaker.render("I'm good, Boss.")
 with patch.object(speaker,'_render',side_effect=AssertionError('Should be cached')):
     assert speaker.render("I'm good, Boss.")[1]
 print('Quiet headset fixture, local-only mic test, variable endpoint and warm speech cache passed.')
+
+sentence=('This is one continuous sentence which should be spoken without a break '
+          'in the middle just because it is longer than the old character limit.')
+assert list(voice.speech_chunks(sentence.replace('middle ','middle\n')))==[sentence]
+assert ' '.join(voice.speech_chunks(sentence*5))==sentence*5
+with patch.object(voice.subprocess,'Popen') as spawn:
+    player=spawn.return_value.__enter__.return_value
+    player.wait.return_value=0
+    player.poll.return_value=0
+    playback=voice.Playback(speaker,sentence+' أنا معاك. All done.')
+    assert playback.done.wait(40) and not playback.error,playback.error
+    assert spawn.call_count==1 and player.stdin.write.call_count==3
+    assert all(len(call.args[0])>1000 for call in player.stdin.write.call_args_list)
+print('Continuous sentence and single player across mixed-rate English and Arabic replies passed.')

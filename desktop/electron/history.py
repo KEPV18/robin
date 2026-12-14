@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+import tempfile
+import uuid
 
 VALID=re.compile(r'[a-zA-Z0-9_-]{1,100}')
 
@@ -38,7 +40,7 @@ def agent_history(root,req):
                 if not text.startswith('[{"type":')]
 
 
-def history(root,req):
+def merged(root,req):
     rows=agent_history(root,req)
     local=root/'local-turns.jsonl'
     if not local.is_file():
@@ -61,6 +63,99 @@ def history(root,req):
             except (ValueError,KeyError,TypeError):
                 continue
     return sorted(sessions.values() if key is None else rows,key=lambda r:r['at'],reverse=key is None)
+
+
+def save(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode='wb') as tmp:
+        try:
+            tmp.write(data)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def remove_chat(root, key, runtime):
+    local=root/'local-turns.jsonl'
+    if local.exists():
+        lines=local.read_bytes().splitlines(keepends=True)
+        def belongs(line):
+            try:
+                return json.loads(line).get('id')==key
+            except (ValueError, AttributeError):
+                return False
+        remaining=b''.join(line for line in lines if not belongs(line))
+    if agent_history(root,{'id':key}):
+        os.environ['HERMES_HOME']=str(root)
+        sys.path.insert(0,str(runtime/'engine'))
+        from hermes_state import SessionDB
+        db=SessionDB(root/'state.db')
+        try:
+            if not db.delete_session('robin-'+key, sessions_dir=root/'sessions', exclude_active_write_guards=True):
+                raise RuntimeError('Session changed')
+        finally:
+            db.close()
+    if local.exists():
+        save(local,remaining)
+
+
+def history(root,req,runtime=None):
+    action=req.get('action','read')
+    key=req.get('id')
+    if action=='read' and key is not None:
+        return merged(root,req)
+    path=root/'desktop-sessions.json'
+    state=json.loads(path.read_text()) if path.exists() else {}
+    labels=state.setdefault('labels',{})
+    pinned=state.setdefault('pinned',[])
+    items=merged(root,{})
+    ids={item['id'] for item in items}
+    if action=='read':
+        for item in items:
+            item['title']=labels.get(item['id'],item['title'])
+            item['pinned']=item['id'] in pinned
+        return sorted(items,key=lambda item:not item['pinned'])
+    if not isinstance(key,str) or not VALID.fullmatch(key):
+        raise ValueError()
+    if action=='restore':
+        current=state.get('active')
+        if not current:
+            current=key if key in ids or not items else items[0]['id']
+        if not VALID.fullmatch(current):
+            raise ValueError()
+        state['active']=current
+    elif action=='select' and key in ids:
+        state['active']=key
+    elif action=='new':
+        state['active']=str(uuid.uuid4())
+    elif key not in ids:
+        raise ValueError()
+    elif action=='rename':
+        title=req['value'].strip()
+        if not title or len(title)>80 or not title.isprintable():
+            raise ValueError()
+        labels[key]=title
+    elif action=='pin' and isinstance(req.get('value'),bool):
+        if key in pinned:
+            pinned.remove(key)
+        if req['value']:
+            pinned.append(key)
+    elif action=='delete' and req.get('value') is True:
+        remove_chat(root,key,runtime or Path(__file__).resolve().parents[2]/'runtime')
+        labels.pop(key,None)
+        if key in pinned:
+            pinned.remove(key)
+        if state.get('active')==key:
+            state['active']=next((item['id'] for item in items if item['id']!=key),str(uuid.uuid4()))
+    else:
+        raise ValueError()
+    save(path,json.dumps(state).encode())
+    result={'active':state['active']}
+    if action in ('restore','select','delete'):
+        turns=merged(root,{'id':state['active']})
+        result['last']=turns[-1]['text'] if turns else ''
+    return result
 
 
 if __name__=='__main__':

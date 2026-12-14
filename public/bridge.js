@@ -323,7 +323,7 @@
   const desktop = window.robinDesktop;
   let audioState = 'off', micMuted=true, speechModel='';
   let acknowledgements = localStorage.getItem('robin.ack') !== 'off';
-  let interruptions=localStorage.getItem('robin.interrupt')==='on';
+  let interruptions=localStorage.getItem('robin.interrupt.v2')!=='off';
   let sensitivity=localStorage.getItem('robin.sensitivity')||'near';
   let continuous = localStorage.getItem('robin.continuous') !== 'off';
   let coach = localStorage.getItem('robin.coach') === 'on';
@@ -376,7 +376,7 @@
       window.robinEffects.toggle();refreshPanel();
     });
     button('Voice interruption · '+(interruptions?'ON':'OFF'),()=>{
-      interruptions=!interruptions;localStorage.setItem('robin.interrupt',interruptions?'on':'off');
+      interruptions=!interruptions;localStorage.setItem('robin.interrupt.v2',interruptions?'on':'off');
       desktop.audio({language:coach||english?'en':'ar',coach,output,sensitivity,interruptions});
       refreshPanel();
     });
@@ -701,7 +701,7 @@
   }
 
   async function runPrompt(prompt, uncertain = [], spoken = false, supplied = false) {
-    if (!prompt) return;
+    if (!prompt || changingChat) return;
     const originalPrompt = prompt;
     if (desktop) {
       if(!supplied && assistant && !current && !sending){
@@ -1132,26 +1132,85 @@
     if (lastPanel && !$('hologram').hidden) openPanel(lastPanel);
   }
 
-  let historyEpoch=0;
-  function chooseConversation(id){
-      if(deskPermission)return;
-      if(current || pending || sending) {note('Finish or stop the current task before switching.');return;}
-      if(['listening','speaking','transcribing'].includes(audioState)) desktop.audio('cancel');
-      closeInput(); rows=[];renderSteps();
-      conversationId=id;
-      localStorage.setItem('robin.conversation',id);
-      setTranscript('');
-      openPanel('sessions');
-      return true;
+  let historyEpoch=0, changingChat=false;
+  function remember(id){
+    conversationId=id;
+    try{localStorage.setItem('robin.conversation',id);}catch{}
   }
-  function chatAction(action,spoken=false){
+  async function manageChat(action,id,value){
+    if(changingChat||deskPermission||pending||current||sending){
+      note('Finish or stop the current task first.');return;
+    }
+    changingChat=true;
+    try{
+      const result=desktop.manageChat?await desktop.manageChat(action,id,value):{active:id};
+      if(!result?.active)throw Error();
+      if(result.active!==conversationId || action==='restore'){
+        if(['listening','speaking','transcribing'].includes(audioState)) desktop.audio('cancel');
+        closeInput(); rows=[];renderSteps();
+        remember(result.active);
+        setTranscript(result.last||'');
+      }
+      if(action!=='restore' && (['new','select'].includes(action)||lastPanel==='sessions')) openPanel('sessions');
+      return true;
+    }catch{
+      const msg='Could not '+action+' the session. Please retry.';
+      if(action==='restore')setTranscript(msg);
+      else note(msg);
+    }finally{changingChat=false;}
+  }
+  async function chatAction(action,spoken=false){
     if(pending||deskPermission)return;
     if(action==='new'){
-      if(!chooseConversation(crypto.randomUUID()))return;
+      if(!await manageChat('new',crypto.randomUUID()))return;
       const message=coach||english?'New chat started.':'بدأنا محادثة جديدة.';
       setTranscript(message);
       if(spoken)desktopReply(message,true);
     }else openPanel('sessions');
+  }
+  function sessionRow(item,list){
+    const selected=item.id===conversationId;
+    const row=el('div',null,'session-row');
+    const title=item.title||'Conversation';
+    const entry=button((item.pinned?'★ ':'')+(selected?'● Current · ':'')+new Date(item.at).toLocaleString()+' · '+title,
+      ()=>manageChat('select',item.id),selected?'primary':'module',row);
+    if(selected)entry.setAttribute('aria-current','true');
+    const actions=el('div',null,'session-actions');
+    const more=button('⋯',()=>show(!actions.hidden),'module',row);
+    more.setAttribute('aria-label','Options for '+title);
+    function show(hidden){
+      actions.hidden=hidden;
+      more.setAttribute('aria-expanded',String(!hidden));
+      actions.replaceChildren();
+      if(hidden)return;
+      button('Rename',()=>{
+        actions.replaceChildren();
+        const field=el('input',null,'session-search');
+        field.value=title.slice(0,80);field.maxLength=80;
+        field.setAttribute('aria-label','Session name');
+        actions.append(field);
+        const save=()=>{
+          if(!field.value.trim()){note('Enter a session name.');return;}
+          return manageChat('rename',item.id,field.value.trim());
+        };
+        button('Save',save,'primary',actions);
+        button('Cancel',()=>show(true),'module',actions);
+        field.onkeydown=e=>{
+          e.stopPropagation();
+          if(e.key==='Enter')save();
+          if(e.key==='Escape')show(true);
+        };
+        field.focus();field.select();
+      },'module',actions);
+      button(item.pinned?'Unpin':'Pin',()=>manageChat('pin',item.id,!item.pinned),'module',actions);
+      button('Delete',()=>{
+        actions.replaceChildren();
+        actions.append(el('span','Delete this conversation and its messages permanently?'));
+        button('Cancel',()=>show(true),'module',actions);
+        button('Delete permanently',()=>manageChat('delete',item.id,true),'danger',actions);
+      },'danger',actions);
+    }
+    show(true);row.append(actions);list.append(row);
   }
   async function conversations(epoch) {
     const panel=panelContent();
@@ -1170,12 +1229,7 @@
       const term=filter.value?.trim().toLowerCase()||'';
       const found=sessions.filter(item=>String(item.title||'').toLowerCase().includes(term));
       if(!found.length)list.append(el('p',term?'No matching conversations.':'Chats are saved after the first agent request.'));
-      for(const item of found){
-        const selected=item.id===conversationId;
-        const entry=button((selected?'● Current · ':'')+new Date(item.at).toLocaleString()+' · '+(item.title||'Conversation'),()=>chooseConversation(item.id),
-               selected?'primary':'module',list);
-        if(selected)entry.setAttribute('aria-current','true');
-      }
+      for(const item of found)sessionRow(item,list);
     }
     filter.oninput=draw;draw();
     section('CURRENT CONVERSATION');
@@ -1589,7 +1643,8 @@
 
   /* --------------------------------- init -------------------------------- */
 
-  function wire() {
+  async function wire() {
+    if(desktop?.manageChat)await manageChat('restore',conversationId);
     try { localStorage.removeItem('robin.lang'); } catch {}   // no language mode any more
 
     window.addEventListener('robin:panel', (e) => {

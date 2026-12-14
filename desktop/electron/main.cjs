@@ -430,13 +430,20 @@ async function start(){
   });
   ipc('activity',read=>read===true ? alerts.read() : alerts.snapshot());
   ipc('morning',()=>morning(profile,data));
-  ipc('localTurn',async(id,prompt,reply)=>{
+  let queue=Promise.resolve();
+  function serialize(operation){
+    const result=queue.then(operation);
+    queue=result.catch(()=>{});
+    return result;
+  }
+  ipc('localTurn',(id,prompt,reply)=>serialize(async()=>{
     if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(id)||
        [prompt,reply].some(s=>typeof s!=='string'||s.length>180))throw Error('Invalid local turn');
     const row=JSON.stringify({id,prompt,reply,at:Date.now()})+'\n';
     await fs.promises.appendFile(path.join(profile,'local-turns.jsonl'),row,{mode:0o600});
-  });
-  ipc('history',id=>helper('history.py',{id}));
+  }));
+  ipc('history',id=>serialize(()=>helper('history.py',{id})));
+  ipc('manageChat',(action,id,value)=>serialize(()=>helper('history.py',{action,id,value})));
   const googleClient=()=>path.join(profile,'google_client_secret.json');
   let connecting=false;
   ipc('account',async(action,target)=>{

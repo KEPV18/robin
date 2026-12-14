@@ -14,13 +14,20 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
     return nodes.get(id);
   },querySelector(){return null;},createElement:element};
   let receive,changeState;
-  const accounts=[],panels=[];
+  const accounts=[],panels=[],edits=[],captions=[];
+  let active='restored-chat';
   const ctx=vm.createContext({
     document,crypto,CustomEvent,dispatchEvent(){},setInterval(){},setTimeout(fn,ms){if(ms===1500)callbacks.ack=fn;},
     localStorage:{getItem:key=>store.get(key),setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)},
     addEventListener:(key,fn)=>callbacks[key]=fn,
     robinOpenPanel:key=>panels.push(key),
+    robinSetTranscript:t=>captions.push(t),
     robinDesktop:{
+      async manageChat(action,id,value){
+        edits.push([action,id,value]);
+        if(['select','new'].includes(action))active=id;
+        return {active,last:'Saved caption'};
+      },
       async account(action,target){
         if(action==='status')return {gmail:false,drive:false,keep:false,github:false};
         if(action==='client')return true;
@@ -41,8 +48,10 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   ctx.window=ctx;
   for (const name of ['coach','assistant','bridge']) vm.runInContext(fs.readFileSync(new URL('../public/'+name+'.js',import.meta.url),'utf8'),ctx);
   await tick();
+  assert.equal(captions[0],'Saved caption');
+  assert.equal(store.get('robin.conversation'),'restored-chat');
   assert.ok(audio.includes('init'));
-  assert.equal(audio.find(item=>item.language).interruptions,false);
+  assert.equal(audio.find(item=>item.language).interruptions,true);
   changeState({state:'speaking'});
   ctx.robinBridge.listen();
   assert.equal(audio.at(-1),'listen');
@@ -86,9 +95,9 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   }
   assert.equal(jobs.length,0);
   callbacks['robin:panel']({detail:{key:'voice'}});
-  controls.find(item=>item.textContent==='Voice interruption · OFF').click();
-  assert.equal(audio.at(-1).interruptions,true);
-  assert.equal(store.get('robin.interrupt'),'on');
+  controls.find(item=>item.textContent==='Voice interruption · ON').click();
+  assert.equal(audio.at(-1).interruptions,false);
+  assert.equal(store.get('robin.interrupt.v2'),'off');
   const toggle=controls.find(item=>item.textContent==='English Coach · OFF');
   toggle.click();
   assert.equal(store.get('robin.coach'),'on');
@@ -160,11 +169,18 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   assert.equal(panels.at(-1),'sessions');
   callbacks['robin:panel']({detail:{key:'sessions'}});
   await tick();
-  controls.find(item=>item.textContent?.endsWith('Past session')).click();
+  const more=controls.find(item=>item.textContent==='⋯');
+  more.click();
+  await controls.find(item=>item.textContent==='Pin').click();
+  assert.deepEqual(edits.at(-1),['pin','old-session',true]);
+  controls.find(item=>item.textContent==='Delete').click();
+  assert.equal(edits.at(-1)[0],'pin');
+  assert.ok(controls.find(item=>item.textContent==='Delete permanently'));
+  await controls.find(item=>item.textContent?.endsWith('Past session')).click();
   await ctx.robinBridge.run('Resume');
   assert.equal(jobs.at(-1).sessionId,'old-session');
   events.job_end();
-  nodes.get('newChatButton').onclick();
+  await nodes.get('newChatButton').onclick();
   assert.equal(panels.at(-1),'sessions');
   await ctx.robinBridge.run('Fresh');
   assert.notEqual(jobs.at(-1).sessionId,'old-session');

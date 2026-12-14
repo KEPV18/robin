@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('robinDesktop',{
   morning:()=>ipc.invoke('morning'),
   watch:(update,permission)=>{on('activity',update);on('permissionState',permission);},
   localTurn:(id,prompt,reply)=>ipc.invoke('localTurn',id,prompt,reply),
+  manageChat:(action,id,value)=>ipc.invoke('manageChat',action,id,value),
   history:id=>ipc.invoke('history',id),
   open:url=>ipc.invoke('open',url),
   audio:command=>ipc.invoke('audio',command),

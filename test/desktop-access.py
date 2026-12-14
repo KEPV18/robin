@@ -38,3 +38,43 @@ with patch('socket.socket',return_value=client),patch('tools.vision_tools._shoul
     result=registry.dispatch('robin_workspace',{'action':'screen','target':'test'})
     assert json.loads(result)['error']=='Denied'
 print('Sessions isolated, tool history filtered, screenshot routed through real tool registry and denial honored.')
+
+# Mutations only run in an isolated profile, with the bundled engine.
+with tempfile.TemporaryDirectory() as temp:
+    root=Path(temp)
+    os.environ['HERMES_HOME']=temp
+    from hermes_state import SessionDB
+    db=SessionDB(root/'state.db')
+    db.create_session('robin-first','api_server')
+    db.append_message('robin-first','user','Original prompt',timestamp=1)
+    db.create_session('other','api_server')
+    db.append_message('other','user','Other app')
+    db.close()
+    local=root/'local-turns.jsonl'
+    local.write_text(''.join(json.dumps(dict(id=k,prompt='Hello',reply=k,at=t))+'\n' for k,t in [('first',2000),('second',3000)]))
+    def edit(action,key='empty',value=None):
+        return history(root,dict(action=action,id=key,value=value),runtime)
+    assert edit('restore')['active']=='second'
+    assert edit('select','first')['last']=='first'
+    assert edit('restore','second')['active']=='first'
+    edit('rename','first','مشروعي')
+    edit('pin','first',True)
+    item=history(root,{})[0]
+    assert item['title']=='مشروعي' and item['pinned']
+    edit('pin','first',False)
+    assert history(root,{})[0]['id']=='second'
+    for key,value in [('first',False),('../other',True)]:
+        try:
+            edit('delete',key,value)
+            raise AssertionError('Unexpected deletion')
+        except ValueError:
+            pass
+    assert edit('delete','first',True)['active']=='second'
+    assert not history(root,{'id':'first'})
+    with sqlite3.connect(root/'state.db') as db:
+        assert db.execute('select session_id from messages').fetchall()==[('other',)]
+    fresh=edit('new')['active']
+    assert edit('restore')['active']==fresh
+    assert edit('delete','second',True)['active']==fresh
+    assert not history(root,{})
+print('Session restore, rename, pin, unpin, confirmed deletion and empty session persistence passed.')

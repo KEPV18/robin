@@ -96,3 +96,9 @@ body.split-view:has(#sessionDock:not([hidden])) .hud-top-bar{top:65px}
   .github-login[data-result=connected] h2{animation:github-ready .75s ease-out}
   @keyframes github-ready{0%{opacity:0;transform:translateY(8px)}50%{text-shadow:0 0 26px #71ffc1}100%{opacity:1;transform:none}}
 }
+#hologram .session-list{max-height:27vh}
+.session-row{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:5px;margin:5px 0}
+#hologram .session-row>button:nth-child(2){font-size:20px;text-align:center;padding:4px}
+.session-actions:not([hidden]){grid-column:1/-1;display:flex;flex-wrap:wrap;gap:5px;padding:6px;background:#180d2e;border-radius:10px}
+#hologram .session-actions button{width:auto;flex:1;text-align:center;padding:7px}
+.session-actions span{width:100%;font-size:13px;color:#f7cee2}

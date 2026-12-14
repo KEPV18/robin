@@ -123,7 +123,14 @@ class Speaker:
         vocab.update({ch:i for i,ch in enumerate(';:,.!?',1)})
         vocab.update(dict(zip(' ɑɐɒæɔðʤəɚɛɜɡɪŋθɹɾʃʧʊʌʒʔˈˌːᵻ',
                               [16,69,70,71,72,76,81,82,83,85,86,87,92,102,112,119,123,125,131,133,135,138,147,148,156,157,158,177])))
-        ids = [vocab[ch] for ch in ipa if ch in vocab][:500]
+        ids = [vocab[ch] for ch in ipa if ch in vocab]
+        if len(ids)>500:
+            # Split only when the actual phoneme sequence exceeds the model limit.
+            mid=len(line)//2
+            cut=min((i for i,ch in enumerate(line) if ch.isspace() and i),key=lambda i:abs(i-mid),default=mid)
+            if not cut:
+                raise ValueError('Unsupported speech token')
+            return 24000,self._render(line[:cut])[1]+self._render(line[cut:].strip())[1]
         if not ids:
             return 24000,b''
         audio = self.model.run(None, {'tokens':np.array([[0,*ids,0]],dtype='int64'),
@@ -178,10 +185,18 @@ def address_preferences():
 
 def speech_chunks(text):
     text=spoken_address(text,address_preferences())
-    import textwrap
     plain=re.sub(r'```[\s\S]*?```|https?://\S+|[*#_`]', '', text)
-    for sentence in re.split(r'(?<=[.!?؟])\s+|\n+',plain):
-        yield from textwrap.wrap(sentence,110)
+    plain=' '.join(plain.split())
+    for sentence in re.split(r'(?<=[.!?؟])\s+',plain):
+        while len(sentence)>360:
+            cuts=[m.end() for m in re.finditer(r'[,،;؛:]\s+',sentence[:360]) if m.end()>140]
+            cut=cuts[-1] if cuts else sentence.rfind(' ',0,360)
+            if cut<=0:
+                cut=360
+            yield sentence[:cut].strip()
+            sentence=sentence[cut:].strip()
+        if sentence:
+            yield sentence
 
 
 class Playback:
@@ -195,33 +210,51 @@ class Playback:
 
     def play(self,speaker,text):
         import numpy as np
+        from concurrent.futures import ThreadPoolExecutor
+        pool=ThreadPoolExecutor(max_workers=1)
         try:
-            for line in speech_chunks(text):
-                if self.cancelled.is_set():
-                    return
-                rate,pcm=speaker.render(line)
-                if not pcm or self.cancelled.is_set():
-                    continue
-                source=np.frombuffer(pcm,dtype='<i2').astype('f')/32768
-                ref=np.interp(np.arange(0,len(source),rate/16000),np.arange(len(source)),source).astype('f')
-                self.reference=(time.monotonic(),np.pad(ref,(2560,2560)))
-                with subprocess.Popen(['pw-play','--latency=40ms','--raw','--rate='+str(rate),
-                                       '--channels=1','--format=s16','-'],stdin=subprocess.PIPE) as player:
-                    self.player=player
+            lines=iter(speech_chunks(text))
+            first=next(lines,None)
+            if first is None:
+                return
+            audio=speaker.render(first)
+            if self.cancelled.is_set():
+                return
+            with subprocess.Popen(['pw-play','--latency=40ms','--raw','--rate=24000',
+                                   '--channels=1','--format=s16','-'],stdin=subprocess.PIPE) as player:
+                self.player=player
+                try:
+                    tail=np.zeros(16000,dtype='f')
+                    while not self.cancelled.is_set():
+                        line=next(lines,None)
+                        upcoming=pool.submit(speaker.render,line) if line else None
+                        rate,pcm=audio
+                        samples=np.frombuffer(pcm,dtype='<i2')
+                        if samples.size:
+                            if rate!=24000:
+                                samples=np.interp(np.arange(0,len(samples),rate/24000),
+                                                  np.arange(len(samples)),samples).astype('<i2')
+                            ref=np.interp(np.arange(0,len(samples),1.5),np.arange(len(samples)),samples).astype('f')/32768
+                            self.reference=(time.monotonic()-1,np.concatenate((tail,ref,np.zeros(2560,dtype='f'))))
+                            tail=np.concatenate((tail,ref))[-16000:]
+                            player.stdin.write(samples.tobytes())
+                            player.stdin.flush()
+                        if upcoming is None:
+                            break
+                        audio=upcoming.result()
                     if self.cancelled.is_set():
                         player.terminate()
-                        return
-                    try:
-                        player.communicate(pcm,timeout=90)
-                    except subprocess.TimeoutExpired:
-                        player.kill()
-                        raise
-                    if player.returncode and not self.cancelled.is_set():
+                    player.stdin.close()
+                    if player.wait(timeout=5) and not self.cancelled.is_set():
                         raise IOError('speaker')
+                finally:
+                    if player.poll() is None:
+                        player.kill()
         except Exception as exc:
             if not self.cancelled.is_set():
                 self.error=type(exc).__name__
         finally:
+            pool.shutdown(wait=False,cancel_futures=True)
             self.done.set()
 
     def clean(self,samples):
