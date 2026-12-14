@@ -47,3 +47,7 @@ activity-state.json
 __pycache__/
 *.pyc
 .venv/
+
+google_token.json
+google_oauth_pending.json
+*oauth*client*.json

@@ -57,3 +57,32 @@ with TemporaryDirectory() as home:
         assert run(dict(action='disconnect',target='drive'))['disconnected']
         assert not run({'action':'status'})['calendar']
     print('Simulated Google consent, partial grants, private storage and grouped disconnection passed.')
+
+    import accounts
+    config=json.loads(fixture.read_text())
+    config['installed']['redirect_uris']=['http://localhost:1']
+    fixture.write_text(json.dumps(config))
+    old=Path(home)/'previous.json'
+    email_scope=accounts.prefix+'gmail.modify'
+    old.write_text(json.dumps({**config['installed'],'refresh_token':'fixture','scopes':[email_scope]}))
+    request.update(target='gmail')
+    with patch.object(accounts,'previous_signin',old), \
+            patch('google_auth_oauthlib.flow.InstalledAppFlow.run_local_server') as browser, \
+            patch.object(Credentials,'refresh',autospec=True) as refresh, \
+            patch('googleapiclient.discovery.build') as build:
+        assert accounts.options(fixture)=={'fixed':True,'available':['gmail']}
+        assert 'error' in run(request)
+        browser.assert_not_called()
+        refresh.assert_not_called()
+        request.update(reuse=True)
+        profile=build.return_value.users.return_value.getProfile
+        profile.return_value.execute.side_effect=RuntimeError()
+        assert 'error' in run(request) and not grant('gmail').exists()
+        profile.return_value.execute.side_effect=None
+        assert 'message' in run(request)
+        profile.assert_called_with(userId='me',fields='historyId')
+        assert refresh.call_args.args[0].scopes==[email_scope]
+        assert not grant('gmail_alerts').exists()
+        assert run(dict(action='disconnect',target='gmail'))['disconnected']
+        assert old.exists()
+    print('Fixed redirect guarded. Simulated reuse, Gmail verification, failures and disconnect passed.')

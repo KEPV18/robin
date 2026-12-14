@@ -566,6 +566,7 @@
     section('GMAIL · READ ONLY');
     panelContent().append(el('p','Check new inbox messages every two minutes while Robin is running. Keep up to 40 senders, subjects and short previews locally. No replies or read receipts.'));
     if(info.mailProblem) panelContent().append(el('p',info.mailProblem));
+    button('Gmail account settings',()=>openPanel('security'));
     button(info.connected?'Disconnect Gmail alerts':'Connect Gmail alerts',async()=>{
       const result=await desktop.account(info.connected?'disconnect':'connect','gmail_alerts');
       if(result?.error) return note(result.error);
@@ -648,6 +649,38 @@
     query.focus();
   }
 
+  let gmailPending=false;
+  async function signInGmail(){
+    const explain=(en,ar)=>{
+      const text=coach||english?en:ar;
+      setTranscript(text);desktopReply(text,false);
+      const feedback=$('gmailFeedback');
+      if(feedback)feedback.textContent=text;
+    };
+    if(gmailPending)return;
+    gmailPending=true;
+    try{
+      const status=await desktop.account('status');
+      if(!status || status.error || !('gmail' in status))
+        return explain('Could not check Gmail. Restart Robin and try again.','مش قادرة اتحقق من جيميل. اقفل روبن وافتحه تاني.');
+      if(status.gmail)return explain('Gmail already has a saved connection.','في ربط محفوظ لجيميل بالفعل.');
+      if(!await desktop.account('client'))return explain('Google setup is missing. Open Advanced setup in the Google panel.','إعداد جوجل ناقص. افتح Advanced setup في لوحة جوجل.');
+      explain('I’ll start Gmail setup. Review the sign-in request.','هبدأ ربط جيميل. راجع طلب الدخول ووافق لو مناسب.');
+      const result=await desktop.account('connect','gmail');
+      if(!result||result.error){
+        explain(result?.error||'Sign-in cancelled.','الربط ما تمش. راجع رسالة جوجل وحاول تاني.');
+        if(result?.error && $('gmailFeedback'))$('gmailFeedback').textContent=result.error;
+        return;
+      }
+      if(!(await desktop.account('status'))?.gmail)
+        return explain('Gmail connection could not be confirmed.','ماقدرتش أتأكد من الربط.');
+      explain('Gmail is connected. I will ask before using it.','جيميل اتربط. هطلب إذنك قبل ما استخدمه.');
+      if(lastPanel==='security')refreshPanel();
+    }catch{
+      explain('Google sign-in failed. Retry from Google settings.','تعذر تسجيل الدخول. حاول تاني من إعدادات جوجل.');
+    }finally{gmailPending=false;}
+  }
+
   async function runPrompt(prompt, uncertain = [], spoken = false, supplied = false) {
     if (!prompt) return;
     const originalPrompt = prompt;
@@ -658,9 +691,17 @@
         }
         if(waitingInput && (/^https?:/.test(prompt) || (waitingInput.kind==='tasks' && /[0-9٠-٩]/.test(prompt)))) return submitInput(prompt);
         if(waitingInput) closeInput();
-        if(assistant.googleSetup(prompt)){
-          openPanel('security');
-          const reply=coach||english?'Choose your services, then press Connect with Google. Approve access in your browser.':'اختار الخدمات واضغط Connect with Google، وبعدها وافق من المتصفح.';
+        const setup=assistant.accountIntent(prompt);
+        if(setup){
+          openPanel(setup==='alerts'?'activity':'security');
+          if(setup==='gmail')return signInGmail();
+          const messages={
+            google:['Choose the services you want, then press Connect with Google.','اختار الخدمات واضغط Connect with Google.'],
+            email:['Is your email Gmail? If so, press Connect Gmail.','بريدك جيميل؟ لو جيميل اضغط Connect Gmail.'],
+            offer:['Use Connect Gmail to sign in with Google.','اضغط Connect Gmail عشان تسجل دخول بجوجل.'],
+            alerts:['Press Connect Gmail alerts to enable inbox notifications.','اضغط Connect Gmail alerts لتفعيل تنبيهات البريد.']
+          };
+          const reply=messages[setup][coach||english?0:1];
           setTranscript(reply);desktopReply(reply,spoken);return;
         }
         const seconds=assistant.duration?.(prompt);
@@ -1289,7 +1330,7 @@
     if (key === 'security') {
       section('GOOGLE ACCOUNT');
       if(!desktop)return note('Open the desktop app to connect accounts.');
-      const [status,client]=await Promise.all([desktop.account('status'),desktop.account('client')]);
+      const [status,client,options]=await Promise.all([desktop.account('status'),desktop.account('client'),desktop.account('options')]);
       if(epoch!==historyEpoch)return;
       if(!status || status.error)return note(status?.error||'Restart the desktop app to load connections.');
       const labels={gmail:'Gmail · read, modify and send',drive:'Drive · manage files',calendar:'Calendar · manage events',
@@ -1299,17 +1340,28 @@
       const block=panelContent();
       const feedback=el('p');
       feedback.setAttribute('role','status');
-      block.append(el('p',client?'Desktop client found. Select services and approve access in your browser.':'Select services, then choose a Google Desktop OAuth client JSON. Enable each API in your Google Cloud project.'));
+      if(!status.gmail)button('Connect Gmail',signInGmail,'primary');
+      else block.append(el('p','Gmail · saved connection'));
+      const mailFeedback=el('p',gmailPending?'Waiting for Google sign-in…':'');
+      mailFeedback.id='gmailFeedback';mailFeedback.setAttribute('role','status');block.append(mailFeedback);
+      block.append(el('p',client?'For Gmail, sign in above. For other services, select them below and press Connect with Google.':'No desktop configuration found. Open Advanced setup below.'));
       block.append(el('p','Robin asks before each account action. Approved results go to your model. Services linked together disconnect together.'));
       const connect=button('Connect with Google',()=>link('connect'),'primary');
+      if(options?.fixed && options.available?.length){
+        block.append(el('p','Saved sign-in available for '+options.available.filter(id=>id!=='gmail_alerts').join(', ')+'. Approve reuse inside Robin.'));
+        button('Select available services',()=>{for(const [id,box] of choices)box.checked=options.available.includes(id);});
+      }
       const select=button('Select common services',()=>{
-        for(const [id,box] of choices)box.checked=['gmail','calendar','drive','docs','sheets','slides','tasks','people'].includes(id);
+        for(const [id,box] of choices)box.checked=['gmail','calendar','drive','docs','sheets','slides','tasks','people'].includes(id)&&(!options?.fixed||options.available.includes(id));
       });
       const all=button('Select all available services',()=>{
         for(const [,box] of choices)box.checked=true;
         feedback.textContent='Some services require an eligible Workspace account. If sign-in fails, select common services or a smaller group.';
       });
-      if(client)button('Use a different client JSON',()=>link('choose'));
+      const advanced=el('details');
+      advanced.append(el('summary','Advanced setup'));
+      button('Choose a different OAuth client file',()=>link('choose'),'module',advanced);
+      block.append(advanced);
       block.append(feedback);
       let busy=false;
       async function link(action,id){
@@ -1317,7 +1369,7 @@
         const target=id||choices.filter(([,box])=>box.checked).map(([key])=>key);
         if(!target.length){feedback.textContent='Choose at least one service below.';return;}
         busy=true;connect.disabled=select.disabled=all.disabled=true;
-        feedback.textContent=action==='disconnect'?'Disconnecting…':'Complete sign-in in your browser within two minutes…';
+        feedback.textContent=action==='disconnect'?'Disconnecting…':'Review the sign-in request…';
         try{
           const result=await desktop.account(action,target);
           if(result?.error || !result || id==='github' && result.message){

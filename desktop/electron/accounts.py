@@ -62,7 +62,49 @@ def grant(service):
     return root / (service+'.json')
 
 
-def connect(client, selected):
+previous_signin=Path.home()/'.hermes/google_token.json'
+prefix='https://www.googleapis.com/auth/'
+
+
+def prior_grant(config):
+    try:
+        old=json.loads(previous_signin.read_text())
+        if (old.get('client_id')==config['client_id'] and old.get('client_secret')==config['client_secret']
+                and old.get('token_uri')=='https://oauth2.googleapis.com/token' and old.get('refresh_token')):
+            return old
+    except (OSError, ValueError, KeyError):
+        pass
+    return {}
+
+
+def options(client):
+    if not client:
+        return {'missing':True}
+    config=json.loads(Path(client).read_text()).get('installed',{})
+    fixed='http://localhost:1' in config.get('redirect_uris',[])
+    if not fixed:
+        return {'fixed':False}
+    scopes=prior_grant(config).get('scopes',[])
+    return {'fixed':True,'available':[s for s,(_,scope) in services.items() if prefix+scope in scopes]}
+
+
+def reuse(config,scopes):
+    from google.oauth2.credentials import Credentials
+    from google.auth.transport.requests import Request
+    from google.auth.exceptions import RefreshError
+    old=prior_grant(config)
+    if not set(scopes).issubset(old.get('scopes',[])):
+        raise ValueError()
+    creds=Credentials(None,refresh_token=old['refresh_token'],token_uri='https://oauth2.googleapis.com/token',
+                      client_id=config['client_id'],client_secret=config['client_secret'],scopes=scopes)
+    try:
+        creds.refresh(Request())
+    except RefreshError:
+        return None
+    return creds
+
+
+def connect(client, selected, use_previous=False):
     from google_auth_oauthlib.flow import InstalledAppFlow
     if not selected or any(s not in services for s in selected) or len(set(selected))!=len(selected):
         raise ValueError()
@@ -75,14 +117,28 @@ def connect(client, selected):
             or config.get('token_uri')!='https://oauth2.googleapis.com/token'
             or not config.get('client_id') or not config.get('client_secret')):
         return {'error':'Choose a Google OAuth client JSON of type Desktop app.'}
-    scopes=['https://www.googleapis.com/auth/'+services[s][1] for s in selected]
-    flow=InstalledAppFlow.from_client_config({'installed':config},scopes,autogenerate_code_verifier=True)
-    creds=flow.run_local_server(host='127.0.0.1',port=0,timeout_seconds=120,
-        authorization_prompt_message=None,prompt='consent select_account',
-        success_message='Google sign-in received. Return to Robin to check the result.')
+    scopes=[prefix+services[s][1] for s in selected]
+    if use_previous:
+        creds=reuse(config,scopes)
+        if not creds:
+            return {'error':'The saved Google sign-in was rejected. Use Advanced setup with a new Desktop OAuth client.'}
+    else:
+        if 'http://localhost:1' in config.get('redirect_uris',[]):
+            return {'error':'This client has a fixed redirect. Use the saved sign-in or choose a new Desktop OAuth client in Advanced setup.'}
+        flow=InstalledAppFlow.from_client_config({'installed':config},scopes,autogenerate_code_verifier=True)
+        creds=flow.run_local_server(host='127.0.0.1',port=0,timeout_seconds=120,
+            authorization_prompt_message=None,prompt='consent select_account',
+            success_message='Google sign-in received. Return to Robin to check the result.')
     granted=creds.granted_scopes if creds.granted_scopes is not None else creds.scopes
     if not creds.refresh_token or not set(scopes).issubset(granted or []):
         return {'error':'Missing permissions or offline access. Try fewer services and approve each selected permission.'}
+    if 'gmail' in selected or 'gmail_alerts' in selected:
+        from googleapiclient.discovery import build
+        try:
+            build('gmail','v1',credentials=creds,static_discovery=True).users().getProfile(
+                userId='me',fields='historyId').execute()
+        except Exception:
+            return {'error':'Gmail verification failed. Check the network, Gmail API and account permissions. Nothing was connected.'}
     if any(grant(s).exists() for s in selected):
         return {'error':'Connections changed. Refresh and try again.'}
     target=grant(selected[0]) if len(selected)==1 else root/('group-'+'+'.join(sorted(selected))+'.json')
@@ -96,6 +152,8 @@ def run(data):
     action = data["action"]
     service = data.get("target")
     github = root / "gh"
+    if action=='options':
+        return options(data.get('client'))
     if action == "status":
         return {s: grant(s).stem[6:] if grant(s).name.startswith('group-') else grant(s).exists() for s in services} | {
             "github": (github / "hosts.yml").exists()}
@@ -132,7 +190,7 @@ def run(data):
             return {"error": "GitHub request failed. Check permissions, path and sign-in."}
         return {"result": result.stdout[:10000], "truncated": len(result.stdout) > 10000}
     if action=='connect':
-        return connect(data['client'],service if isinstance(service,list) else [service])
+        return connect(data['client'],service if isinstance(service,list) else [service],data.get('reuse') is True)
     version, scope = services[service]
     path = grant(service)
     cursor=root/'inbox-since'

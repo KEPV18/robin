@@ -6,6 +6,8 @@
     return null;
   }
   function greeting(text){
+    if(/(?:good morning|صباح الخير|صباح الفل).{0,55}(?:\breport\b|briefing|ملخص|تقرير|شغل امبارح)|^(?:what(?:'s| is)|show me|give me|read) (?:my |the )?morning (?:report|briefing)/i.test(text)
+       && !/\b(?:schedule|translate|send|write|email)\b|ابعت|ترجم|جدول/i.test(text))return true;
     return /^(?:(?:hi|hey)[, ]+)?(?:good morning|morning|صباح الخير|صباح الفل|صباح النور)(?:[,، ]+(?:يا )?(?:robin|روب[يى]?ن))?[!?.،]*$/i.test(text.trim());
   }
   function followup(kind,prompt,value){
@@ -61,10 +63,26 @@
     const seconds=Number(m[1])*(/^(h|سا)/i.test(m[2])?3600:/^(m|د)/i.test(m[2])?60:1);
     return seconds>0 && seconds<=86400?seconds:null;
   }
-  function googleSetup(text){
-    const value=text.trim().toLowerCase();
-    if(/(?:disconnect|unlink|revoke|don't|do not|افصل|الغي|مش عايز|متربط|إلغاء|https?:)/.test(value))return false;
-    return /(?:\b(?:link|connect|authori[sz]e|set up|sign in|grant|give|access)\b|اربط|إربط|وصلي?|ربط|صلاحيات|اكسس|أكسس|توصيل|اوصل|أوصل|شبك).{0,65}(?:\bgoogle\b|\bgmail\b|جوجل|غوغل|جيميل)|(?:google account|جوجل اكونت|حساب جوجل).{0,32}(?:settings|permissions|access|صلاحيات|اربط)|(?:open|show|افتح|وريني).{0,22}(?:google settings|google connections|google account settings|إعدادات جوجل|اعدادات جوجل)/i.test(value);
+  function accountIntent(text){
+    const v=text.toLowerCase().normalize('NFKC').replace(/[\u064b-\u065f\u0640]/g,'').replace(/[أإآ]/g,'ا')
+      .replace(/\bg[ -]?mail\b|جي\s?ميل|جى\s?ميل|جمايل/g,' gmail ').replace(/\s+/g,' ').trim();
+    if(/\b(?:disconnect|unlink|revoke|remove|never|without|don't|not|stop|send|forward|search|translate)\b|افصل|الغي|مش عايز|متربط|ما تربط|الغاء|https?:|ابحث|ترجم|ابعت|ارسل/.test(v))return null;
+    const gmail=/\bgmail\b/.test(v);
+    const mail=/\be[ -]?mail\b|ايميل|بريد/.test(v);
+    const google=/\bgoogle\b|جوجل|غوغل/.test(v);
+    if(!gmail&&!mail&&!google)return null;
+    const setup=/\b(?:connect|reconnect|authori[sz]e|set up|sign in|log in|link|sync)\b|اربط|ربط|وصلي?|توصيل|اوصل|شبك|سجل دخول/.test(v);
+    const access=/\b(?:give|giving|grant|allow|provide|get|need|want)\b.{0,55}\b(?:access|permission)\b|(?:access|permission) (?:to|on) my|صلاحيات|اكسس|اديك|اديكي/.test(v);
+    const settings=/settings|connections|permissions|اعدادات|\b(?:is|already)\b.{0,42}\bconnected\b|متوصل|مربوط/.test(v);
+    if(!setup&&!access&&!settings)return null;
+    if(gmail && /\balerts?\b|تنبيه|اشعارات/.test(v))return 'alerts';
+    if(gmail && !/calendar|drive|sheets|docs|تقويم|درايف/.test(v)){
+      const explicit=setup||/\b(?:give|grant|allow|giving|provide)\b.{0,40}\b(?:access|permission)\b|اديك|اديكي/.test(v);
+      return explicit&&!settings&&!/\b(?:how|where|can i|could i|why|if)\b|ازاي|فين|كيف|ليه|[?؟]/.test(v)?'gmail':'offer';
+    }
+    if(mail&&!google&&!gmail)return 'email';
+    return 'google';
   }
-  root.robinAssistant={googleSetup,duration,requestKind,greeting,followup,checklist};
+  function googleSetup(text){return Boolean(accountIntent(text));}
+  root.robinAssistant={accountIntent,googleSetup,duration,requestKind,greeting,followup,checklist};
 })(globalThis);

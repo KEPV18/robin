@@ -20,7 +20,8 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
       async account(action,target){
         if(action==='status')return {gmail:false,drive:false,keep:false,github:false};
         if(action==='client')return true;
-        accounts.push([action,...target]);return {message:'ok'};
+        if(action==='options')return {fixed:true,available:['gmail','drive']};
+        accounts.push([action,...(Array.isArray(target)?target:[target])]);return {message:'ok'};
       },
       async history(id){return id?[{role:'user',at:1,text:'Earlier prompt'}]:[{id:'old-session',at:1,title:'Past session'}];},
       subscribe(state,command){changeState=state;receive=command;},
@@ -55,6 +56,11 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   controls.find(item=>item.textContent==='Select common services').click();
   await controls.find(item=>item.textContent==='Connect with Google').click();
   assert.deepEqual(accounts,[['connect','gmail','drive']]);
+  receive({text:'Connect my Gmail please'});
+  await tick();
+  assert.deepEqual(accounts.at(-1),['connect','gmail']);
+  assert.match(audio.at(-1).say,/could not be confirmed/);
+  assert.equal(jobs.length,0);
   receive({text:'Open Google.'});
   await tick();
   assert.deepEqual(urls,['https://google.com']);

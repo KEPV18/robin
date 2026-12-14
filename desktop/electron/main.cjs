@@ -414,9 +414,11 @@ async function start(){
   ipc('history',id=>helper('history.py',{id}));
   const googleClient=()=>[path.join(profile,'google_client_secret.json'),
     path.join(app.getPath('home'),'.hermes/google_client_secret.json')].find(f=>fs.existsSync(f));
+  let connecting=false;
   ipc('account',async(action,target)=>{
     if(action==='status') return account({action});
     if(action==='client') return Boolean(googleClient());
+    if(action==='options')return account({action,client:googleClient()});
     const chooseFile=action==='choose';
     if(chooseFile) action='connect';
     if(!['connect','disconnect'].includes(action)) return;
@@ -427,14 +429,39 @@ async function start(){
     const req={action,target};
     if(action==='connect' && target!=='github'){
       req.client=chooseFile?null:googleClient();
-      if(!req.client){
+      if(!req.client && !chooseFile)return {error:'Google desktop configuration missing. Use Advanced setup in Google settings to import a Desktop OAuth client.'};
+      if(chooseFile){
         const choice=await dialog.showOpenDialog(win,{title:'Choose a Google Desktop OAuth client JSON',
           defaultPath:app.getPath('downloads'),properties:['openFile'],filters:[{name:'OAuth',extensions:['json']}]});
         if(choice.canceled) return;
         req.client=choice.filePaths[0];
       }
     }
-    const result=await account(req);
+    if(action==='connect' && connecting)return {error:'Finish the open sign-in first.'};
+    if(action==='connect')connecting=true;
+    let result;
+    try{
+      if(req.client && !chooseFile){
+        const info=await account({action:'options',client:req.client});
+        if(info.error)return info;
+        if(info.fixed){
+          const missing=list.filter(service=>!info.available.includes(service));
+          if(missing.length)return {error:'Saved Google access does not cover '+missing.join(', ')+'. Select available services or use a new Desktop OAuth client in Advanced setup.'};
+          if(!win.isVisible())return {error:'Show Robin to approve sign-in.'};
+          const accepted=await permissions.ask({
+            title:'Use your existing Google sign-in?',
+            detail:list.join(', '),
+            explanation:target==='gmail_alerts'?'Enable read-only Gmail previews every two minutes. Disconnect in Updates.':
+              'Verify your previous Google authorization and save access locally. Robin enables only these services and asks before each account action. No inbox alerts are enabled.',
+            confirm:'Use existing sign-in'
+          },win);
+          if(!accepted)return {error:'Sign-in cancelled. No services added.'};
+          req.reuse=true;
+        }
+      }
+      result=await account(req);
+    }
+    finally{if(action==='connect')connecting=false;}
     if(target==='gmail_alerts' && !result.error){alerts.resetMail();void alerts.poll();}
     return result;
   });

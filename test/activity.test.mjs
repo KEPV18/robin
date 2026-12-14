@@ -66,3 +66,15 @@ test('Google setup phrases open account settings, not a search or a consent gran
   for(const text of ['Connect my Google account','اربطي حساب جوجل','وصلي حسابي بجوجل','ازاي اوصلك بجوجل اكونت','Give Robin access to my Google account','Open Google settings']) assert.ok(googleSetup(text),text);
   for(const text of ['Open Google','افتح جوجل','Disconnect Google','Search Google for news','Check my Gmail','افصلي جوجل']) assert.ok(!googleSetup(text),text);
 });
+test('spoken account requests distinguish consent from mail content and service status',()=>{
+  const intent=globalThis.robinAssistant.accountIntent;
+  assert.equal(intent('Please give you access to my G mail account.'),'gmail');
+  assert.equal(intent('عايز اوصلك بالجيميل'),'gmail');
+  assert.equal(intent('اربط حساب الجي ميل'),'gmail');
+  assert.equal(intent('Can I give access to my email?'),'email');
+  assert.equal(intent('Is Gmail connected?'),'offer');
+  assert.equal(intent('Connect Gmail alerts'),'alerts');
+  for(const t of ['send a link via Gmail','unlink my Gmail','ابعت لينك الجيميل','Open Gmail','Search for Gmail setup'])assert.equal(intent(t),null);
+  assert.equal(greeting('Okay, good morning, can I get my report?'),true);
+  assert.equal(greeting('صباح الخير فين تقرير امبارح'),true);
+});
