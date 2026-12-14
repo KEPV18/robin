@@ -4,7 +4,7 @@ APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DATA="${ROBIN_DATA:-$HOME/.local/share/robin}"
 PROFILE="${ROBIN_AGENT_HOME:-$DATA/agent}"
 BIN="$HOME/.local/bin/robin"
-ICON="$HOME/.local/share/icons/robin.svg"
+ICON="$HOME/.local/share/icons/robin-violet.png"
 DESKTOP="$HOME/.local/share/applications/robin.desktop"
 
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/icons" "$HOME/.local/share/applications"
@@ -92,7 +92,7 @@ xdg-open "$url" || show_failure "Open $url in your browser."
 LAUNCHER
 } > "$BIN"
 chmod 755 "$BIN"
-cp "$APP_DIR/desktop/robin.svg" "$ICON"
+cp "$APP_DIR/desktop/robin-violet.png" "$ICON"
 chmod 644 "$ICON"
 cat > "$DESKTOP" <<ENTRY
 [Desktop Entry]
@@ -108,6 +108,18 @@ Categories=Utility;
 StartupWMClass=ROBIN
 ENTRY
 chmod 644 "$DESKTOP"
+# Refresh existing Robin shortcuts without replacing custom launcher settings.
+desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || printf '%s' "$HOME/Desktop")"
+shortcut="$desktop_dir/robin.desktop"
+if [[ -f "$shortcut" && ! -L "$shortcut" ]] && grep -Fqx "Exec=\"$BIN\"" "$shortcut"; then
+  updated_shortcut="$(mktemp "$DESKTOP.XXXXXX")"
+  while IFS= read -r line; do
+    if [[ "$line" == Icon=* ]]; then line="Icon=$ICON"; fi
+    printf '%s\n' "$line"
+  done < "$shortcut" > "$updated_shortcut"
+  cat "$updated_shortcut" > "$shortcut"
+  rm "$updated_shortcut"
+fi
 if command -v update-desktop-database >/dev/null; then
   update-desktop-database "$HOME/.local/share/applications"
 fi

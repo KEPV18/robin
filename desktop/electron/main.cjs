@@ -323,7 +323,7 @@ function workspace(){
 }
 async function start(){
   win=new BrowserWindow({width:1300,height:830,minWidth:880,minHeight:600,show:!background,skipTaskbar:background,fullscreen:!background,autoHideMenuBar:true,
-    title:'Robin Agent',backgroundColor:'#0a0605',icon:path.join(__dirname,'../robin.svg'),
+    title:'Robin Agent',backgroundColor:'#140823',icon:path.join(__dirname,'../robin-violet.png'),
     webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,autoplayPolicy:'no-user-gesture-required',preload:path.join(__dirname,'preload.cjs')}});
   const wc=win.webContents;
   bindKeys(wc);
