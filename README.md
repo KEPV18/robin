@@ -187,7 +187,7 @@ OLLAMA_CONTEXT_LENGTH=64000 ollama serve         # the required length
 sh tools/get-voice.sh
 ```
 
-Six British voices: `bf_emma` (the default), `bf_isabella`, `bf_alice`, `bf_lily`. You can hear them before you choose in `docs/voice-bf_*.wav`, and all of them in one track in `docs/voice-audition.wav` along with the mixes.
+Four British voices: `bf_emma` (the default), `bf_isabella`, `bf_alice`, `bf_lily`. You can hear them before you choose in `docs/voice-bf_*.wav`, and all of them in one track in `docs/voice-audition.wav` along with the mixes.
 
 **Changing the voice:** the **Models** panel → `VOICE`. Eight choices by name, like the audition track: Emma, Isabella, Alice, Lily, and "Emma 70 + Isabella 30", "Emma 60 + Alice 40", "Emma 50 + Isabella 30 + Lily 20", "Alice 70 + Emma 30". The mix is a weighted blend of the voice vectors inside Kokoro, so it is generated like any other voice. What you choose is saved in `settings.json` and applies immediately with no restart, and it plays a sample of its voice so you can hear before you decide.
 
@@ -414,12 +414,13 @@ robin/
 ├── docs/                   pictures of the app running
 └── .env.example
 
+```
+
 ROBIN's own data (memory and skills) lives in ~/.local/share/robin/, not inside the project,
 so you can git pull without touching your memory.
 
 **If you have an old folder named `~/.local/share/friday`:** the first run moves its contents
 automatically into the new folder, and the old folder stays where it is - nothing gets deleted.
-```
 
 ## License
 
