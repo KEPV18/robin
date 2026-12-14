@@ -81,6 +81,15 @@ window.addEventListener('DOMContentLoaded',()=>{
   on('frame',frame=>{
     Object.assign(pane.style,{left:(frame.x-6)+'px',top:(frame.y-44)+'px',width:(frame.width+12)+'px',height:(frame.height+50)+'px'});
   });
+  on('sheetPoint',({cell,tab,gid,page})=>{
+    if(pane.dataset.location!==[tab,gid,page].join('/'))return;
+    const item=[...pane.querySelectorAll('[data-cell]')].find(el=>el.dataset.cell===cell);
+    if(!item)return;
+    pane.querySelector('.sheet-point')?.classList.remove('sheet-point');
+    item.classList.add('sheet-point');
+    item.scrollIntoView({block:'center',inline:'center'});
+    pane.querySelector('.sheet-note').textContent='Robin is pointing to '+cell+' · Read-only preview';
+  });
   on('sheetScroll',direction=>pane.querySelector('.sheet-grid')?.scrollBy(0,direction==='up'?-350:350));
   function dragHandle(node){
     node.classList.add('workspace-grip');
@@ -98,8 +107,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   }
   function sheetView(sheet,active,tools){
     const title=element(tools,'span','▦  '+sheet.title);
-    title.title='Google Sheets · Connected account · Drag to move';
-    dragHandle(title);
+    title.title='Google Sheets · Connected account';
     const select=element(tools,'select');
     select.setAttribute('aria-label','Worksheet');
     for(const tab of sheet.tabs){
@@ -141,14 +149,17 @@ window.addEventListener('DOMContentLoaded',()=>{
       for(let i=0;i<columns;i++){
         const cell=element(tr,'td',row[i]||'');
         cell.dir='auto';
+        cell.dataset.cell=String.fromCharCode(65+i)+(sheet.page*50+index+1);
       }
     });
   }
   on('tabs',({active,items,search,blocked,origin,sheet})=>{
+    pane.dataset.location=sheet?[active,sheet.gid,sheet.page].join('/'):'';
     bar.replaceChildren(); pane.replaceChildren();
     bar.hidden=!items.length;
     pane.hidden=!active;
-    document.body.classList.toggle('floating-view',!!active);
+    document.body.classList.toggle('floating-view',!!active&&!sheet);
+    document.body.classList.toggle('split-view',!!active&&!!sheet);
     document.body.classList.toggle('has-sites',!!items.length);
     button(bar,'ROBIN',()=>ipc.invoke('select',0),!active);
     for(const {id,title} of items){

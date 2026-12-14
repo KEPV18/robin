@@ -350,6 +350,16 @@ async function tool(req,client) {
   if(action==='open' && sheetLink(target))return openSheet(sheetLink(target),client);
   const sheet=tabs.get(tab)?.sheet;
   if(sheet && ['read','select','close','scroll','reload','back','forward','click'].includes(action)){
+    if(action==='click'){
+      const cell=String(target||'').trim().toUpperCase();
+      const match=/^([A-Z])([1-9]\d*)$/.exec(cell);
+      const row=match?Number(match[2])-1-sheet.page*50:-1;
+      if(row<0||row>=sheet.values.length||match[1].charCodeAt(0)-65>=Math.max(...sheet.values.map(r=>r.length)))
+        return {error:'Point to a cell in the current preview using its A1 address.'};
+      if(active!==tab)select(tab);
+      send('sheetPoint',{tab,gid:sheet.gid,page:sheet.page,cell});
+      return {pointedTo:cell};
+    }
     if(!['read','select','close','scroll'].includes(action))return {error:'Use the Sheets API for spreadsheet actions.'};
     const info=describe(req,tab,'Sheets preview');
     if(action==='read')info.explanation='Share up to 8,000 characters of the current preview with your selected model.';
@@ -357,7 +367,7 @@ async function tool(req,client) {
       return {error:'Denied or cancelled'};
     if(tabs.get(tab)?.sheet!==sheet)return {error:'The preview changed. Check the selected range.'};
     select(tab);
-    if(action==='read')return {range:sheet.area,untrusted:JSON.stringify(sheet.values).slice(0,8000),spreadsheetId:tabs.get(tab).ref.key};
+    if(action==='read')return {tab,range:sheet.area,pointer:'To show a cell while explaining, call click on this tab with the visible A1 address. This only highlights it.',untrusted:JSON.stringify(sheet.values).slice(0,8000),spreadsheetId:tabs.get(tab).ref.key};
     if(action==='close')close(tab);
     if(action==='scroll')send('sheetScroll',target==='up'?'up':'down');
     return {ok:true};

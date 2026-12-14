@@ -138,3 +138,7 @@ body.split-view:has(#sessionDock:not([hidden])) .hud-top-bar{top:65px}
 .sheet-grid thead th{top:0;z-index:1}
 .sheet-grid tr:hover{background:#ad80ff19}
 .sheet-grid p{padding:18px}
+body.split-view .workspace-pane{left:46vw!important;top:52px!important;width:calc(54vw - 8px)!important;height:calc(100vh - 60px)!important}
+body.split-view .page-tools{overflow-x:auto}
+body.split-view .sheet-point{background:#663494;color:white;outline:2px solid #edbaff;outline-offset:-2px}
+body.split-view .hud-whisper-wrap{max-height:30vh;overflow:auto}
