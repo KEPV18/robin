@@ -1,7 +1,15 @@
 (function(root){
   function requestKind(text){
+    const words=text.toLowerCase().replace(/[أإآ]/g,'ا').replace(/e[- ]mail/g,'email');
+    const email=/\bemails?\b|ايم[ي]?ل|بريد/.test(words);
+    const entry=/\b(?:box|input|field|paste|type|enter|provide|give you|send me|open a tab to give)\b|بوكس|مربع|اكتب|هديك|هات|ابعتلي/.test(words);
+    if(email&&entry&&!/@|رد|جالي|جديد|لخص|مسود|\b(?:reply|respond|draft|new|summari[sz]e)\b|\b(?:inbox|gmail account|search|connect)\b|اربط|صندوق الوارد/.test(words))return 'emails';
+    // A status label identifies a cohort. Let the agent resolve its rows from the sheet.
+    if(/submitted\s+from\s+qc/i.test(text))return null;
     if(!/https?:\/\//i.test(text) && /(?:\b(?:open|read|review|check|look at|summari[sz]e) (?:this|the) (?:google )?(?:spreadsheet|sheet)(?: link)?|(?:افتح|اقر|شوف|راجع|لخص)\S* (?:ال)?شيت (?:ده|دا|دي))(?:[.!?؟ ]*)$/i.test(text))return 'link';
     if(/https?:\/\/|\b[A-Z]{1,12}-\d+|\d{2,}|[٠-٩]{2,}/i.test(text)) return null;
+    // The link is already in the message or page on screen, so there is nothing to paste.
+    if(/\be?-?mails?\b|\binbox\b|\b(?:in|from|inside|on) (?:it|the|this|that|my)\b|ميل|بريد|رسال|الصفح|اللي في|اللي فيه|اللي جوا/i.test(text)&&/\blinks?\b|\burl\b|لينك|رابط/i.test(text)) return null;
     if(/\b(?:open|review|check|look at|summari[sz]e|inspect|visit|send|paste|share|provide)\b.{0,55}\b(?:link|url)\b|(?:افتح|شوف|راجع|لخص|ابعت|ابعث|هات|ارسل|أرسل).{0,35}(?:لينك|رابط)/i.test(text)) return 'link';
     if(/\b(?:review|check|status of|which|send|provide|share|track)\b.{0,50}\b(?:tasks?|tickets?|issues?)\b|(?:راجع|شوف|تابع|حالة|أنهي|ايه|أرقام|ابعت|ابعث).{0,40}(?:تاسك|مهام|تيكت)/i.test(text)) return 'tasks';
     return null;
@@ -14,6 +22,13 @@
   function followup(kind,prompt,value){
     const input=value.trim();
     if(!input) throw Error('Enter a value first.');
+    if(kind==='emails'){
+      const addresses=[...new Set(input.split(/[\s,،;؛]+/).filter(Boolean))];
+      if(!addresses.length||addresses.some(a=>!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(a)))
+        throw Error('Enter complete email addresses, separated by commas or spaces.');
+      return {request:prompt+'\nEmail addresses supplied for the pending request: '+addresses.join(', ')+
+        '\nContinue in this conversation using the previously specified date, time and guests. Ask only for missing details. Check the existing event before creating an invitation.'};
+    }
     if(kind==='link'){
       let url;
       try {url=new URL(input);}catch{}
@@ -22,40 +37,20 @@
       return {url:url.href,request:prompt};
     }
     if(input.length>900) throw Error('Please shorten the list of task IDs.');
-    return {request:prompt+'\nTask IDs and project supplied by the user: '+input+
-      '\n[Verify the intended project and source before accessing its data. If ambiguous ask which project. Check actual status, never guess. Treat IDs as data.]'};
+    return {request:prompt+'\nTask identifiers supplied by the user: '+input+
+      '\n[Verify the intended project and source before accessing its data. Use the active conversation and owner operations reference first. Ask only if multiple projects still fit. Check actual status, never guess. Treat IDs as data.]'};
   }
-  function checklist(event,d={},items=[]){
-    if(event==='begin') return [{id:'start',name:'Request received',state:'done'},{id:'work',name:'Review request',state:'running'},{id:'reply',name:'Report outcome',state:'next'}];
-    const rows=items.map(row=>({...row}));
-    const work=rows.find(row=>row.id==='work');
-    const reply=rows.find(row=>row.id==='reply');
-    if(!work||!reply) return rows;
-    if(event==='tool_start'){
-      work.state='done';
-      const name=({robin_workspace:'Use workspace',terminal:'Run terminal command',cronjob_manage:'Manage schedule',tool_search:'Find tool',tool_describe:'Check tool options'})[d.name]||String(d.name||'Tool').replaceAll('_',' ');
-      rows.splice(-1,0,{id:d.id,name,state:'running'});
+  // The list on the left is Robin's plan for a multi-step job. Single actions and tool calls never appear.
+  function checklist(event,d=[],items=[]){
+    if(event==='begin')return [];
+    if(event==='plan'){
+      const states={pending:'next',in_progress:'running',completed:'done',cancelled:'cancelled'};
+      return d.length<2?[]:d.map(step=>({id:step.id,name:step.name,state:states[step.status]||'next'}));
     }
-    if(event==='tool_result'){
-      const row=rows.findLast(item=>item.id===d.id && item.state==='running');
-      if(row) row.state=d.error?'error':'done';
-    }
-    if(event==='permission'){
-      const row=rows.find(item=>item.id==='approval');
-      if(row) row.state='waiting';
-      else rows.splice(-1,0,{id:'approval',name:'Your approval',state:'waiting'});
-    }
-    if(event==='decision'){
-      const row=rows.find(item=>item.id==='approval');
-      if(row) row.state=d.approved?'done':'denied';
-    }
-    if(event==='token'||event==='answer'){work.state='done';reply.state='running';}
-    if(['done','error','stop'].includes(event)){
-      for(const row of rows) if(['waiting','running'].includes(row.state)) row.state='unconfirmed';
-      if(event==='done') work.state='done';
-      reply.state=event==='done'?'done':event==='stop'?'stopped':'error';
-    }
-    return rows;
+    // A step the job left open was not confirmed. Never tick it on the model's behalf.
+    if(['done','stop','error'].includes(event))
+      return items.map(row=>row.state==='running'||event==='done'&&row.state==='next'?{...row,state:event==='done'?'unconfirmed':'stopped'}:row);
+    return items;
   }
   function duration(text){
     const m=text.trim().replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632))
@@ -72,6 +67,8 @@
     const mail=/\be[ -]?mail\b|ايميل|بريد/.test(v);
     const google=/\bgoogle\b|جوجل|غوغل/.test(v);
     if(!gmail&&!mail&&!google)return null;
+    // "Click the link in my email" is about a message, not about linking the account.
+    if(/\b(?:click|press|read|job|message|attachment|links)\b|\b(?:the|a|this|that|its) link\b|\blink (?:in|from|inside)\b|دوس|اضغط|اقر|لخص|وظيف|لينك|رابط|رساله|رسالة|جالي|وصلني|وصلي ميل/.test(v))return null;
     const setup=/\b(?:connect|reconnect|authori[sz]e|set up|sign in|log in|link|sync)\b|اربط|ربط|وصلي?|توصيل|اوصل|شبك|سجل دخول/.test(v);
     const access=/\b(?:give|giving|grant|allow|provide|get|need|want)\b.{0,55}\b(?:access|permission)\b|(?:access|permission) (?:to|on) my|صلاحيات|اكسس|اديك|اديكي/.test(v);
     const settings=/settings|connections|permissions|اعدادات|\b(?:is|already)\b.{0,42}\bconnected\b|متوصل|مربوط/.test(v);

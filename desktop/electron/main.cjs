@@ -1,5 +1,5 @@
 const {app, BrowserWindow, WebContentsView, ipcMain, dialog, session} = require('electron');
-const {bounds,sheetLink,describe,Permissions,navigation,AccessRules,permissionKey}=require('./workspace.cjs');
+const {destination,bounds,sheetLink,describe,Permissions,navigation,AccessRules,permissionKey}=require('./workspace.cjs');
 const {spawn,execFile} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -27,7 +27,6 @@ function reveal(){
   }
   win.focus();
 }
-const disabled = path.join(data, 'mic-off');
 const microphonePath=path.join(data,'microphone');
 let microphone=fs.existsSync(microphonePath)?fs.readFileSync(microphonePath,'utf8'):'';
 function sources(){
@@ -43,7 +42,7 @@ function sources(){
 const tabs = new Map();
 const searches = new Map();
 const clips=new Map();
-let speechOptions = {language:'en',coach:false,output:true,sensitivity:'near'};
+let speechOptions = {language:'auto',coach:false,output:true,sensitivity:'near'};
 let githubLogin;
 let win, worker, socket, active = 0, last = 0, serial = 0, voice = {state:'off'};
 app.setName('Robin Agent');
@@ -68,7 +67,9 @@ app.on('before-quit', () => {
 function send(channel, value) {
   if (win && !win.isDestroyed() && win.webContents.getURL() === home) win.webContents.send(channel, value);
 }
-let micMuted=fs.existsSync(disabled);
+// Every launch starts listening. Turning the mic off lasts for this session only.
+fs.rmSync(path.join(data,'mic-off'),{force:true});
+let micMuted=false;
 function state(d) { voice = {...d,muted:micMuted}; send('voice', voice); }
 function stopVoice() {
   const child = worker;
@@ -152,13 +153,10 @@ function update() {
   const url=tabs.get(active)?.webContents?.getURL();
   send('tabs',{active,sheet:tabs.get(active)?.sheet,origin:webURL(url)?new URL(url).origin:'',search:!!search,blocked:search?.blocked,items:[...tabs].map(([id,v])=>({id,title:titleOf(v).slice(0,36)}))});
 }
-let offset={x:0,y:0};
 function size() {
   githubLogin?.resize();
   const [width,height] = win.getContentSize();
-  const frame=bounds(width,height,offset);
-  tabs.get(active)?.setBounds?.(frame);
-  if(active)send('frame',frame);
+  tabs.get(active)?.setBounds?.(bounds(width,height));
 }
 function select(id) {
   if (id && !tabs.has(id)) return;
@@ -299,6 +297,15 @@ function navigate({action,id,site}) {
   }
   return '';
 }
+// The owner's own Brave, with its saved sign-ins. Robin opens pages there but cannot read them.
+function brave(url){
+  if(!webURL(url))return Promise.resolve({error:'Invalid site.'});
+  return new Promise(resolve=>{
+    const child=spawn('brave',[new URL(url).href],{detached:true,stdio:'ignore'});
+    child.once('error',()=>resolve({error:'Brave could not be started.'}));
+    child.once('spawn',()=>{child.unref();resolve({openedIn:'Brave',note:'Opened in the owner\'s Brave. Robin cannot read that window.'});});
+  });
+}
 function helper(script,request) {
   return new Promise(resolve=>{
     const p=spawn(path.join(__dirname,'../../runtime/venv/bin/python'),['-I',path.join(__dirname,script)],
@@ -313,6 +320,34 @@ function helper(script,request) {
   });
 }
 function account(request){return helper('accounts.py',request);}
+// Follow a link from the open message, then hand back what the page says. Both steps use the usual web rules.
+async function visit(url,client){
+  const opened=await tool({action:'open',target:url},client);
+  if(!opened.tab||opened.sheet)return opened;
+  const wc=tabs.get(opened.tab)?.webContents;
+  const end=Date.now()+45000;
+  let before=-1,loaded=Date.now(),retries=0;
+  while(wc&&!wc.isDestroyed()&&Date.now()<end){
+    await new Promise(resolve=>setTimeout(resolve,900));
+    const text=await wc.executeJavaScript('document.body?document.body.innerText.slice(0,4000):""').catch(()=>'');
+    if(wc.isLoading())continue;
+    // Some mail trackers check a link first and ask for it to be opened again.
+    if(text.length<700&&/temporary redirect|link you clicked is being verified|try the original link/i.test(text)){
+      if(retries>=2)break;
+      if(Date.now()-loaded>4000){retries++;loaded=Date.now();wc.loadURL(retries===2&&destination(url)||url).catch(()=>{});}
+      continue;
+    }
+    if(text.length>200&&text.length===before)break;
+    if(Date.now()-loaded>14000)break;
+    before=text.length;
+  }
+  const page=await tool({action:'read',tab:opened.tab},client);
+  return {tab:opened.tab,...page,note:'The page is open on screen. If it asks for a sign-in, the owner signs in there, then use action read on this tab.'};
+}
+const mail=require('./mail.cjs').mailbox({account,visit,show:state=>{
+  if(state&&active)select(0);
+  send('mail',state);
+}});
 async function screenPreview(client) {
   // Capture only after the user has agreed to a local preview.
   await new Promise(resolve=>setTimeout(resolve,300));
@@ -344,10 +379,25 @@ function deviceInfo(){
   return info;
 }
 async function tool(req,client) {
+  if(req.action==='plan'){
+    if(Array.isArray(req.items))send('plan',req.items);
+    return {ok:true};
+  }
   if(githubLogin?.busy())return {error:'Finish GitHub sign-in before using desktop tools.'};
   if(!win.isVisible()) return {error:'Open Robin to review this action.'};
   const {action,target,tab=last}=req;
-  if(action==='open' && sheetLink(target))return openSheet(sheetLink(target),client);
+  if(action==='open' && req.method!=='brave' && sheetLink(target))return openSheet(sheetLink(target),client);
+  if(action==='mail'){
+    // Pointing and drafting only change what the owner sees. Reading shares mail with the model.
+    if(['inbox','open','read'].includes(req.method) && !await permissions.ask({title:'Read your Gmail?',
+      detail:[req.method,target].filter(Boolean).join(' · ').slice(0,300),
+      explanation:'The message opens in Robin and its text is shared with your selected model.'},client,'Google · gmail · mail.read'))
+      return {error:'Denied or cancelled'};
+    if(client.destroyed)return {error:'Cancelled'};
+    return mail.tool(req,client);
+  }
+  if(action==='google' && target==='gmail' && /\.send$/.test(req.method||''))
+    return {error:'Use action mail with method draft. The owner reviews every message in Robin before it is sent.'};
   const sheet=tabs.get(tab)?.sheet;
   if(sheet && ['read','select','close','scroll','reload','back','forward','click'].includes(action)){
     if(action==='click'){
@@ -380,11 +430,10 @@ async function tool(req,client) {
   if(!info || info.detail.length>3000) return {error:'Invalid action or request too long'};
   if(pageAction && !permissions.queue.length) select(tab);
   if(!await permissions.ask(info,client,permissionKey(req,pageAction?new URL(url).origin:'')) || client.destroyed) return {error:'Denied or cancelled'};
-  if(action==='screen') {send('toolVoice','screen');return screenPreview(client);}
+  if(action==='screen') return screenPreview(client);
   if(action==='device') return deviceInfo();
   if(action==='google'||action==='github') return account(req);
-  if(['open','read','click','scroll','back','forward','reload'].includes(action)) send('toolVoice',action==='open'?'open':'browser');
-  if(action==='open') return open(target);
+  if(action==='open') return req.method==='brave'?brave(target):open(target);
   if(action==='list') return [...tabs].map(([id,v])=>({id,title:titleOf(v)}));
   if(!wc || wc.isDestroyed() || url!==wc.getURL() || !webURL(url)) return {error:'Tab unavailable or changed'};
   select(tab);
@@ -411,7 +460,7 @@ function workspace(){
     client.setTimeout(145000,()=>client.destroy());
     client.on('data',async b=>{
       buf+=b;
-      if(buf.length>12000) return client.destroy();
+      if(buf.length>80000) return client.destroy();
       if(!buf.includes('\n')) return;
       client.pause();
       try {client.end(JSON.stringify(await tool(JSON.parse(buf),client))+'\n');}
@@ -438,10 +487,7 @@ async function start(){
   wc.on('did-start-navigation',(_event,_url,inPlace,mainFrame)=>{
     if(mainFrame && !inPlace)githubLogin.control('cancel');
   });
-  ipc('timerDue',()=>{
-    const {Notification}=require('electron');
-    if(Notification.isSupported()) new Notification({title:'Robin Agent',body:'Timer finished.'}).show();
-  });
+  ipc('timerDue',()=>alerts.timer());
   ipc('visible',()=>win.isVisible());
   wc.on('will-navigate',e=>e.preventDefault());
   wc.setWindowOpenHandler(({url})=>{open(url);return {action:'deny'};});
@@ -474,14 +520,11 @@ async function start(){
     }
     return access.save(value,access.rules);
   });
+  ipc('mail',(action,value)=>mail.ui(action,value));
+  ipc('mailCommand',text=>mail.command(text));
   ipc('pageAction',action=>['back','forward','reload'].includes(action)?navigate({action}):'');
   ipc('changeSheet',changeSheet);
-  ipc('moveFrame',(x,y)=>{
-    if(!active || !Number.isFinite(x)||!Number.isFinite(y))return;
-    const [w,h]=win.getContentSize(),frame=bounds(w,h,offset);
-    offset={x:frame.x-(w-frame.width)/2+x,y:frame.y-(h-frame.height)/2-34+y};
-    size();
-  });
+  ipc('brave',url=>brave(url||tabs.get(active)?.webContents?.getURL()));
   ipc('open',open); ipc('select',select); ipc('close',close);
   ipc('sources',sources);
   ipc('source',async name=>{
@@ -493,7 +536,7 @@ async function start(){
   });
   ipc('audio',cmd=>{
     if(cmd?.language) {
-      speechOptions = {language:cmd.language==='ar'?'ar':'en',coach:!!cmd.coach,output:cmd.output!==false,interruptions:cmd.interruptions===true,continuous:cmd.continuous===true,meter:true,sensitivity:['near','quiet','strict'].includes(cmd.sensitivity)?cmd.sensitivity:speechOptions.sensitivity};
+      speechOptions = {language:['auto','ar','en'].includes(cmd.language)?cmd.language:'auto',coach:!!cmd.coach,output:cmd.output!==false,interruptions:cmd.interruptions===true,continuous:cmd.continuous===true,meter:true,sensitivity:['near','quiet','strict'].includes(cmd.sensitivity)?cmd.sensitivity:speechOptions.sensitivity};
       worker?.stdin.write(JSON.stringify(speechOptions)+'\n');
       return voice;
     }
@@ -501,8 +544,6 @@ async function start(){
 
     if(cmd==='off'||cmd==='on'){
       const muted=cmd==='off';
-      if(muted) fs.writeFileSync(disabled,'',{mode:0o600});
-      else fs.rmSync(disabled,{force:true});
       micMuted=muted;
       if(worker){
         worker.stdin.write(JSON.stringify({muted,source:microphone})+'\n');
@@ -524,7 +565,7 @@ async function start(){
   });
   const {monitor,morning}=require('./activity.cjs');
   const alerts=monitor(profile,account,(type,count,unread)=>{
-    const body=type==='mail'?'You have new mail.':type==='schedule'?'A scheduled update is ready.':
+    const body=type==='calendar'?'A calendar event is coming up.':type==='tasks'?'You have a Google Tasks reminder.':type==='timer'?'Timer finished.':type==='connection'?'A Google connection needs attention.':['mail','gmail'].includes(type)?'You have new mail.':type==='schedule'?'A scheduled update is ready.':
       type==='mail-error'?'Check your Gmail connection.':'Check the task schedule.';
     send('activity',{type,count,unread,body});
     const {Notification}=require('electron');
@@ -626,6 +667,7 @@ async function start(){
     if(action==='disconnect' && result?.disconnected){
       const group=typeof status[target]==='string'?status[target].split('+'):[target];
       access.disconnect(group);
+      if(group.includes('gmail'))void mail.ui('close');
       if(group.includes('sheets'))for(const [id,view] of tabs)if(view.sheet)close(id);
     }
     if(target==='gmail_alerts' && !result.error){alerts.resetMail();void alerts.poll();}

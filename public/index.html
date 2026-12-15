@@ -195,31 +195,27 @@
   <div class="micro-weave"></div>
 
   <!-- Top Wake-Word, Eclipse Toggle & Smart Micro-Alert -->
-  <nav id="sessionDock" aria-label="Conversations" hidden>
-    <button type="button" id="sessionsButton" title="Saved conversations (Ctrl+Shift+H)">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3zM8 8h8m-8 5h5"/>
-      </svg><span>Sessions<small id="currentChatName" dir="auto">New chat</small></span>
-    </button>
-    <button type="button" id="newChatButton" title="Start a new conversation (Ctrl+Shift+O)">+ New chat</button>
-  </nav>
   <div class="hud-top-bar">
     <div class="top-pills-row">
-      <button type="button" id="quickButton" class="eclipse-btn" hidden title="Quick actions (Ctrl+K)">Ctrl K</button>
       <button type="button" id="micToggle" class="eclipse-btn" hidden aria-label="Toggle microphone">MIC</button>
-      <button type="button" id="wakeBadge" class="wake-badge font-mono-precision" title="Voice settings">
-        <span class="w-1.5 h-1.5 rounded-full bg-fuchsia-400 animate-pulse"></span>
-        <span>WAKE: "HEY ROBIN" // OFFLINE</span>
+      <button type="button" id="wakeBadge" class="wake-badge" title="Voice settings">
+        <span></span>
+        <span role="status">Starting</span>
       </button>
-      <button type="button" id="googleButton" class="eclipse-btn" hidden title="Connect a Google or GitHub account">GOOGLE · GITHUB</button>
-      <button type="button" id="activityButton" class="eclipse-btn" hidden>UPDATES</button>
-      <button type="button" id="eclipseToggle" class="eclipse-btn font-mono-precision text-[10px] tracking-[0.15em] uppercase" title="Toggle Eclipse Night Mode">
-        <span>☾</span>
-        <span id="eclipseLabel">ECLIPSE</span>
-      </button>
+      <button type="button" id="moreButton" class="eclipse-btn" aria-label="Menu" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu" title="Menu">⋯</button>
+    </div>
+    <div id="moreMenu" hidden>
+      <div id="sessionDock" hidden>
+        <button type="button" id="newChatButton" title="Ctrl+Shift+O">+ New chat</button>
+        <button type="button" id="sessionsButton" title="Ctrl+Shift+H">Sessions <small id="currentChatName" dir="auto">New chat</small></button>
+      </div>
+      <button type="button" id="quickButton" hidden title="Ctrl+K">Quick actions</button>
+      <button type="button" id="activityButton" hidden>Notifications</button>
+      <button type="button" id="googleButton" hidden title="Connected accounts and permissions">Google · GitHub</button>
+      <button type="button" id="eclipseToggle" title="Toggle Eclipse night mode"><span>☾</span> <span id="eclipseLabel">Eclipse</span></button>
     </div>
     <div id="microAlert" class="micro-alert font-mono-precision text-[10px] tracking-[0.14em] uppercase">
-      ▲ DEMO THERMAL WATCH: GPU 1 AT 67°C
+      
     </div>
   </div>
 
@@ -230,6 +226,7 @@
     <div id="statusWhisper" role="status" aria-live="polite" class="font-mono-precision text-[11px] tracking-[0.2em] text-purple-200/80 uppercase text-center">
       R.O.B.I.N. // STANDBY — TAP CORE FOR AGENT MENU
     </div>
+    <div id="heard" hidden><small>YOU</small><span dir="auto"></span></div>
     <div id="transcript" aria-live="polite" dir="auto"></div>
     <form id="answerBox" hidden>
       <label for="answerValue" id="answerQuestion"></label>
@@ -237,10 +234,10 @@
       <button type="submit">Send</button>
       <button type="button" id="cancelAnswer" aria-label="Cancel">×</button>
     </form>
-    <div class="status-track">SINGULARITY V3 · DEMO TELEMETRY · LOCAL BRIDGE OFFLINE</div>
+    <div class="status-track">SINGULARITY V3 · SENSORS · LOADING</div>
   </div>
 
-  <aside id="taskList" hidden aria-label="Current task"><small>ROBIN / CHECKLIST</small><ol></ol></aside>
+  <aside id="taskList" hidden aria-label="Current task"><small>ROBIN / PLAN</small><ol></ol></aside>
   <aside id="hologram" hidden role="region" aria-label="Orbital hologram">
     <header><button id="backPanel" aria-label="Back" hidden>‹</button><div><div class="eyebrow" id="panelCode">ORBITAL LINK / 01</div><strong id="panelTitle"></strong></div><button id="closePanel" aria-label="Close hologram">×</button></header>
     <div id="panelContent"></div><div id="panelNotice" role="status"></div>
@@ -257,13 +254,13 @@
 
       const PALETTES = {
         idle:      { primary: [192, 132, 252], secondary: [126, 34, 206],  accent: [232, 121, 249] },
-        listening: { primary: [240, 171, 252], secondary: [192, 38, 211],  accent: [250, 232, 255] },
-        thinking:  { primary: [103, 232, 249], secondary: [79, 70, 229],   accent: [165, 243, 252] },
-        speaking:  { primary: [233, 213, 255], secondary: [147, 51, 234],  accent: [245, 208, 254] },
+        listening: { primary: [52, 227, 180], secondary: [5, 150, 105],   accent: [167, 250, 220] },
+        thinking:  { primary: [96, 165, 250],  secondary: [37, 99, 235],   accent: [191, 219, 254] },
+        speaking:  { primary: [244, 114, 182], secondary: [190, 24, 93],   accent: [251, 207, 232] },
         executing: {primary:[96,165,250],secondary:[37,99,235],accent:[191,219,254]},
-        scanning: {primary:[45,212,191],secondary:[13,148,136],accent:[153,246,228]},
+        scanning: {primary:[96,165,250],secondary:[37,99,235],accent:[191,219,254]},
         permission: {primary:[251,191,36],secondary:[180,83,9],accent:[254,243,199]},
-        success: {primary:[52,211,153],secondary:[5,150,105],accent:[167,243,208]},
+        success: {primary:[216,180,254],secondary:[147,51,234],accent:[243,232,255]},
         error: {primary:[248,113,113],secondary:[185,28,28],accent:[254,202,202]},
         alert:     { primary: [251, 146, 60],  secondary: [190, 24, 93],   accent: [253, 186, 116] }
       };
@@ -298,8 +295,8 @@
         orbitPhase: 0.4,
         orbitRipple: 0,
         flowTimer: null,
-        batteryPct: 86,
-        wifiPct: 94,
+        batteryPct: null,
+        wifiPct: null,
         curPrimary: [...PALETTES.idle.primary],
         curSecondary: [...PALETTES.idle.secondary],
         curAccent: [...PALETTES.idle.accent]
@@ -323,11 +320,11 @@
       ];
 
       const telemetryNodes = [
-        { id: 'cpu',  symbol: '◈', label: 'CPU',     angle: -Math.PI * 0.76, usage: 28, temp: 46, detail: 'Processor Core' },
-        { id: 'ram',  symbol: '◇', label: 'RAM',     angle: -Math.PI * 0.24, usage: 54, temp: 39, detail: 'Memory Matrix' },
-        { id: 'gpu1', symbol: '⟁', label: 'GPU 1',   angle:  Math.PI * 0.08, usage: 42, temp: 53, detail: 'Discrete Graphics' },
-        { id: 'gpu2', symbol: '⌖', label: 'GPU 2',   angle:  Math.PI * 0.34, usage: 18, temp: null, detail: 'Integrated Graphics' },
-        { id: 'disk', symbol: '◎', label: 'STORAGE', angle:  Math.PI * 0.74, usage: 68, temp: 37, detail: 'NVMe Array' }
+        { id: 'cpu',  symbol: '◈', label: 'CPU',     angle: -Math.PI * 0.76, usage: null, temp: null, detail: 'Processor Core' },
+        { id: 'ram',  symbol: '◇', label: 'RAM',     angle: -Math.PI * 0.24, usage: null, temp: null, detail: 'Memory Matrix' },
+        { id: 'gpu1', symbol: '⟁', label: 'GPU 1',   angle:  Math.PI * 0.08, usage: null, temp: null, detail: 'Discrete Graphics' },
+        { id: 'gpu2', symbol: '⌖', label: 'GPU 2',   angle:  Math.PI * 0.34, usage: null, temp: null, detail: 'Integrated Graphics' },
+        { id: 'disk', symbol: '◎', label: 'STORAGE', angle:  Math.PI * 0.74, usage: null, temp: null, detail: 'NVMe Array' }
       ];
 
       const orbitNodes = [
@@ -339,17 +336,17 @@
         {id:'voice',label:'VOICE CMD',sub:'Speak to Robin'}, {id:'apps',label:'FILES & APPS',sub:'Launch / Find'},
         {id:'web',label:'WEB SEARCH',sub:'Live Lookup'}, {id:'script',label:'RUN SCRIPT',sub:'Terminal Task'},
         {id:'system',label:'PC CONTROL',sub:'System Settings'}, {id:'clean',label:'OPTIMIZE PC',sub:'Resources / Temp'},
-        {id:'notes',label:'SUMMARIZE',sub:'Docs / Notes'}, {id:'mute',label:'VOICE: ON',sub:'Audio Output'}
+        {id:'notes',label:'SUMMARIZE',sub:'Docs / Notes'}, {id:'mute',label:'VOICE: ON',sub:'Audio Output'}, {id:'compose',label:'TYPE MESSAGE',sub:'Write to Robin'}
       ];
 
-      let sleep=false, recognition=null, language='en-US', voiceRate=1, browserConsent=false, soundEnabled=false, history=[], panelKey='', metricItem=null, demoTimer=null, voiceEpoch=0, panelStack=[], micStream=null, audioContext=null, analyser=null, micData=null, micLevel=0, micEpoch=0, micTimer=null, lastTranscript='', selectedFile=null, pendingDemo=null, searchIntent=false, speechVoice='', panelAnchor=null, taskProgress=0;
+      let sleep=false, recognition=null, language='en-US', voiceRate=1, browserConsent=false, soundEnabled=false, history=[], panelKey='', metricItem=null, statusTimer=null, voiceEpoch=0, panelStack=[], micStream=null, audioContext=null, analyser=null, micData=null, micLevel=0, micEpoch=0, micTimer=null, lastTranscript='', selectedFile=null, searchIntent=false, speechVoice='', panelAnchor=null, taskProgress=0;
       const $=id=>document.getElementById(id);
       const motionReduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const panel=$('hologram'), content=$('panelContent'), notice=$('panelNotice');
       const baseStatus=()=>sleep?'R.O.B.I.N. // DEEP SLEEP — CLICK CORE TO WAKE':state.eclipseMode?'R.O.B.I.N. // ECLIPSE STEALTH MODE':'R.O.B.I.N. // STANDBY — TAP CORE FOR AGENT MENU';
       const log=(t)=>{history.unshift({time:new Date().toLocaleTimeString(),text:String(t)});history=history.slice(0,60);window.dispatchEvent(new CustomEvent('robin:log',{detail:{text:String(t)}}));};
-      telemetryNodes.forEach(n=>n.samples=[n.usage]);
-      const titles={usage:'Token usage',quick:'Quick actions',activity:'Reminders & reports',sessions:'Conversations',voice:'Voice interface',apps:'Files & applications',web:'Web research',script:'Script console',system:'System control',optimize:'System optimization',notes:'Document synthesis',mute:'Voice output',guardian:'System guardian',memory:'Cognitive satellite',history:'Session history',demo:'State laboratory',security:'Accounts and permissions',sleep:'Power & sleep',about:'Singularity',models:'Local model bridge',tasks:'Task monitor',metric:'Deep telemetry',file:'Local file',search:'Search preview',permission:'Authorization',help:'Orbital controls'};
+      telemetryNodes.forEach(n=>n.samples=[]);
+      const titles={usage:'Token usage',quick:'Quick actions',activity:'Notifications',sessions:'Conversations',voice:'Voice interface',apps:'Files & applications',web:'Web research',script:'Script console',system:'System control',optimize:'System optimization',notes:'Document synthesis',mute:'Voice output',guardian:'System guardian',memory:'Cognitive satellite',history:'Session history',security:'Accounts and permissions',sleep:'Power & sleep',about:'Singularity',models:'Local model bridge',tasks:'Task monitor',metric:'Deep telemetry',file:'Local file',search:'Search preview',permission:'Authorization',help:'Orbital controls'};
       const groups={apps:['Find files','Launch application','Organize files','Recent documents'],web:['Quick search','Deep research','Compare sources','Summarize website'],script:['Python','Terminal','Saved scripts'],system:['Display & audio','Power profile','Connectivity','Running processes'],optimize:['Resource analysis','Thermal monitor','Storage analysis','Battery optimization'],notes:['Document','Clipboard','Current screen','Selected file']};
       const colors={idle:'#c084fc',listening:'#f0abfc',thinking:'#67e8f9',speaking:'#e9d5ff',executing:'#60a5fa',scanning:'#2dd4bf',permission:'#fbbf24',success:'#34d399',error:'#f87171',alert:'#fb923c'};
       function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
@@ -357,7 +354,7 @@
       function button(label,fn,cls='module',parent=content){const b=el('button',label,cls);b.type='button';b.addEventListener('click',fn);parent.append(b);return b;}
       function section(label){content.append(el('div',label,'eyebrow'));}
       function route(key,item){openPanel(key,item,true);}
-      function closePanel(restore=true){panel.hidden=true;panelStack=[];panelKey='';metricItem=null;panelAnchor=null;if(pendingDemo){pendingDemo=null;if(state.mode==='permission')setMode('idle',baseStatus());}if(restore)canvas.focus({preventScroll:true});}
+      function closePanel(restore=true){panel.hidden=true;panelStack=[];panelKey='';metricItem=null;panelAnchor=null;if(restore)canvas.focus({preventScroll:true});}
       function openPanel(key,item=null,push=false){
         if(push&&panelKey)panelStack.push([panelKey,metricItem]);else if(!push)panelStack=[];
         state.menuOpen=false;panelKey=key;metricItem=item;panel.hidden=false;
@@ -366,7 +363,7 @@
       }
       function renderPanel(){
         const key=panelKey,item=metricItem;content.replaceChildren();notice.textContent='';
-        $('panelCode').textContent=key==='metric'?'SENSOR ARRAY / DEMO':key==='guardian'?'ORBITAL-ALPHA / 01':key==='memory'?'ORBITAL-BETA / 02':'SINGULARITY / '+(key||'LINK').toUpperCase();
+        $('panelCode').textContent=['metric','guardian'].includes(key)?'SENSORS / '+(window.robinSensorState||'Loading'):key==='memory'?'ORBITAL-BETA / 02':'SINGULARITY / '+(key||'LINK').toUpperCase();
         $('panelTitle').textContent=key==='metric'?(item.label+' / '+item.detail):titles[key]||'Orbital link';
         if(window.robinDesktop&&['voice','mute','security','sessions','activity','quick','usage'].includes(key)){/* Desktop controls are populated by bridge.js. */}else if(key==='voice'||key==='mute'){
           p('Voice-only interaction. Browser speech is optional and may use online services. No always-on microphone.');
@@ -380,15 +377,15 @@
           notice.textContent='Wake word engine: not connected. Ctrl + Space starts listening while this page is focused.';
         }else if(key==='metric'){
           const m=el('div',null,'metricrow');const a=el('div',null,'metricbox'),b=el('div',null,'metricbox');a.append(el('small','UTILIZATION'),el('strong',item.usage==null?'—':item.usage+'%'));b.append(el('small','TEMPERATURE'),el('strong',item.temp==null?'—':item.temp+'°C'));m.append(a,b);content.append(m);
-          const g=document.createElement('canvas');g.className='graph';g.width=560;g.height=176;content.append(g);drawMetricGraph(g,item);p('Recent simulated utilization · last '+item.samples.length+' samples.');button('Refresh reading',renderPanel);button('All sensors',()=>route('guardian'));notice.textContent='SIMULATION · no access to OS hardware sensors. Temperatures are illustrative, not safety thresholds.';
+          const g=document.createElement('canvas');g.className='graph';g.width=560;g.height=176;content.append(g);drawMetricGraph(g,item);p('Recent utilization · '+item.samples.length+' samples.');button('Refresh reading',renderPanel);button('All sensors',()=>route('guardian'));notice.textContent='— indicates an unavailable sensor.';
         }else if(key==='guardian'){
-          p('Orbital-Alpha monitors the demonstration sensor array.');telemetryNodes.forEach(n=>button(n.label+' · '+(n.usage==null?'—':n.usage+'%')+' / '+(n.temp==null?'—':n.temp+'°C'),()=>route('metric',n)));button('Battery · '+state.batteryPct+'% (demo)',()=>{notice.textContent='Simulated battery reading. No hardware bridge.';});button('Wi-Fi · '+state.wifiPct+'% (demo)',()=>{notice.textContent='Simulated network reading. No hardware bridge.';});button('Power & sleep',()=>route('sleep'));button('Thermal alert preview',()=>previewMode('alert'));notice.textContent='All telemetry is simulated.';
+          telemetryNodes.forEach(n=>button(n.label+' · '+(n.usage==null?'—':n.usage+'%')+' / '+(n.temp==null?'—':n.temp+'°C'),()=>route('metric',n)));
+          p('Battery · '+(state.batteryPct==null?'—':state.batteryPct+'%'));p('Wi-Fi signal · '+(state.wifiPct==null?'—':state.wifiPct+'%'));
+          notice.textContent='— indicates an unavailable sensor.';
         }else if(key==='memory'){
-          p('Orbital-Beta brings session context and current work into focus.');button('Session history',()=>route(window.robinDesktop?'sessions':'history'));button('Task monitor',()=>route('tasks'));button('Personal memory / daily routines',()=>offline('Persistent memory and routines'));button('Local AI models',()=>route('models'));button('State laboratory',()=>route('demo'));
+          p('Orbital-Beta brings session context and current work into focus.');button('Session history',()=>route(window.robinDesktop?'sessions':'history'));button('Task monitor',()=>route('tasks'));button('Personal memory / daily routines',()=>offline('Persistent memory and routines'));button('Local AI models',()=>route('models'));
         }else if(key==='history'){
           if(!history.length)p('No session events yet.');history.slice(0,30).forEach(h=>{const t=el('div',null,'timeline');t.append(el('small',h.time),el('div',h.text));content.append(t);});button('Clear session history',()=>{history=[];lastTranscript='';selectedFile=null;setTranscript('');renderPanel();},'danger');
-        }else if(key==='demo'){
-          p('Preview the optical states without microphone or device access.');Object.entries(colors).forEach(([k,c])=>{const b=button(k==='idle'?'Standby':k==='permission'?'Awaiting permission':k==='alert'?'Thermal alert':k[0].toUpperCase()+k.slice(1),()=>previewMode(k));const d=el('span',null,'state-dot');d.style.setProperty('--dot',c);b.prepend(d);});button('Preview task / approval flow',()=>requestDemo('Run a sample task'));notice.textContent='All states in this lab are visual simulations.';
         }else if(key==='security'){
           // Filled by the local backend with what it can actually reach.
         }else if(key==='sleep'){
@@ -396,7 +393,7 @@
         }else if(key==='models'){
           // Filled by the local backend: brain, provider, model and the context check.
         }else if(key==='tasks'){
-          p(pendingDemo?'Approval pending.':state.mode==='executing'?'Visual task is running.':'No active local agent tasks.');const pr=el('progress');pr.max=100;pr.value=taskProgress;content.append(pr);button('Try a sample approval',()=>requestDemo('Sample task'));button('Stop current preview',()=>{stop(false);renderPanel();},'danger');button('Session history',()=>route(window.robinDesktop?'sessions':'history'));
+          // Live tasks are provided by the bridge.
         }else if(key==='permission'){
           const live=window.robinBridge&&window.robinBridge.pending();
           if(live){
@@ -406,24 +403,24 @@
               button('Always allow',()=>{closePanel();window.robinBridge.approve(true,true);});
             }
           }else{
-          p('SIMULATED AUTHORIZATION');content.append(el('div',pendingDemo||'Sample task','result'));p('The next step only plays an execution animation. It will not run a script, modify files or change system settings.');const row=el('div',null,'two');content.append(row);button('Approve demo',()=>{const label=pendingDemo;pendingDemo=null;closePanel();runDemoTask(label);},'primary',row);button('Deny',()=>{log('Demo denied');pendingDemo=null;stop();},'danger',row);
+          p('No pending approval.');
           }
         }else if(key==='file'){
           if(selectedFile){section('LOCAL TEXT EXTRACT');content.append(el('div',selectedFile.name,'result'));p(selectedFile.count+' words · '+selectedFile.size+' bytes');content.append(el('div',selectedFile.excerpt,'result'));button('Read excerpt aloud',()=>triggerResponse(selectedFile.excerpt.slice(0,350)));notice.textContent='Extractive preview, not an AI-generated summary. The file stays in page memory.';}else p('No text file selected.');button('Choose text file',chooseFile,'primary');
         }else if(key==='search'){
           p('Spoken search query:');content.append(el('div',lastTranscript||'No query','result'));if(lastTranscript){const a=el('a','Open search in browser','action');a.href='https://www.google.com/search?q='+encodeURIComponent(lastTranscript);a.target='_blank';a.rel='noopener noreferrer';content.append(a);}button('Speak another query',()=>{searchIntent=true;startVoiceCommand(true);});notice.textContent='Opening search sends the query to the search provider.';
         }else if(key==='help'||key==='about'){
-          p('R.O.B.I.N. / SINGULARITY · V3');p('Click core: eight agent modules. Long press or right-click core: this command hub. Click a moon or sensor for details.');p('Ctrl + Space: listen · Esc: stop · E: Eclipse · M: radial menu · H: history · D: Deep Sleep · 1–8: select open radial item.');button('State laboratory',()=>route('demo'));button('Session history',()=>route(window.robinDesktop?'sessions':'history'));button('Power & sleep',()=>route('sleep'));button('Privacy & permissions',()=>route('security'));button('Task monitor',()=>route('tasks'));button('Local model bridge',()=>route('models'));button('Emergency stop',()=>stop(),'danger');
+          p('R.O.B.I.N. / SINGULARITY · V3');p('Click core: agent modules. Long press or right-click core: this command hub. Click a moon or sensor for details.');p('Ctrl + Space: listen · Esc: stop · E: Eclipse · M: radial menu · H: history · D: Deep Sleep · 1–9: select open radial item.');button('Session history',()=>route(window.robinDesktop?'sessions':'history'));button('Power & sleep',()=>route('sleep'));button('Privacy & permissions',()=>route('security'));button('Task monitor',()=>route('tasks'));button('Local model bridge',()=>route('models'));button('Emergency stop',()=>stop(),'danger');
         }else if(groups[key]){
-          p(key==='web'?'Use a spoken query, then explicitly open the search. Other research functions need a local model.':'Agent module ready for a native backend. Available preview actions are marked below.');
+          p(key==='web'?'Use a spoken query, then explicitly open the search. Other research functions need a local model.':'Choose an action.');
           if(key==='apps'||key==='notes')button('Choose local text file / preview',chooseFile,'primary');
           if(key==='web')button('Speak search query',()=>{searchIntent=true;startVoiceCommand(true);},'primary');
           groups[key].forEach(n=>button(n,()=>{
             if(n==='Resource analysis'||n==='Thermal monitor')return route('guardian');if(n==='Power profile'||n==='Battery optimization')return route('sleep');if(n==='Storage analysis')return route('metric',telemetryNodes[4]);if(n==='Document'||n==='Selected file')return chooseFile();if(n==='Quick search'){searchIntent=true;return startVoiceCommand(true);}offline(n);
           }));
-          if(key==='script'){button('Preview permission flow',()=>requestDemo('Example script — visual only'));button('Execution history',()=>route('history'));}
-          if(key==='system'){button('Power & sleep',()=>route('sleep'));button('Local AI models',()=>route('models'));button('Privacy & permissions',()=>route('security'));button('State laboratory',()=>route('demo'));}
-          notice.textContent='OS and AI actions are not executed in this standalone preview.';
+          if(key==='script'){button('Execution history',()=>route('history'));}
+          if(key==='system'){button('Power & sleep',()=>route('sleep'));button('Local AI models',()=>route('models'));button('Privacy & permissions',()=>route('security'));}
+          notice.textContent='';
         }
         // ROBIN BRIDGE: panels ask the local backend for their live data.
         window.dispatchEvent(new CustomEvent('robin:panel',{detail:{key}}));
@@ -435,7 +432,13 @@
         notice.textContent = handled ? 'Sent to the local agent.' : name + ' needs the local backend, which did not answer.';
         window.dispatchEvent(new CustomEvent('robin:request',{detail:{action:name,preview:!handled}}));
       }
-      function drawMetricGraph(c,item){const x=c.getContext('2d'),w=c.width,h=c.height;for(let i=1;i<5;i++){x.strokeStyle='#b491df25';x.beginPath();x.moveTo(0,i*h/5);x.lineTo(w,i*h/5);x.stroke();}const a=item.samples;let points=a.map((v,i)=>[a.length===1?w/2:i*w/(a.length-1),h-10-v*(h-20)/100]);if(points.length===1)points=[[0,points[0][1]],[w,points[0][1]]];x.beginPath();points.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py));x.lineTo(w,h);x.lineTo(0,h);x.closePath();const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#b88bf240');g.addColorStop(1,'#b88bf200');x.fillStyle=g;x.fill();x.beginPath();points.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py));x.strokeStyle='#d9baff';x.lineWidth=2;x.stroke();}
+      function drawMetricGraph(c,item){const x=c.getContext('2d'),w=c.width,h=c.height;for(let i=1;i<5;i++){x.strokeStyle='#b491df25';x.beginPath();x.moveTo(0,i*h/5);x.lineTo(w,i*h/5);x.stroke();}const a=item.samples;if(!a.length)return;let points=a.map((v,i)=>[a.length===1?w/2:i*w/(a.length-1),h-10-v*(h-20)/100]);if(points.length===1)points=[[0,points[0][1]],[w,points[0][1]]];x.beginPath();points.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py));x.lineTo(w,h);x.lineTo(0,h);x.closePath();const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#b88bf240');g.addColorStop(1,'#b88bf200');x.fillStyle=g;x.fill();x.beginPath();points.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py));x.strokeStyle='#d9baff';x.lineWidth=2;x.stroke();}
+      // What Robin heard stays above the answer, so a wrong transcription is easy to spot.
+      function setHeard(t){
+        const box=$('heard');
+        box.lastElementChild.textContent=box.title=String(t||'').trim();
+        box.hidden=!box.title;
+      }
       function setTranscript(t){
         const box=$('transcript');
         const previous=box.textContent;
@@ -447,22 +450,19 @@
         else if(atBottom) box.scrollTop=box.scrollHeight;
       }
       function stopMic(){micEpoch++;clearTimeout(micTimer);if(micStream)micStream.getTracks().forEach(t=>t.stop());micStream=null;analyser=null;micData=null;micLevel=0;if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}}
-      function stop(close=true){window.robinBridge&&window.robinBridge.stop();voiceEpoch++;clearFlowTimer();clearTimeout(demoTimer);demoTimer=null;taskProgress=0;pendingDemo=null;searchIntent=false;if(recognition){const r=recognition;recognition=null;try{r.abort()}catch{}}stopMic();if(window.speechSynthesis)speechSynthesis.cancel();state.menuOpen=false;setTranscript('');setMode('idle',baseStatus());if(close)closePanel();}
+      function stop(close=true){window.robinBridge&&window.robinBridge.stop();voiceEpoch++;clearFlowTimer();clearTimeout(statusTimer);statusTimer=null;taskProgress=0;searchIntent=false;if(recognition){const r=recognition;recognition=null;try{r.abort()}catch{}}stopMic();if(window.speechSynthesis)speechSynthesis.cancel();state.menuOpen=false;setTranscript('');setMode('idle',baseStatus());if(close)closePanel();}
       function wake(){if(sleep){sleep=false;if(state.eclipseMode)toggleEclipse();}setMode('idle',baseStatus());}
       function toggleSleep(){if(sleep){wake();return;}stop(false);sleep=true;if(!state.eclipseMode)toggleEclipse();setMode('idle',baseStatus());log('Deep Sleep enabled');}
-      function previewMode(mode){stop(false);wake();closePanel();setMode(mode,'STATE LAB // '+mode.toUpperCase());if(mode==='executing')taskProgress=48;log('Preview state: '+mode);demoTimer=setTimeout(()=>{taskProgress=0;setMode('idle',baseStatus());},5200);}
-      function requestDemo(name){stop(false);wake();pendingDemo=name;setMode('permission','DEMO // AWAITING AUTHORIZATION');openPanel('permission',null,true);}
-      function runDemoTask(label){log('Demo approved: '+label);setMode('executing','DEMO // EXECUTING VISUAL TASK');let start=performance.now();function tick(){taskProgress=Math.min(100,(performance.now()-start)/40);statusWhisper.textContent='DEMO // EXECUTION '+Math.floor(taskProgress)+'%';if(taskProgress<100){demoTimer=setTimeout(tick,120);}else{log('Demo animation completed; no OS changes');setMode('success','DEMO // COMPLETE — NO DEVICE CHANGES');demoTimer=setTimeout(()=>{taskProgress=0;setMode('idle',baseStatus());},2200);}}tick();}
-      async function calibrateMic(){stop(false);wake();closePanel();if(!navigator.mediaDevices?.getUserMedia){setMode('error','MICROPHONE API UNAVAILABLE');return;}const token=++micEpoch;try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});if(token!==micEpoch){stream.getTracks().forEach(t=>t.stop());return;}micStream=stream;audioContext=new (window.AudioContext||window.webkitAudioContext)();await audioContext.resume();if(token!==micEpoch)return;analyser=audioContext.createAnalyser();analyser.fftSize=256;audioContext.createMediaStreamSource(stream).connect(analyser);micData=new Uint8Array(analyser.fftSize);setMode('listening','LIVE MIC CALIBRATION // SPEAK NORMALLY');log('Microphone calibration started');micTimer=setTimeout(()=>{stopMic();setMode('success','MIC CALIBRATION COMPLETE');demoTimer=setTimeout(()=>setMode('idle',baseStatus()),1800);},8000);}catch(e){stopMic();setMode('error','MICROPHONE UNAVAILABLE / PERMISSION DENIED');log('Mic calibration unavailable');}}
+      async function calibrateMic(){stop(false);wake();closePanel();if(!navigator.mediaDevices?.getUserMedia){setMode('error','MICROPHONE API UNAVAILABLE');return;}const token=++micEpoch;try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});if(token!==micEpoch){stream.getTracks().forEach(t=>t.stop());return;}micStream=stream;audioContext=new (window.AudioContext||window.webkitAudioContext)();await audioContext.resume();if(token!==micEpoch)return;analyser=audioContext.createAnalyser();analyser.fftSize=256;audioContext.createMediaStreamSource(stream).connect(analyser);micData=new Uint8Array(analyser.fftSize);setMode('listening','LIVE MIC CALIBRATION // SPEAK NORMALLY');log('Microphone calibration started');micTimer=setTimeout(()=>{stopMic();setMode('success','MIC CALIBRATION COMPLETE');statusTimer=setTimeout(()=>setMode('idle',baseStatus()),1800);},8000);}catch(e){stopMic();setMode('error','MICROPHONE UNAVAILABLE / PERMISSION DENIED');log('Mic calibration unavailable');}}
       function chooseFile(){ $('filePicker').value='';$('filePicker').click(); }
-      $('filePicker').onchange=async e=>{const f=e.target.files[0];if(!f)return;stop(false);wake();if(f.size>2*1024*1024){notice.textContent='Choose a text file under 2 MB.';return;}const epoch=voiceEpoch;setMode('scanning','LOCAL FILE // READING');try{const text=await f.text();if(epoch!==voiceEpoch)return;const clean=text.replace(/\s+/g,' ').trim();selectedFile={name:f.name,size:f.size,count:clean?clean.split(/\s+/).length:0,excerpt:clean.slice(0,750)+(clean.length>750?'…':'')||'(Empty file)'};log('Opened local text file: '+f.name);window.dispatchEvent(new CustomEvent('robin:file',{detail:{name:f.name,excerpt:selectedFile.excerpt}}));setMode('success','LOCAL FILE // EXTRACT READY');openPanel('file');demoTimer=setTimeout(()=>setMode('idle',baseStatus()),2200);}catch{setMode('error','FILE READ FAILED');}};
-      radialMenuItems.forEach((m,i)=>{m.action=()=>openPanel(['voice','apps','web','script','system','optimize','notes','mute'][i]);});
-      $('closePanel').onclick=()=>closePanel();$('backPanel').onclick=()=>{const previous=panelStack.pop();if(previous){[panelKey,metricItem]=previous;$('backPanel').hidden=!panelStack.length;if(pendingDemo){pendingDemo=null;setMode('idle',baseStatus());}renderPanel();}};
+      $('filePicker').onchange=async e=>{const f=e.target.files[0];if(!f)return;stop(false);wake();if(f.size>2*1024*1024){notice.textContent='Choose a text file under 2 MB.';return;}const epoch=voiceEpoch;setMode('scanning','LOCAL FILE // READING');try{const text=await f.text();if(epoch!==voiceEpoch)return;const clean=text.replace(/\s+/g,' ').trim();selectedFile={name:f.name,size:f.size,count:clean?clean.split(/\s+/).length:0,excerpt:clean.slice(0,750)+(clean.length>750?'…':'')||'(Empty file)'};log('Opened local text file: '+f.name);window.dispatchEvent(new CustomEvent('robin:file',{detail:{name:f.name,excerpt:selectedFile.excerpt}}));setMode('success','LOCAL FILE // EXTRACT READY');openPanel('file');statusTimer=setTimeout(()=>setMode('idle',baseStatus()),2200);}catch{setMode('error','FILE READ FAILED');}};
+      radialMenuItems.forEach((m,i)=>{m.action=m.id==='compose'?()=>window.robinBridge?.compose():()=>openPanel(['voice','apps','web','script','system','optimize','notes','mute'][i]);});
+      $('closePanel').onclick=()=>closePanel();$('backPanel').onclick=()=>{const previous=panelStack.pop();if(previous){[panelKey,metricItem]=previous;$('backPanel').hidden=!panelStack.length;renderPanel();}};
       $('wakeBadge').onclick=()=>{if(sleep)wake();openPanel('voice');};
       // Native host integration surface. No automatic connections or privileged actions.
       window.RobinUI=Object.freeze({receive(message){if(!message||typeof message!=='object')return false;if(message.type==='state'&&Object.hasOwn(PALETTES,message.mode)){setMode(message.mode,String(message.label||('HOST // '+message.mode)).slice(0,180));return true;}if(message.type==='transcript'){setTranscript(String(message.text||''));return true;}return false;}});
       // ROBIN BRIDGE: the primitives the local backend drives.
-      window.robinSpeak=triggerResponse;window.robinSetMode=setMode;window.robinOpenPanel=openPanel;window.robinSetTranscript=setTranscript;window.robinSetEnergy=v=>{const x=Math.max(0,Math.min(1,Number(v)||0));state.speakEnergy=Math.max(x,state.speakEnergy*0.82);};
+      window.robinSpeak=triggerResponse;window.robinSetMode=setMode;window.robinOpenPanel=openPanel;window.robinSetTranscript=setTranscript;window.robinSetHeard=setHeard;window.robinSetEnergy=v=>{const x=Math.max(0,Math.min(1,Number(v)||0));state.speakEnergy=Math.max(x,state.speakEnergy*0.82);};
       log('Singularity V3 initialized · standalone preview');
       let orbitNodeScreenPos = [];
       let telemetryHitBoxes = [];
@@ -474,7 +474,7 @@
         window.robinEclipseMode = state.eclipseMode;
         document.body.classList.toggle('eclipse-active', state.eclipseMode);
         eclipseToggle.classList.toggle('active', state.eclipseMode);
-        eclipseLabel.textContent = state.eclipseMode ? 'ECLIPSE: ON' : 'ECLIPSE';
+        eclipseLabel.textContent = state.eclipseMode ? 'Eclipse · ON' : 'Eclipse';
         if (state.mode === 'idle') statusWhisper.textContent = baseStatus();
       }
 
@@ -520,33 +520,21 @@
       new ResizeObserver(resize).observe(canvas);
       resize();
 
-      setInterval(() => {
-        if(sleep||document.hidden)return;
-        // ROBIN BRIDGE: real sensors feed these nodes. The random walk stays
-        // only as a fallback for when the local backend is not answering.
-        if(!(window.robinTelemetry&&window.robinTelemetry(telemetryNodes,state))){
-          const loadBoost = state.mode === 'thinking' ? 14 : state.mode === 'listening' ? 8 : 0;
-          telemetryNodes.forEach(n => {
-            if (n.id === 'disk') {
-              n.temp = Math.max(33, Math.min(44, Math.round(n.temp + (Math.random() * 2 - 1))));
-            } else {
-              const deltaU = Math.round(Math.random() * 6 - 3);
-              n.usage = Math.max(8, Math.min(96, n.usage + deltaU + (loadBoost ? 1 : 0)));
-              const baseTemp = n.id.startsWith('gpu') ? 42 : 38;
-              n.temp = Math.round(baseTemp + (n.usage / 100) * 28 + (Math.random() * 2 - 1));
-            }
-          });
-        }
-        telemetryNodes.forEach(n=>{if(n.usage!=null){n.samples.push(n.usage);if(n.samples.length>40)n.samples.shift();}});
-        if(panelKey==='metric'&&!panel.hidden){const nums=content.querySelectorAll('.metricbox strong');if(nums.length===2){nums[0].textContent=metricItem.usage==null?'—':metricItem.usage+'%';nums[1].textContent=metricItem.temp==null?'—':metricItem.temp+'°C';const g=content.querySelector('.graph');if(g){g.getContext('2d').clearRect(0,0,g.width,g.height);drawMetricGraph(g,metricItem);}}}
-        if(!window.robinLive)state.wifiPct = Math.max(82, Math.min(99, Math.round(state.wifiPct + (Math.random() * 2 - 1))));
-
+      window.addEventListener('robin:sensors',({detail:m})=>{
+        state.batteryPct=m?.battery??null;
+        state.wifiPct=m?.wifi?.pct??null;
+        const readings=[[m?.cpuPct,m?.cpuTemp],[m?.memPct,null],[m?.gpu?.util,m?.gpu?.temp],[m?.igpu?.util,m?.igpu?.temp],[m?.diskPct,null]];
+        telemetryNodes.forEach((n,i)=>{
+          n.usage=readings[i][0]??null;n.temp=readings[i][1]??null;
+          if(n.usage===null)n.samples=[];else{n.samples.push(n.usage);if(n.samples.length>40)n.samples.shift();}
+        });
+        if(!panel.hidden&&['guardian','metric'].includes(panelKey))renderPanel();
         const gpu1 = telemetryNodes[2];
         const gpuLimit = window.robinGpuLimit || 64;
         if (gpu1.temp != null && gpu1.temp >= gpuLimit && !state.alertActive && !state.menuOpen) {
           showMicroAlert(`▲ THERMAL WATCH: ${gpu1.label} AT ${gpu1.temp}°C`, 4500, true);
         }
-      }, 2800);
+      });
 
       function getBaseRadius() {
         return Math.max(36,Math.min(state.height*.218,state.width*(state.width<640?.155:.215), (state.height-110)*.29));
@@ -621,7 +609,7 @@
         clearFlowTimer();setMode('thinking','R.O.B.I.N. // THINKING');state.flowTimer=setTimeout(()=>triggerResponse(replyText),thinkingMs);
       }
       function triggerResponse(text){
-        clearFlowTimer();clearTimeout(demoTimer);stopMic();if(recognition){const r=recognition;recognition=null;try{r.abort()}catch{}}
+        clearFlowTimer();clearTimeout(statusTimer);stopMic();if(recognition){const r=recognition;recognition=null;try{r.abort()}catch{}}
         const epoch=++voiceEpoch;if(window.speechSynthesis)speechSynthesis.cancel();
         const voices=window.speechSynthesis?speechSynthesis.getVoices().filter(v=>v.lang.startsWith(language.slice(0,2))&&(v.localService||browserConsent)):[];
         const v=voices.find(v=>v.voiceURI===speechVoice)||voices.find(v=>/female|samantha|victoria|karen|zira|google us english|salma|hoda/i.test(v.name))||voices[0];
@@ -638,13 +626,13 @@
         if(!browserConsent){openPanel('voice');notice.textContent='Enable browser speech consent, then start listening.';if(asSearch){button('Start spoken search',()=>startVoiceCommand(true),'primary');}return;}
         const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){setMode('error','BROWSER SPEECH RECOGNITION UNAVAILABLE');return;}
         closePanel();try{const r=new SR();recognition=r;r.lang=language;r.interimResults=true;r.continuous=false;setMode('listening','R.O.B.I.N. // LISTENING · BROWSER SPEECH');
-          r.onresult=e=>{if(recognition!==r)return;const t=e.results[e.results.length-1];setTranscript(t[0].transcript);if(!t.isFinal)return;const q=t[0].transcript.trim();lastTranscript=q;log('Heard: '+q);recognition=null;try{r.stop()}catch{}if(searchIntent){searchIntent=false;setMode('idle',baseStatus());openPanel('search');return;}const lower=q.toLowerCase();if(/\bstop\b/.test(lower)){stop();return;}if(/\b(status|temperature|battery)\b/.test(lower)){const reply=`Simulated readings only. CPU at ${telemetryNodes[0].usage} percent.`;runThinkingThenSpeak(reply);return;}if(/\b(history)\b/.test(lower)){openPanel('history');setMode('idle',baseStatus());return;}if(/\b(eclipse)\b/.test(lower)){toggleEclipse();setMode('idle',baseStatus());return;}window.dispatchEvent(new CustomEvent('robin:request',{detail:{action:'voice',text:q,preview:true}}));runThinkingThenSpeak('I heard you. The local AI model is not connected.');};
+          r.onresult=e=>{if(recognition!==r)return;const t=e.results[e.results.length-1];setTranscript(t[0].transcript);if(!t.isFinal)return;const q=t[0].transcript.trim();lastTranscript=q;log('Heard: '+q);recognition=null;try{r.stop()}catch{}if(searchIntent){searchIntent=false;setMode('idle',baseStatus());openPanel('search');return;}const lower=q.toLowerCase();if(/\bstop\b/.test(lower)){stop();return;}if(/\b(status|temperature|battery)\b/.test(lower)){const battery=/battery/.test(lower),thermal=/temperature/.test(lower);const v=battery?state.batteryPct:thermal?telemetryNodes[0].temp:telemetryNodes[0].usage;const reply=v==null?"That sensor is unavailable.":(battery?"Battery ":thermal?"CPU temperature ":"CPU usage ")+v+(thermal?" degrees Celsius.":" percent.");runThinkingThenSpeak(reply);return;}if(/\b(history)\b/.test(lower)){openPanel('history');setMode('idle',baseStatus());return;}if(/\b(eclipse)\b/.test(lower)){toggleEclipse();setMode('idle',baseStatus());return;}window.dispatchEvent(new CustomEvent('robin:request',{detail:{action:'voice',text:q,preview:true}}));runThinkingThenSpeak('I heard you. The local AI model is not connected.');};
           r.onerror=e=>{if(recognition===r){recognition=null;setMode('error','VOICE // '+e.error.toUpperCase());log('Speech error: '+e.error);}};
           r.onend=()=>{if(recognition===r){recognition=null;if(state.mode==='listening')setMode('idle',baseStatus());}};r.start();
         }catch(e){recognition=null;setMode('error','VOICE START FAILED');}
       }
       function toggleMenu(){if(sleep){wake();return;}if(!panel.hidden)closePanel(false);state.menuOpen=!state.menuOpen;statusWhisper.textContent=state.menuOpen?'ORBITAL COMMAND // SELECT A MODULE':baseStatus();}
-      window.addEventListener('keydown',e=>{if(e.repeat||document.querySelector('dialog[open]'))return;if(e.key==='Escape'){e.preventDefault();stop();return;}if(e.ctrlKey&&e.code==='Space'){e.preventDefault();startVoiceCommand();return;}if(/INPUT|SELECT|TEXTAREA|BUTTON|A/.test(e.target.tagName)&&e.target!==canvas)return;if(e.key.toLowerCase()==='e'){if(sleep){wake();return;}toggleEclipse();}if(e.key.toLowerCase()==='m'||(e.target===canvas&&['Enter',' '].includes(e.key))){e.preventDefault();toggleMenu();}if(e.key.toLowerCase()==='h')openPanel('history');if(e.key.toLowerCase()==='d')toggleSleep();if(e.key==='?'||e.key.toLowerCase()==='i')openPanel('help');if(state.menuOpen&&/^[1-8]$/.test(e.key)){state.menuOpen=false;radialMenuItems[+e.key-1].action();}});
+      window.addEventListener('keydown',e=>{if(e.repeat||document.querySelector('dialog[open]'))return;if(e.key==='Escape'){e.preventDefault();stop();return;}if(e.ctrlKey&&e.code==='Space'){e.preventDefault();startVoiceCommand();return;}if(/INPUT|SELECT|TEXTAREA|BUTTON|A/.test(e.target.tagName)&&e.target!==canvas)return;if(e.key.toLowerCase()==='e'){if(sleep){wake();return;}toggleEclipse();}if(e.key.toLowerCase()==='m'||(e.target===canvas&&['Enter',' '].includes(e.key))){e.preventDefault();toggleMenu();}if(e.key.toLowerCase()==='h')openPanel('history');if(e.key.toLowerCase()==='d')toggleSleep();if(e.key==='?'||e.key.toLowerCase()==='i')openPanel('help');if(state.menuOpen&&/^[1-9]$/.test(e.key)){state.menuOpen=false;radialMenuItems[+e.key-1].action();}});
       let pressStart=null,pressTimer=null,suppressClick=false;
       function coreHit(x,y){return Math.hypot(x-state.width/2,y-state.height*.46)<getBaseRadius()*.86;}
       canvas.addEventListener('pointerdown',e=>{suppressClick=false;if(e.button!==0||!coreHit(e.clientX,e.clientY)||sleep)return;pressStart=[e.clientX,e.clientY];pressTimer=setTimeout(()=>{if(pressStart){suppressClick=true;panelAnchor={x:e.clientX,y:e.clientY};openPanel('help');}},650);});
@@ -765,12 +753,27 @@
         ctx.restore();
       }
       function drawStateDetails(x,y,r,dim){ctx.save();ctx.globalAlpha=dim;const t=state.time;
-        if(state.mode==='scanning'){ctx.save();ctx.translate(x,y);ctx.rotate(t*1.5);const g=ctx.createConicGradient(-.55,0,0);g.addColorStop(0,'rgba(45,212,191,0)');g.addColorStop(.08,'rgba(45,212,191,.13)');g.addColorStop(.09,'rgba(45,212,191,0)');g.addColorStop(1,'rgba(45,212,191,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r*.93,0,Math.PI*2);ctx.fill();ctx.restore();}
-        if(state.mode==='permission'){for(let i=0;i<4;i++)arcStroke(x,y,r*1.11,i*Math.PI/2+.14,i*Math.PI/2+.44,rgbStr(state.curAccent,.75),2);}
+        if(state.mode==='scanning'){ctx.save();ctx.translate(x,y);ctx.rotate(t*1.5);const g=ctx.createConicGradient(-.55,0,0);g.addColorStop(0,rgbStr(state.curAccent,0));g.addColorStop(.08,rgbStr(state.curAccent,.13));g.addColorStop(.09,rgbStr(state.curAccent,0));g.addColorStop(1,rgbStr(state.curAccent,0));ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r*.93,0,Math.PI*2);ctx.fill();ctx.restore();}
+        // Listening draws sound in. Speaking sends it out. Thinking circles. Waiting for the owner breathes slowly.
+        const ring=(u,fade)=>arcStroke(x,y,r*(1.08+.62*u),0,Math.PI*2,rgbStr(state.curPrimary,fade),1.8);
+        for(let i=0;i<3;i++){
+          const u=(t*.55+i/3)%1;
+          if(state.listenEnergy>.02)ring(1-u,.6*u*(1-u)*2*state.listenEnergy);
+          if(state.speakEnergy>.02&&state.mode!=='listening')ring(u,.75*(1-u)*Math.min(1,u*6)*Math.min(1,state.speakEnergy));
+          if(state.thinkEnergy>.02)for(let k=0;k<7;k++){
+            const a=t*1.7+i*Math.PI*2/3-k*.085;
+            ctx.beginPath();ctx.arc(x+Math.cos(a)*r*1.3,y+Math.sin(a)*r*1.3,3.4-k*.4,0,Math.PI*2);
+            ctx.fillStyle=rgbStr(state.curAccent,(.9-k*.12)*state.thinkEnergy);ctx.fill();
+          }
+        }
+        if(state.mode==='permission'){
+          const b=.5+.5*Math.sin(t*2.2);
+          for(let i=0;i<4;i++)arcStroke(x,y,r*(1.11+.05*b),i*Math.PI/2+.14,i*Math.PI/2+1.43,rgbStr(state.curPrimary,.45+.5*b),4);
+        }
         if(state.mode==='executing'){arcStroke(x,y,r*1.10,-Math.PI/2,-Math.PI/2+Math.PI*2*(taskProgress||30)/100,rgbStr(state.curAccent,.72),2);}
         if(state.mode==='success'||state.mode==='error'){const f=.46+.2*Math.sin(t*4);arcStroke(x,y,r*1.08,0,Math.PI*2,rgbStr(state.curAccent,f),1.8);}
         ctx.restore();}
-      const iconPaths=[['M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3','M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3 M8 22h8'],['M3 7h7l2 2h9v11H3Z','M3 7V4h7l2 3'],['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18','M3 12h18 M12 3C7 8 7 16 12 21 M12 3c5 5 5 13 0 18'],['M4 5h16v14H4Z','M7 9l4 3-4 3 M13 15h4'],['M4 5h16v12H4Z','M8 21h8 M12 17v4 M7 9h10 M7 12h6'],['M13 2L5 14h6l-1 8 9-13h-7Z'],['M6 3h8l4 4v14H6Z','M14 3v5h4 M9 12h6 M9 16h6'],['M3 9h4l5-4v14l-5-4H3Z','M15 9q4 3 0 6 M18 6q7 6 0 12']];
+      const iconPaths=[['M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3','M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3 M8 22h8'],['M3 7h7l2 2h9v11H3Z','M3 7V4h7l2 3'],['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18','M3 12h18 M12 3C7 8 7 16 12 21 M12 3c5 5 5 13 0 18'],['M4 5h16v14H4Z','M7 9l4 3-4 3 M13 15h4'],['M4 5h16v12H4Z','M8 21h8 M12 17v4 M7 9h10 M7 12h6'],['M13 2L5 14h6l-1 8 9-13h-7Z'],['M6 3h8l4 4v14H6Z','M14 3v5h4 M9 12h6 M9 16h6'],['M3 9h4l5-4v14l-5-4H3Z','M15 9q4 3 0 6 M18 6q7 6 0 12'],['M2 6h20v13H2Z','M5 10h1m3 0h1m3 0h1m3 0h1M7 15h10']];
       function drawMenuIcon(i,x,y,size,active){ctx.save();ctx.translate(x-size/2,y-size/2);ctx.scale(size/24,size/24);ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=1.5;ctx.strokeStyle=active?'#fff':rgbStr(state.curAccent,.92);const paths=i===7&&!state.voiceEnabled?['M3 9h4l5-4v14l-5-4H3Z','M16 9l5 6 M21 9l-5 6']:iconPaths[i];paths.forEach(d=>ctx.stroke(new Path2D(d)));ctx.restore();}
       function drawPanelLink(x,y,r){if(panel.hidden||state.width<=950)return;const rect=panel.getBoundingClientRect(),right=panel.dataset.side!=='left';const end=right?rect.left:rect.right;const yy=Math.max(rect.top+30,Math.min(rect.bottom-30,panelAnchor?panelAnchor.y:y));const ax=x+(right?1:-1)*r*1.43,ay=y+(yy-y)*.22;const middle=end+(right?-1:1)*20;if((right&&middle<ax)||(!right&&middle>ax))return;ctx.save();ctx.strokeStyle=rgbStr(state.curPrimary,.32);ctx.lineWidth=.8;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(middle,yy);ctx.lineTo(end,yy);ctx.stroke();ctx.beginPath();ctx.arc(ax,ay,2.2,0,Math.PI*2);ctx.fillStyle=rgbStr(state.curAccent,.7);ctx.fill();ctx.restore();}
 

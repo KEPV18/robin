@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import contextlib
 import re
 import subprocess
 import sys
@@ -283,7 +284,7 @@ class Playback:
             self.player.terminate()
 
 
-WAKE = re.compile(r'^\s*(?:hey|hi|hay|هاي|هي|هى|يا)[\s,،.!-]+(?:robb?[iy]ns?|rubin|روب[يى]?ن)(?!\w)[\s،,.!?؟:;-]*',re.I)
+WAKE = re.compile(r'^\s*(?:hey|hi|hay|ya|هاي|هي|هى|يا)[\s,،.!-]+(?:robb?[iy]ns?|rubin|روب[يى]?ن)(?!\w)[\s،,.!?؟:;-]*',re.I)
 
 
 END_CHAT = re.compile(
@@ -317,6 +318,112 @@ def clean_utterance(audio):
     return np.clip(samples,-1,1)
 
 
+# What Whisper tends to write when it is given noise, and sounds that are not a request.
+NOT_SPEECH = re.compile(
+    r"(?:(?:thank you|thanks)(?: so much| very much)? for watching|(?:please )?(?:like and )?subscribe.*|you|"
+    r"(?:u+h*m*|h*m+|a+h+|o+h+|e+h+|h+a+)|"
+    r"ترجمة نانسي قنقر|اشتركوا في القناة|شكرا (?:على المشاهدة|للمشاهدة)|[اه]?م{2,})", re.I)
+
+
+def is_noise_text(text):
+    plain=re.sub('[ً-ْـ]','',text)
+    plain=re.sub('[أإآ]','ا',plain)
+    plain=' '.join(re.sub(r'[^\w\s]',' ',plain).split())
+    return not plain or bool(NOT_SPEECH.fullmatch(plain))
+
+
+# mode: (loudest syllables, ratio to room noise, share of the wake phrase's loudness)
+# 'near' sits below every command recorded from the owner's microphones and well above
+# the same voices at a distance.
+ADMIT = {'quiet':(.006,4,.12),'near':(.024,8,.28),'strict':(.045,12,.45)}
+
+
+def admits(audio, floor, reference, mode, vad):
+    """Judge a finished utterance as a whole: near, above the room, and really speech."""
+    import numpy as np
+    audio=audio[:len(audio)//512*512].astype('f')
+    if not len(audio):
+        return False
+    levels=np.sqrt(np.mean(audio.reshape(-1,512)**2,axis=1))
+    scores=np.asarray(vad(audio)).reshape(-1)[:len(levels)]
+    spoken=levels[scores>.6]
+    # Four 32 ms frames: shorter than any word, longer than a click or a cough.
+    if len(spoken)<4 or float(np.median(scores[scores>.3]))<.75:
+        return False
+    loud=float(np.percentile(spoken,90))
+    minimum,ratio,share=ADMIT.get(mode,ADMIT['near'])
+    return loud>=max(minimum,floor*ratio,reference*share)
+
+
+def loudness(audio):
+    import numpy as np
+    levels=np.sqrt(np.mean(audio[:len(audio)//512*512].reshape(-1,512)**2,axis=1))
+    return float(np.percentile(levels,90)) if len(levels) else 0.
+
+
+def multilingual_model(default):
+    """The strongest local recognizer present. Smaller ones guess English for Egyptian Arabic."""
+    from faster_whisper import WhisperModel
+    for name in ('turbo','small'):
+        if (root/name/'model.bin').is_file():
+            try:
+                return WhisperModel(str(root/name),device='cpu',compute_type='int8',cpu_threads=8)
+            except (RuntimeError,ValueError):
+                continue
+    return default
+
+
+@contextlib.contextmanager
+def listened(whisper, audio):
+    """Encode an utterance once, for both language detection and decoding.
+
+    Whisper normally encodes 30 seconds however short the speech is. A window just longer
+    than the utterance is about twice as fast. Below 20 seconds Arabic spelling suffers."""
+    import numpy as np
+    features=whisper.feature_extractor(audio)[...,:-1]
+    frames=features.shape[-1]
+    if frames>2600:
+        yield None
+        return
+    window=max(2000,(frames+300+499)//500*500)
+    encoded=whisper.encode(np.pad(features,[(0,0),(0,window-frames)]))
+    original=whisper.encode
+    first=[encoded]
+    whisper.encode=lambda f:first.pop() if first else original(f)
+    try:
+        yield encoded
+    finally:
+        del whisper.encode
+
+
+def spoken_language(whisper, audio, encoded=None):
+    """English or Arabic only: the two languages Robin answers in."""
+    found=(whisper.model.detect_language(encoded)[0] if encoded is not None
+           else whisper.detect_language(audio)[2])
+    scores={name.strip('<|>'):value for name,value in found}
+    return 'ar' if scores.get('ar',0)>scores.get('en',0) else 'en'
+
+
+ADDRESS=re.compile(r'^\s*(?:(?:hey|hi|hay|ya|هاي|هي|يا|اهلا)[,،.!\s]*)?(?:robin|روبن|روبين)\b[,،.!?؟\s]*',re.I)
+
+
+def understand(multilingual, english, audio, armed, options):
+    """Wake on the light English model; take the request itself from the strong one."""
+    if not armed:
+        prompt,_=decode(english,audio,False,options)
+        if not prompt:
+            return prompt,[]
+    clean=clean_utterance(audio)
+    with listened(multilingual,clean) as encoded:
+        language=options['language']
+        if language=='auto':
+            language=spoken_language(multilingual,clean,encoded)
+        text,unclear=decode(multilingual,clean,True,{**options,'language':language},clean=True)
+    if armed:
+        return text,unclear
+    return (ADDRESS.sub('',text) if text else prompt),unclear or []
+
+
 def english_model(default):
     folder=root/'base.en'
     if not folder.is_dir():
@@ -325,8 +432,8 @@ def english_model(default):
     return WhisperModel(str(folder),device='cpu',compute_type='int8',cpu_threads=6)
 
 
-def decode(whisper, audio, armed, options):
-    parts, _ = whisper.transcribe(clean_utterance(audio), beam_size=2 if len(audio)<48000 else 4,
+def decode(whisper, audio, armed, options, clean=False):
+    parts, _ = whisper.transcribe(audio if clean else clean_utterance(audio), beam_size=5 if clean else 2 if len(audio)<48000 else 4,
                                   temperature=0, condition_on_previous_text=False,
                                   language=options['language'] if armed else 'en',
                                   word_timestamps=options['coach'])
@@ -334,7 +441,13 @@ def decode(whisper, audio, armed, options):
     confident=[p for p in parts if p.no_speech_prob<.65 and p.avg_logprob> -1.1]
     if not confident or (armed and len(confident)!=len(parts)):
         return None,None
-    prompt = command(''.join(p.text for p in confident), armed)
+    # Looping text is the recognizer filling silence.
+    if any(p.compression_ratio>2.4 for p in confident):
+        return None,None
+    text=''.join(p.text for p in confident)
+    if armed and is_noise_text(text):
+        return None,None
+    prompt = command(text, armed)
     uncertain = [w.word.strip() for p in parts for w in (p.words or [])
                  if w.probability < .55 and w.word.strip().lower() in (prompt or '').lower()]
     return prompt, uncertain
@@ -372,7 +485,7 @@ class SpeechGate:
             threshold=max(minimum*.35,self.floor*2,self.reference*fraction*.4)
         elif mode=='near' and score>.88:
             # A quiet headset in a quiet room may never reach a laptop's floor.
-            threshold=max(.0045,self.floor*3.6,self.reference*.24)
+            threshold=max(.0065,self.floor*4,self.reference*.24)
         return self.level>=threshold and score>(.84 if playing else .55)
 
 
@@ -411,7 +524,7 @@ class Capture:
     def __init__(self):
         self.lock=threading.Lock()
         self.child=None
-        self.muted=os.environ.get('ROBIN_MIC_MUTED')=='1' or (root.parent.parent/'mic-off').is_file()
+        self.muted=os.environ.get('ROBIN_MIC_MUTED')=='1'
         self.source=os.environ.get('ROBIN_MIC_SOURCE','')
 
     def set_muted(self,muted,source=None):
@@ -456,7 +569,9 @@ class Capture:
 def run():
     whisper = setup()
     english = english_model(whisper)
+    whisper = multilingual_model(whisper)
     testing=False
+    wake_level=0.
     import numpy as np
     from faster_whisper.vad import get_vad_model
     vad = get_vad_model()
@@ -467,7 +582,7 @@ def run():
     except Exception as exc:
         speaker = None
         emit('speaker-error',reason=type(exc).__name__)
-    options = {'language':'en','coach':False,'output':True}
+    options = {'language':'auto','coach':False,'output':True}
     commands = queue.SimpleQueue()
     mic=Capture()
 
@@ -628,16 +743,23 @@ def run():
             event=segment.feed(samples,speech)
             if not event:
                 continue
-            if event=='reset' and conversation and not testing:
-                # Roll the silence window without releasing an explicitly opened conversation.
-                segment=Segment(True)
-                buffer.clear()
-                continue
+            if event=='reset':
+                # 30 quiet seconds: later talk in the room is not for Robin until the wake
+                # phrase. A reply still reopens the conversation when it is spoken.
+                conversation=False
+                wake_level=0.
             if event=='decode':
+                heard=np.concatenate(segment.frames)
+                if not testing and not admits(heard,gate.floor,wake_level,options.get('sensitivity','near'),vad):
+                    # Room noise or a distant voice. Stay silent and do not extend the window.
+                    remaining=segment.elapsed
+                    segment=Segment(armed)
+                    segment.elapsed=remaining
+                    buffer.clear()
+                    continue
                 if armed:
                     emit('transcribing')
-                model=whisper if armed and options['language']=='ar' else english
-                prompt,unclear=decode(model,np.concatenate(segment.frames),armed,options)
+                prompt,unclear=understand(whisper,english,heard,armed,options)
                 if mic.muted:
                     continue
                 if testing:
@@ -663,13 +785,14 @@ def run():
                 if prompt is not None and not armed:
                     ended=False
                     conversation=options.get('continuous',False)
-                    gate.calibrate(np.concatenate(segment.frames))
+                    gate.calibrate(heard)
+                    wake_level=min(.15,loudness(heard))
                     emit('activated')
                 if prompt=='' and not armed:
                     armed=True
                     segment=Segment(True)
                     if options['output'] and speaker:
-                        waiting.append({'say':"I'm listening." if options['language']=='en' else 'أنا معاك','followUp':True})
+                        waiting.append({'say':"I'm listening." if options['language']!='ar' else 'أنا معاك','followUp':True})
                     else:
                         status()
                     continue

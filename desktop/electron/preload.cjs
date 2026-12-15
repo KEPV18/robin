@@ -22,10 +22,13 @@ contextBridge.exposeInMainWorld('robinDesktop',{
   manageChat:(action,id,value)=>ipc.invoke('manageChat',action,id,value),
   history:id=>ipc.invoke('history',id),
   open:url=>ipc.invoke('open',url),
+  brave:url=>ipc.invoke('brave',url),
+  plan:fn=>{on('plan',fn);},
+  mailCommand:text=>ipc.invoke('mailCommand',text),
   audio:command=>ipc.invoke('audio',command),
   account:(action,target)=>ipc.invoke('account',action,target),
-  subscribe:(audio,command,notice,navigate,toolVoice)=>{
-    on('voice',audio); on('command',command); on('notice',notice); on('navigation',navigate); on('toolVoice',toolVoice);
+  subscribe:(audio,command,notice,navigate)=>{
+    on('voice',audio); on('command',command); on('notice',notice); on('navigation',navigate);
   }
 });
 window.addEventListener('DOMContentLoaded',()=>{
@@ -78,9 +81,6 @@ window.addEventListener('DOMContentLoaded',()=>{
       cancel.onclick=()=>login.close();
     }
   });
-  on('frame',frame=>{
-    Object.assign(pane.style,{left:(frame.x-6)+'px',top:(frame.y-44)+'px',width:(frame.width+12)+'px',height:(frame.height+50)+'px'});
-  });
   on('sheetPoint',({cell,tab,gid,page})=>{
     if(pane.dataset.location!==[tab,gid,page].join('/'))return;
     const item=[...pane.querySelectorAll('[data-cell]')].find(el=>el.dataset.cell===cell);
@@ -91,20 +91,6 @@ window.addEventListener('DOMContentLoaded',()=>{
     pane.querySelector('.sheet-note').textContent='Robin is pointing to '+cell+' · Read-only preview';
   });
   on('sheetScroll',direction=>pane.querySelector('.sheet-grid')?.scrollBy(0,direction==='up'?-350:350));
-  function dragHandle(node){
-    node.classList.add('workspace-grip');
-    let point;
-    node.onpointerdown=e=>{
-      if(e.button!==0)return;
-      point=[e.screenX,e.screenY];node.setPointerCapture(e.pointerId);
-    };
-    node.onpointermove=e=>{
-      if(!point)return;
-      ipc.invoke('moveFrame',e.screenX-point[0],e.screenY-point[1]);
-      point=[e.screenX,e.screenY];
-    };
-    node.onlostpointercapture=()=>{point=null;};
-  }
   function sheetView(sheet,active,tools){
     const title=element(tools,'span','▦  '+sheet.title);
     title.title='Google Sheets · Connected account';
@@ -158,8 +144,7 @@ window.addEventListener('DOMContentLoaded',()=>{
     bar.replaceChildren(); pane.replaceChildren();
     bar.hidden=!items.length;
     pane.hidden=!active;
-    document.body.classList.toggle('floating-view',!!active&&!sheet);
-    document.body.classList.toggle('split-view',!!active&&!!sheet);
+    document.body.classList.toggle('split-view',!!active);
     document.body.classList.toggle('has-sites',!!items.length);
     button(bar,'ROBIN',()=>ipc.invoke('select',0),!active);
     for(const {id,title} of items){
@@ -180,11 +165,82 @@ window.addEventListener('DOMContentLoaded',()=>{
       button(tools,label,()=>ipc.invoke('pageAction',action)).title=action;
     }
     const address=element(tools,'span',blocked?'Google verification required':origin||'Loading…');
-    address.title=origin+' · Drag to move';dragHandle(address);
+    address.title=origin;
     if(search) button(tools,'Default browser ↗',async()=>{
       if(!await ipc.invoke('externalSearch',active)) address.textContent='Browser unavailable';
     });
+    button(tools,'Brave ↗',async()=>{
+      const result=await ipc.invoke('brave');
+      if(result?.error)address.textContent=result.error;
+    }).title='Open this page in your Brave, where you are signed in';
     button(tools,'Hide',()=>ipc.invoke('select',0));
+  });
+  const mailPane=element(document.body,'aside',null,'mail-pane');
+  mailPane.hidden=true;
+  mailPane.setAttribute('aria-label','Email');
+  on('mail',state=>{
+    mailPane.replaceChildren();
+    mailPane.hidden=!state;
+    document.body.classList.toggle('mail-view',!!state);
+    setTimeout(()=>window.dispatchEvent(new CustomEvent('robin:mail')));
+    if(!state)return;
+    const {items,message,marks,draft}=state;
+    const act=(...args)=>ipc.invoke('mail',...args);
+    const head=element(mailPane,'header');
+    element(head,'b','✉ GMAIL');
+    button(head,'×',()=>act('close')).setAttribute('aria-label','Close email');
+    if(items.length>1){
+      const picker=element(head,'select');
+      picker.setAttribute('aria-label','Choose a message');
+      for(const item of items){
+        const option=element(picker,'option',(item.unread?'● ':'')+item.from.replace(/\s*<.*/,'').replaceAll('"','')+' · '+item.subject);
+        option.value=item.id;
+      }
+      picker.value=message?.id||'';
+      picker.disabled=!!draft&&draft.status!=='sent';
+      picker.onchange=()=>act('open',picker.value);
+    }
+    if(message){
+      const letter=element(mailPane,'article');
+      element(letter,'h2',message.subject).dir='auto';
+      element(letter,'small',message.from+'  ·  '+new Date(message.date).toLocaleString()).dir='auto';
+      if(message.attachments.length)element(letter,'small','📎 '+message.attachments.join(', ')).dir='auto';
+      const body=element(letter,'div',null,'mail-text');
+      body.dir='auto';
+      let at=0;
+      for(const [start,end] of [...marks].sort((a,b)=>a[0]-b[0])){
+        if(start<at)continue;
+        body.append(message.text.slice(at,start));
+        element(body,'mark',message.text.slice(start,end));
+        at=end;
+      }
+      body.append(message.text.slice(at));
+      const latest=marks.at(-1);
+      if(latest&&!draft)[...body.querySelectorAll('mark')].find(m=>m.textContent===message.text.slice(...latest))
+        ?.scrollIntoView({block:'center'});
+    }else if(!items.length)element(mailPane,'p','No messages found.');
+    else if(!draft)element(mailPane,'p','Opening…');
+    if(!draft)return;
+    const form=element(mailPane,'form',null,'mail-draft');
+    element(form,'strong',{review:'REVIEW BEFORE SENDING',sending:'SENDING…',sent:'✓ SENT'}[draft.status]);
+    const locked=draft.status!=='review';
+    if(!locked)form.dataset.waiting='1';
+    const fields={};
+    for(const [key,label,tag] of [['to','To','input'],['subject','Subject','input'],['body','Message','textarea']]){
+      const field=fields[key]=element(form,tag);
+      field.value=draft[key];field.dir=key==='to'?'ltr':'auto';
+      field.setAttribute('aria-label',label);field.placeholder=label;field.readOnly=locked;
+      field.oninput=()=>act('edit',{[key]:field.value});
+      field.addEventListener('keydown',e=>e.stopPropagation());
+    }
+    if(message&&draft.replyTo&&draft.to!==message.replyTo)element(form,'p','This goes to a different address than the sender: '+draft.to,'mail-error');
+    if(draft.error)element(form,'p',draft.error,'mail-error').setAttribute('role','alert');
+    form.onsubmit=e=>{e.preventDefault();};
+    if(locked)return;
+    const row=element(form,'div',null,'decision-buttons');
+    button(row,'Discard',()=>act('discard'));
+    button(row,'Send',()=>act('send'),true);
+    form.scrollIntoView({block:'end'});
   });
   const card=element(document.body,'dialog',null,'robin-permission');
   card.setAttribute('aria-labelledby','action-title');

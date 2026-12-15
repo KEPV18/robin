@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 // ROBIN — local agent console.
 // Zero dependencies. Node 20+ (uses global fetch). Everything runs on this machine.
+import {sampleMetrics} from './lib/metrics.mjs';
 import http from 'node:http';
 import fsp from 'node:fs/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
-import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 import { executeTool } from './lib/tools.mjs';
@@ -26,7 +26,7 @@ import {
 } from './lib/agent-runtime.mjs';
 import { loadJobs, saveJobs } from './lib/job-store.mjs';
 
-const execFileAsync = promisify(execFile);
+
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
 
@@ -588,100 +588,7 @@ export async function handleRequest(req, res) {
     }
 
     if (url.pathname === '/api/metrics') {
-      const total = os.totalmem();
-      const used = total - os.freemem();
-      let disk = null;
-      try {
-        const { stdout } = await execFileAsync('df', ['-P', '/']);
-        const row = stdout.trim().split('\n').pop().split(/\s+/);
-        disk = Number(String(row[4]).replace('%', '')) || null;
-      } catch {}
-      let gpu = null;
-      try {
-        const { stdout } = await execFileAsync('nvidia-smi', ['--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu', '--format=csv,noheader,nounits'], { timeout: 1500 });
-        const [util, usedMb, totalMb, temp] = stdout.trim().split(',').map((x) => Number(x.trim()));
-        gpu = { util, usedMb, totalMb, temp };
-      } catch {}
-      // Integrated GPU. nvidia-smi knows nothing about it, so this reads the
-      // kernel: AMD publishes gpu_busy_percent, Intel publishes frequencies and
-      // utilisation is their ratio. Temperature comes from the card's own
-      // hwmon when the driver exposes one. Each field is independent: a
-      // missing source leaves its own dash, not the whole slot blank.
-      let igpu = null;
-      try {
-        const cards = (await fsp.readdir('/sys/class/drm').catch(() => [])).filter((d) => /^card\d+$/.test(d));
-        for (const card of cards) {
-          const dev = `/sys/class/drm/${card}/device`;
-          const vendor = (await fsp.readFile(`${dev}/vendor`, 'utf8').catch(() => '')).trim();
-          if (!vendor || vendor === '0x10de') continue;      // the NVIDIA card is read above
-          let util = null;
-          const busy = (await fsp.readFile(`${dev}/gpu_busy_percent`, 'utf8').catch(() => '')).trim();
-          if (busy && Number.isFinite(Number(busy))) util = Number(busy);
-          if (util === null) {
-            const act = (await fsp.readFile(`${dev}/gt_act_freq_mhz`, 'utf8').catch(() => '')
-              || await fsp.readFile(`${dev}/tile0/gt0/freq0/act_freq`, 'utf8').catch(() => '')).trim();
-            const max = (await fsp.readFile(`${dev}/gt_max_freq_mhz`, 'utf8').catch(() => '')
-              || await fsp.readFile(`${dev}/tile0/gt0/freq0/max_freq`, 'utf8').catch(() => '')).trim();
-            if (act && max && Number(max) > 0) util = Math.round((Number(act) / Number(max)) * 100);
-          }
-          let temp = null;
-          const hwmons = (await fsp.readdir(`${dev}/hwmon`).catch(() => [])).filter((h) => h.startsWith('hwmon'));
-          for (const h of hwmons) {
-            const raw = (await fsp.readFile(`${dev}/hwmon/${h}/temp1_input`, 'utf8').catch(() => '')).trim();
-            const v = Number(raw) / 1000;
-            if (v > 1 && v < 150) { temp = Math.round(v); break; }
-          }
-          const driver = (await fsp.readFile(`${dev}/uevent`, 'utf8').catch(() => ''))
-            .split('\n').find((l) => l.startsWith('DRIVER='));
-          igpu = { util, temp, vendor, driver: driver ? driver.slice(7) : null };
-          break;
-        }
-      } catch {}
-
-      let cpuTemp = null;
-      try {
-        const zones = await fsp.readdir('/sys/class/thermal').catch(() => []);
-        for (const z of zones.filter((n) => n.startsWith('thermal_zone'))) {
-          const raw = await fsp.readFile(`/sys/class/thermal/${z}/temp`, 'utf8').catch(() => '');
-          const v = Number(raw.trim()) / 1000;
-          if (v > 1 && v < 150 && (cpuTemp === null || v > cpuTemp)) cpuTemp = Math.round(v);
-        }
-      } catch {}
-      let battery = null;
-      try {
-        const dirs = (await fsp.readdir('/sys/class/power_supply').catch(() => [])).filter((d) => d.startsWith('BAT'));
-        for (const d of dirs) {
-          const cap = await fsp.readFile(`/sys/class/power_supply/${d}/capacity`, 'utf8').catch(() => '');
-          if (cap.trim()) battery = Number(cap.trim());
-        }
-      } catch {}
-      // Wi-Fi link quality, when this machine has a wireless interface.
-      let wifi = null;
-      try {
-        const raw = await fsp.readFile('/proc/net/wireless', 'utf8');
-        const line = raw.split('\n').find((l) => l.includes(':') && /\d/.test(l.split(':')[1] || ''));
-        if (line) {
-          const parts = line.split(':')[1].trim().split(/\s+/);
-          const quality = Number(parts[1]);
-          if (Number.isFinite(quality)) wifi = { pct: Math.max(0, Math.min(100, Math.round((quality / 70) * 100))) };
-        }
-      } catch {}
-      return json(res, 200, {
-        load: os.loadavg().map((n) => Math.round(n * 100) / 100),
-        wifi,
-        memPct: Math.round((used / total) * 100),
-        diskPct: disk,
-        gpu,
-        igpu,
-        cpuTemp,
-        battery,
-        thermalLimit: {
-          gpu: Number(process.env.ROBIN_GPU_TEMP_MAX || 82),
-          cpu: Number(process.env.ROBIN_CPU_TEMP_MAX || 85),
-        },
-        cores: os.cpus().length,
-        uptime: Math.round(os.uptime()),
-      });
+      return json(res, 200, await sampleMetrics());
     }
 
     if (url.pathname === '/api/state') {

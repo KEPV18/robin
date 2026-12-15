@@ -10,7 +10,7 @@
     const b=node('button',label);b.type='button';b.onclick=fn;return b;
   }
   const launch=button('◇ Canvas',()=>show(true));
-  launch.id='boardLaunch';document.body.append(launch);
+  launch.id='boardLaunch';(document.getElementById('moreMenu')||document.body).append(launch);
   const board=node('section');board.id='workBoard';board.hidden=true;
   board.innerHTML=`
     <header><b>◈ ROBIN <span>/ Canvas</span></b>

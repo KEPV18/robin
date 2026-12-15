@@ -1,7 +1,4 @@
-#boardLaunch,#workBoard {color:#f3ecff;font:14px/1.45 system-ui,sans-serif;pointer-events:auto}
-#boardLaunch {position:fixed;left:17px;top:76px;z-index:22;cursor:pointer;background:#1b102cef;border:1px solid #aa83dc75;border-radius:12px;padding:8px 15px}
-body.has-sites #boardLaunch{top:119px}
-#boardLaunch:hover{background:#55346e}
+#workBoard {color:#f3ecff;font:14px/1.45 system-ui,sans-serif;pointer-events:auto}
 #workBoard {position:fixed;inset:0;z-index:90;background:#0d0916;display:grid;grid-template-rows:64px auto minmax(0,1fr) 46px;--rule:#362848;--hint:#b9aaca;color-scheme:dark;text-align:left}
 #workBoard [hidden],#workBoard[hidden]{display:none!important}
 #workBoard *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#614780 transparent}

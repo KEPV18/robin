@@ -37,6 +37,8 @@ fi
 cp "$app/tools/runtime-entry.py" "$app/runtime/entry.py"
 mkdir -p "$profile/plugins/robin_workspace"
 cp -p "$app"/desktop/robin_workspace/{__init__.py,plugin.yaml} "$profile/plugins/robin_workspace/"
+mkdir -p "$profile/plugins/model-providers/claude-cli"
+cp -p "$app"/desktop/providers/claude-cli/{__init__.py,client.py,plugin.yaml} "$profile/plugins/model-providers/claude-cli/"
 node --input-type=module - "$profile" "$app/runtime/run" "$app/SOUL.md" <<'JS'
 import fs from 'node:fs';
 import path from 'node:path';

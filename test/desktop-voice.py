@@ -265,13 +265,13 @@ with patch.object(voice.subprocess,'Popen') as spawn:
     assert all(len(call.args[0])>1000 for call in player.stdin.write.call_args_list)
 print('Continuous sentence and single player across mixed-rate English and Arabic replies passed.')
 
-# Use the real gate, decoder and worker. A foreground conversation outlives the
-# old 30-second silence window, then explicitly returns to wake mode.
-def continuous_fixture():
+# Use the real gate, decoder and worker. A conversation survives a pause, but 30 quiet
+# seconds return it to wake mode so later room talk is not taken as a command.
+def continuous_fixture(quiet,expected):
     commands=voice.queue.SimpleQueue()
     commands.put({'language':'en','continuous':True,'output':False})
     segments=[]
-    for phrase,quiet in [('Hey Robin.',415),('Open Google.',22),('Stop listening.',18),('Open Google.',12)]:
+    for phrase,quiet in [('Hey Robin.',quiet),('Open Google.',22),('Stop listening.',18),('Open Google.',12)]:
         a=np.pad(synth(phrase),(5120,2560*quiet))
         segments.extend((a[i:i+2560]*32767).astype('<i2').tobytes() for i in range(0,len(a)-2559,2560))
     capture=MagicMock(muted=False)
@@ -287,10 +287,23 @@ def continuous_fixture():
          patch.object(voice.queue,'SimpleQueue',return_value=commands):
         try:voice.run()
         except Finish:pass
-    assert len(heard)==1 and 'open google' in heard[0].lower(),(heard,states)
+    assert len(heard)==expected and all('open google' in h.lower() for h in heard),(heard,states)
     assert states[-1]=='ready' and states.count('activated')==1,states
-continuous_fixture()
-print('One wake, over 60 seconds of silence, follow-up and explicit standby passed.')
+continuous_fixture(120,1)
+continuous_fixture(415,0)
+print('One wake, a pause, follow-up, explicit standby and automatic standby passed.')
+
+near=np.pad(.5*synth('Open my files please.'),(4000,4000))
+assert voice.admits(near,.0015,0,'near',vad)
+assert not voice.admits(near*.06,.0015,0,'near',vad),'distant speech'
+assert not voice.admits(near*.3,.0015,.15,'near',vad),'much quieter than the wake phrase'
+assert not voice.admits(near*.3,.012,0,'near',vad),'buried in room noise'
+noise=np.random.default_rng(1)
+assert not voice.admits(noise.normal(0,.05,48000).astype('f'),.0015,0,'quiet',vad)
+assert not voice.admits((.2*np.sin(np.arange(48000)*2*np.pi*120/16000)).astype('f'),.0015,0,'quiet',vad)
+for t in ('hmm','اممم','ترجمة نانسي قنقر','Thanks for watching!'):assert voice.is_noise_text(t),t
+for t in ('آه','لا','تمام','No.','Thank you.','ابعته'):assert not voice.is_noise_text(t),t
+print('Near voice admitted; distance, noise, hum and filler rejected.')
 
 citation='([Robin Agent.nousresearch.com](https://Robin Agent.nousresearch.com/?trk=public_post_comment-text&utm_source=openai))'
 assert list(voice.speech_chunks('I checked it '+citation+'.'))==['I checked it.']

@@ -1,0 +1,4 @@
+name: claude-cli-provider
+kind: model-provider
+version: 1.0.0
+description: Claude through the installed Claude Code CLI, in Robin's own sessions

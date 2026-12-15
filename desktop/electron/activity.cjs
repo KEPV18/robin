@@ -55,12 +55,46 @@ function monitor(profile,account,notify){
   const readState=()=>read(state,{seen:[],mail:[],unread:0});
   let saved=readState(),running=false,mailAt=0,mailProblem='',failed=false;
   const connected=()=>fs.existsSync(path.join(profile,'connections','gmail_alerts.json'));
+  saved.inbox??=[];saved.keys??=[];saved.problems??={};
+  const connectionDir=path.join(profile,'connections');
+  const granted=service=>fs.existsSync(connectionDir)&&fs.readdirSync(connectionDir).some(name=>
+    name===service+'.json'||(name.startsWith('group-')&&name.slice(6,-5).split('+').includes(service)));
+  function add(type,items){
+    const fresh=items.filter(item=>!saved.keys.includes(type+':'+item.id));
+    if(!fresh.length)return;
+    saved.keys.push(...fresh.map(item=>type+':'+item.id));
+    saved.inbox=[...fresh.map(item=>({...item,type,title:clean(item.title),body:clean(item.body)})),...saved.inbox].sort((a,b)=>b.at-a.at).slice(0,250);
+    saved.unread+=fresh.length;store();notify(type,fresh.length,saved.unread);
+  }
+  let nextGoogle=0;
+  async function googleFeeds(){
+    if(Date.now()<nextGoogle)return;
+    nextGoogle=Date.now()+60000;
+    for(const service of ['calendar','tasks','gmail']){
+      if(!granted(service)||(service==='gmail'&&connected()))continue;
+      const now=Math.floor(Date.now()/1000);
+      saved.since??=now;
+      try{
+        const response=await account({action:'notificationFeed',target:service,since:saved.since});
+        if(response.disconnected)continue;
+        if(!Array.isArray(response.items))throw Error();
+        delete saved.problems[service];
+        add(service,response.items);
+        if(service==='gmail')saved.since=now-2;
+      }catch{
+        const message='Could not check '+service+'. Check Google account settings.';
+        if(!saved.problems[service])add('connection',[{id:service+'-'+now,at:Date.now(),title:'Connection needs attention',body:message}]);
+        saved.problems[service]=message;
+      }
+      store();
+    }
+  }
   function store(){
     fs.writeFileSync(state+'.new',JSON.stringify(saved),{mode:0o600});
     fs.renameSync(state+'.new',state);
   }
   function snapshot(){
-    try{return {...activity(profile),unread:saved.unread,connected:connected(),mail:connected()?saved.mail:[],mailProblem};}
+    try{return {...activity(profile),inbox:saved.inbox,problems:saved.problems,feeds:Object.fromEntries(['calendar','tasks','gmail'].map(s=>[s,granted(s)||(s==='gmail'&&connected())])),unread:saved.unread,connected:connected(),mail:connected()?saved.mail:[],mailProblem};}
     catch{return {error:'Cannot read the local task schedule.'};}
   }
   async function poll(){
@@ -75,6 +109,7 @@ function monitor(profile,account,notify){
         store();
         notify('schedule',fresh.length,saved.unread);
       }
+      await googleFeeds();
       if(connected() && Date.now()>=mailAt){
         mailAt=Date.now()+120000;
         const result=await account({action:'poll',target:'gmail_alerts'});
@@ -99,7 +134,7 @@ function monitor(profile,account,notify){
       failed=true;
     }finally{running=false;}
   }
-  return {poll,snapshot,read(){saved.unread=0;store();return snapshot();},
+  return {poll,snapshot,timer(){add('timer',[{id:String(Date.now()),at:Date.now(),title:'Timer finished',body:''}]);},read(){saved.unread=0;store();return snapshot();},
     resetMail(){mailAt=0;mailProblem='';saved.mail=[];store();}};
 }
 function morning(profile,data,now=new Date()){

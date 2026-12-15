@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import workspace from '../desktop/electron/workspace.cjs';
-const {bounds,navigation,Permissions,describe}=workspace;
+const {destination,bounds,navigation,Permissions,describe}=workspace;
 test('spoken controls are local and never interpret consent as a navigation action',()=>{
   for(const [text,expected] of [
     ['Go back to Robin.','home'],['Show browser','browser'],['Switch to the next tab','next'],
@@ -15,12 +15,15 @@ test('spoken controls are local and never interpret consent as a navigation acti
   assert.deepEqual(navigation('Switch to Google'),{action:'site',site:'google'});
   for(const text of ['Yes, allow once','Explain how to close a tab','Open Google','Do not close this tab']) assert.equal(navigation(text),null);
 });
-test('floating web view centers, moves and stays in bounds',()=>{
+test('a stuck mail tracker may only lead to its own site',()=>{
+  const link=to=>'https://ct.example.com/?rdd='+encodeURIComponent(to);
+  assert.equal(destination(link('https://jobs.example.com/a?b=1')),'https://jobs.example.com/a?b=1');
+  for(const to of ['https://evil.test/','http://jobs.example.com/','https://u:p@jobs.example.com/','nope'])assert.equal(destination(link(to)),null);
+});
+test('a site takes the right side and leaves Robin visible on the left',()=>{
   for(const [w,h] of [[880,600],[1440,900],[1920,1080]]){
     const panel=bounds(w,h);
-    assert.ok(Math.abs(2*panel.x+panel.width-w)<=1 && panel.y>=102 && panel.height+panel.y<h);
-    const moved=bounds(w,h,{x:9000,y:-9000});
-    assert.ok(moved.x>panel.x && moved.x+moved.width<w && moved.y>=102);
+    assert.ok(panel.x>=w*.46 && panel.x+panel.width<w && panel.y>=94 && panel.y+panel.height<h);
   }
 });
 test('in-app approval binds each choice, rejects replay, disconnect and invalid screenshots',async()=>{

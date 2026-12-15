@@ -4,6 +4,12 @@
 
 ## Linux desktop update
 
+- **Orb colours:** green rings move inward while listening, blue dots circle while thinking, pink rings move outward while speaking, and amber breathes when Robin needs your approval.
+- **Mail panel:** Gmail opens beside Robin, important lines are highlighted, and a reply stays a draft until you send it yourself.
+- **Arabic speech:** put a faster-whisper `large-v3-turbo` model in `$ROBIN_DATA/models/desktop/turbo`. Without it Robin falls back to a smaller model that often mistakes Arabic for English.
+- **Claude Code provider:** `claude-cli` uses the Claude Code CLI and its own sign-in.
+- **Instinct (experimental):** `desktop/providers/instinct` relays general text questions to the Instinct Telegram bot. Instinct declined to request actions on the computer, so it is never offered tools. The installer does not set it up.
+
 Use `./install.sh` for the current desktop app. Read the [installation and voice guide](docs/desktop-voice.md) and [feature and test status](docs/desktop-review.md) first. The desktop uses a private agent runtime and requires a compatible source runtime for initial installation. Use `npm run demo` only for a simulation. The older browser setup below describes the original version and some steps no longer apply.
 
 ROBIN is a personal assistant running on your own machine: a dark interface, an orb that moves with your voice, and it does real work - reads your files, opens applications, takes screenshots, reports the machine's status, and runs commands. The model and the voice are all local. No outside server, no subscription, no API key.
@@ -199,7 +205,8 @@ Four British voices: `bf_emma` (the default), `bf_isabella`, `bf_alice`, `bf_lil
 
 A near-black background (`#030108`), purple (`#c084fc`), mauve (`#e879f9`), and fine dot grain over everything.
 
-- Top center: a `WAKE: "HEY ROBIN" // OFFLINE` badge and an **ECLIPSE** button. Under it a small warning strip that appears if the machine runs hot.
+- Top center: the microphone, one status label (Ready, Listening, Thinking, Speaking, Waiting for your approval) and a **⋯** menu with chats, notifications, accounts, models, Eclipse and Canvas. Under it a small warning strip that appears if the machine runs hot.
+- Bottom: what Robin heard you say, then the answer in larger text.
 - All the text is in the orb: `ROBIN` in the heart, and `NEURAL CORE` under it.
 - Below: one status line (`R.O.B.I.N. // STANDBY - TAP CORE FOR AGENT MENU`) and the text it is saying, and under that a line `SINGULARITY V3 · LIVE TELEMETRY · the model`.
 - No dashboard, no side menus, no typing bar at the bottom. The whole screen is an orb.
@@ -243,13 +250,13 @@ The orb is not static decoration: every state has a different look, and it follo
 | State | Color and shape |
 |---|---|
 | `idle` | quiet purple, slow breathing |
-| `listening` | light mauve, the orb grows with your voice level |
-| `thinking` | sky blue, turning arcs and particles moving inside the orb |
+| `listening` | green, rings drawn inward while you speak |
+| `thinking` | blue, dots circling the orb |
 | `executing` | blue, a progress arc moving with the task's steps |
-| `scanning` | turquoise, a beam sweeping across the orb |
-| `permission` | honey, four short arcs around the ring - waiting for your decision |
-| `speaking` | white-mauve, a fast pulse with the speech |
-| `success` | green, a clean ring |
+| `scanning` | blue, a beam sweeping across the orb |
+| `permission` | amber, four long arcs breathing slowly - waiting for your decision |
+| `speaking` | pink, rings travelling outward with the speech |
+| `success` | light violet, a clean ring |
 | `error` | red, a pulsing ring |
 | `alert` | orange, appears with high temperature |
 

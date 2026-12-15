@@ -2,6 +2,7 @@
 import json
 import time
 import html
+import html.parser
 import os
 from pathlib import Path
 import re
@@ -39,9 +40,17 @@ def save(path, creds):
 
 def poll_inbox(client,since):
     messages=client.users().messages()
-    results=messages.list(userId='me',labelIds=['INBOX'],q='after:'+str(since),maxResults=25).execute()
+    refs=[]
+    token=None
+    while True:
+        args=dict(userId='me',labelIds=['INBOX'],q='after:'+str(since),maxResults=100)
+        if token:args['pageToken']=token
+        page=messages.list(**args).execute()
+        refs.extend(page.get('messages',[]))
+        token=page.get('nextPageToken')
+        if not token:break
     updates=[]
-    for ref in results.get('messages',[]):
+    for ref in refs:
         item=messages.get(userId='me',id=ref['id'],format='metadata',
             metadataHeaders=['Subject','From'],fields='id,internalDate,snippet,payload/headers').execute()
         headers={h['name'].lower():h['value'] for h in item.get('payload',{}).get('headers',[])}
@@ -197,12 +206,177 @@ def sheet_preview(data):
                          429:'Google Sheets is busy. Retry shortly.'}.get(status,'Could not verify Google Sheets access. Check the connection and retry.')}
 
 
+def notification_feed(service, since=0, now=None):
+    from datetime import datetime, timedelta, timezone
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+    dedicated = service == 'gmail' and grant('gmail_alerts').exists()
+    path = grant('gmail_alerts' if dedicated else service)
+    if not path.exists():
+        return {'disconnected':True}
+    creds = Credentials.from_authorized_user_file(path)
+    client = build(service, services[service][0], credentials=creds, static_discovery=True)
+    now = now or datetime.now().astimezone()
+    def pages(method, **args):
+        while True:
+            page = method(**args).execute()
+            yield from page.get('items', [])
+            if not page.get('nextPageToken'):
+                break
+            args['pageToken'] = page['nextPageToken']
+    if service == 'gmail':
+        since = max(0,int(since))
+        messages = poll_inbox(client,since)
+        return {'items':messages} if path.exists() else {'disconnected':True}
+    items=[]
+    def add(key,title,body):
+        items.append(dict(id=service+'/'+key,at=int(now.timestamp()*1000),title=title,body=body))
+    if service=='calendar':
+        end=now+timedelta(minutes=30)
+        for e in pages(client.events().list, calendarId='primary',timeMin=now.isoformat(),
+                       timeMax=end.isoformat(),singleEvents=True,orderBy='startTime',
+                       fields='nextPageToken,items(id,status,summary,start,attendees(self,responseStatus))'):
+            if e.get('status')=='cancelled' or any(a.get('self') and a.get('responseStatus')=='declined' for a in e.get('attendees',[])):
+                continue
+            start=e.get('start',{})
+            stamp=start.get('dateTime')
+            if stamp:
+                local=datetime.fromisoformat(stamp.replace('Z','+00:00')).astimezone()
+                if not now <= local <= end:continue
+                body='Starts at '+local.strftime('%I:%M %p')
+            elif start.get('date')==now.date().isoformat():
+                stamp=start['date']
+                body='All day today'
+            else:continue
+            add(e['id']+'/'+stamp,e.get('summary') or 'Calendar event',body)
+    elif service=='tasks':
+        for lst in pages(client.tasklists().list,maxResults=100,fields='items(id),nextPageToken'):
+            for task in pages(client.tasks().list,tasklist=lst['id'],showCompleted=False,showDeleted=False,
+                              dueMax=(now+timedelta(days=1)).astimezone(timezone.utc).isoformat(),
+                              maxResults=100,fields='items(id,title,due,status),nextPageToken'):
+                due=task.get('due','')[:10]
+                if due and due<=now.date().isoformat() and task.get('status')!='completed':
+                    add(lst['id']+'/'+task['id']+'/'+due,task.get('title') or 'Google task','Due '+due)
+    return {'items':items} if path.exists() else {'disconnected':True}
+
+
+class Plain(html.parser.HTMLParser):
+    """Readable text and links from an HTML message."""
+    anchor=False
+
+    def __init__(self):
+        super().__init__()
+        self.out,self.hidden,self.links=[],0,[]
+
+    def handle_starttag(self,tag,attrs):
+        if tag=='a':
+            self.links.append([dict(attrs).get('href') or '',''])
+            self.anchor=True
+        if tag in ('script','style','head','title'):self.hidden+=1
+        elif tag in ('br','p','div','tr','li','h1','h2','h3','table'):self.out.append('\n')
+
+    def handle_endtag(self,tag):
+        if tag=='a':self.anchor=False
+        if tag in ('script','style','head','title'):self.hidden=max(0,self.hidden-1)
+        elif tag in ('p','div','tr','h1','h2','h3'):self.out.append('\n')
+
+    def handle_data(self,text):
+        if self.hidden:return
+        self.out.append(re.sub(r'\s+',' ',text))
+        if self.anchor:self.links[-1][1]+=text
+
+
+def message_text(payload):
+    """Return (text, attachment names, links), preferring the plain part for the text."""
+    import base64
+    plain,rich,files=[],[],[]
+    def walk(part):
+        if part.get('filename'):
+            files.append(part['filename'][:120])
+            return
+        data=part.get('body',{}).get('data')
+        kind=part.get('mimeType','')
+        if data and kind in ('text/plain','text/html'):
+            text=base64.urlsafe_b64decode(data+'=='[:-len(data)%4]).decode('utf-8','replace')
+            (plain if kind=='text/plain' else rich).append(text)
+        for child in part.get('parts',[]):walk(child)
+    walk(payload)
+    text='\n'.join(plain)
+    parser=Plain()
+    parser.feed('\n'.join(rich))
+    if not text.strip():
+        text=''.join(parser.out)
+    found=[(url,' '.join(label.split())) for url,label in parser.links] or [(url,'') for url in re.findall(r'https?://[^\s<>"\')\]]+',text)]
+    links,known=[],set()
+    for url,label in found:
+        if re.match(r'https?://',url) and url not in known and (label or not rich):
+            known.add(url)
+            links.append(dict(n=len(links)+1,label=label[:120] or url[:120],url=url[:4000]))
+    text=re.sub('[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\u034f\u00ad]','',text.replace('\r\n','\n'))
+    # Long tracking addresses can carry sign-in tokens. The numbered links keep the real address.
+    text=re.sub(r'\(?https?://([^\s/?#)]+)[^\s)]{30,}\)?',r'(\1)',text)
+    text=re.sub(r'[ \t\xa0]+\n','\n',text)
+    return re.sub(r'\n{3,}','\n\n',text).strip(),files,links[:25]
+
+
+def mail(data, client=None):
+    from email.utils import parseaddr
+    path=grant('gmail')
+    if not path.exists():
+        return {'error':'Connect Gmail in Robin first.'}
+    if client is None:
+        from google.oauth2.credentials import Credentials
+        from googleapiclient.discovery import build
+        client=build('gmail','v1',credentials=Credentials.from_authorized_user_file(path),static_discovery=True)
+    messages=client.users().messages()
+    action=data['action']
+    def headers(item):
+        return {h['name'].lower():h['value'] for h in item.get('payload',{}).get('headers',[])}
+    def summary(item):
+        h=headers(item)
+        return dict(id=item['id'],**{'from':h.get('from','')[:200]},subject=h.get('subject','')[:300] or 'No subject',
+                    date=int(item.get('internalDate',0)),unread='UNREAD' in item.get('labelIds',[]))
+    if action=='mailList':
+        query=str(data.get('target') or '')[:200] or 'in:inbox -category:promotions -category:social'
+        page=messages.list(userId='me',q=query,maxResults=8).execute()
+        return {'items':[summary(messages.get(userId='me',id=ref['id'],format='metadata',
+                metadataHeaders=['From','Subject']).execute()) for ref in page.get('messages',[])]}
+    if action=='mailOpen':
+        if not re.fullmatch(r'[a-zA-Z0-9]{5,40}',str(data.get('target'))):
+            return {'error':'Unknown message.'}
+        item=messages.get(userId='me',id=data['target'],format='full').execute()
+        text,files,links=message_text(item.get('payload',{}))
+        h=headers(item)
+        return summary(item)|dict(to=h.get('to','')[:300],replyTo=parseaddr(h.get('reply-to') or h.get('from',''))[1],
+                                  text=text[:20000] or html.unescape(item.get('snippet','')),truncated=len(text)>20000,attachments=files[:12],links=links)
+    from email.message import EmailMessage
+    import base64
+    note=EmailMessage()
+    note['To']=', '.join(data['to'])
+    note['Subject']=' '.join(str(data.get('subject') or '').split())
+    body={}
+    if data.get('replyTo'):
+        item=messages.get(userId='me',id=data['replyTo'],format='metadata',metadataHeaders=['Message-ID','References']).execute()
+        h=headers(item)
+        if h.get('message-id'):
+            note['In-Reply-To']=h['message-id']
+            note['References']=' '.join((h.get('references','')+' '+h['message-id']).split())
+        body['threadId']=item['threadId']
+    note.set_content(data['body'])
+    body['raw']=base64.urlsafe_b64encode(note.as_bytes()).decode()
+    return {'sent':bool(messages.send(userId='me',body=body).execute().get('id'))}
+
+
 def run(data):
+    if data['action'] in ('mailList','mailOpen','mailSend'):
+        return mail(data)
     if data['action']=='sheetPreview':
         return sheet_preview(data)
     action = data["action"]
     service = data.get("target")
     github = root / "gh"
+    if action=='notificationFeed' and service in ('gmail','calendar','tasks'):
+        return notification_feed(service,data.get('since',0))
     if action=='options':
         ready=bool(desktop_config(data.get('client')))
         log_stage('configuration ready' if ready else 'compatible configuration needed')
@@ -215,7 +389,9 @@ def run(data):
             (github / "hosts.yml").unlink(missing_ok=True)
             return {"disconnected": True}
         return {'error':'Start GitHub sign-in from the Robin desktop account panel.'}
-    params = json.loads(data.get("params") or "{}")
+    params = data.get("params") or {}
+    if isinstance(params,str):
+        params = json.loads(params)
     if not isinstance(params, dict):
         raise ValueError()
     method = data.get("method", "")
@@ -240,6 +416,8 @@ def run(data):
         return {"result": result.stdout[:10000], "truncated": len(result.stdout) > 10000}
     if action=='connect':
         return connect(data['client'],service if isinstance(service,list) else [service])
+    if not isinstance(service,str) or service not in services:
+        return {"error":"Unknown Google service. Choose one of: "+", ".join(sorted(services))}
     version, scope = services[service]
     path = grant(service)
     cursor=root/'inbox-since'

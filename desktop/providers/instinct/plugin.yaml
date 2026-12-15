@@ -1,0 +1,4 @@
+name: instinct-provider
+kind: model-provider
+version: 1.0.0
+description: Instinct on Telegram as a model, through the owner's own Telegram account

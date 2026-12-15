@@ -1,11 +1,24 @@
 const fs=require('node:fs');
 const {randomUUID}=require('node:crypto');
 
-function bounds(width,height,offset={x:0,y:0}){
-  const w=Math.min(1120,Math.round(width*.78)),h=Math.min(780,Math.round(height*.64));
-  const x=Math.max(12,Math.min(width-w-12,Math.round((width-w)/2+offset.x)));
-  const y=Math.max(102,Math.min(height-h-14,Math.round((height-h)/2+34+offset.y)));
-  return {x,y,width:w,height:h};
+// A site fills the right side under its toolbar. Robin, the caption and any panel stay visible on the left.
+// These numbers match .split-view in workspace.css.
+function bounds(width,height){
+  const x=Math.round(width*.46)+2,y=96;
+  return {x,y,width:width-x-12,height:height-y-12};
+}
+
+// A mail tracker names the page it leads to in its own address. Only a page on the same site counts.
+function destination(value){
+  try{
+    const link=new URL(value),site=h=>h.split('.').slice(-2).join('.');
+    for(const item of link.searchParams.values()){
+      if(!item.startsWith('https://'))continue;
+      const next=new URL(item);
+      if(!next.username&&!next.password&&site(next.hostname)===site(link.hostname)&&next.hostname!==link.hostname)return next.href;
+    }
+  }catch{}
+  return null;
 }
 
 function sheetLink(value){
@@ -168,4 +181,4 @@ function navigation(text) {
   if(named) return {action:'site',site:({'جوجل':'google','يوتيوب':'youtube','جيت هاب':'github'})[named[1]]||named[1]};
   return null;
 }
-module.exports={sheetLink,AccessRules,permissionKey,bounds,describe,Permissions,navigation};
+module.exports={destination,sheetLink,AccessRules,permissionKey,bounds,describe,Permissions,navigation};

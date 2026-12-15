@@ -22,13 +22,15 @@ test('requested task references and links get appropriate input forms',()=>{
   assert.equal(followup('link','review','https://example.org').url,'https://example.org/');
   assert.match(followup('tasks','check','QA-001, QA-002').request,/QA-001/);
 });
-test('checklist distinguishes tools, waiting, missing results and final answers',()=>{
+test('the list shows the plan of a multi-step job, never tools or single actions',()=>{
   let rows=checklist('begin');
-  for(const [event,data] of [['tool_start',{name:'terminal',id:'t'}],['permission'],['decision',{approved:true}],['answer'],['done']])
-    rows=checklist(event,data,rows);
-  assert.equal(rows.find(x=>x.id==='t').state,'unconfirmed');
-  assert.equal(rows.at(-1).state,'done');
-  assert.equal(checklist('error',{},checklist('begin')).at(-1).state,'error');
+  for(const event of ['tool_start','tool_result','permission','decision','answer'])rows=checklist(event,{id:'t',name:'terminal',error:true},rows);
+  assert.deepEqual(rows,[]);
+  assert.deepEqual(checklist('plan',[{id:'1',name:'One thing',status:'in_progress'}]),[]);
+  rows=checklist('plan',[{id:'1',name:'Read the sheet',status:'completed'},{id:'2',name:'Compare totals',status:'in_progress'},{id:'3',name:'Report',status:'pending'}]);
+  assert.deepEqual(rows.map(r=>r.state),['done','running','next']);
+  assert.deepEqual(checklist('done',{},rows).map(r=>r.state),['done','unconfirmed','unconfirmed']);
+  assert.deepEqual(checklist('stop',{},rows).map(r=>r.state),['done','stopped','next']);
 });
 test('local reports and read-only mail are deduplicated and morning data uses calendar boundaries',async t=>{
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'robin-notify-'));
@@ -95,4 +97,20 @@ test('short greetings and clock requests stay local, compound tasks still reach 
   assert.match(instant('ازيك يا روبن',true),/Boss/);
   assert.match(instant('What time is it?'),/\d+:\d+/);
   for(const task of ['good morning','Hello, open my mail','How are you planning to solve this?','What time is it in Tokyo?','عاملة ايه وراجعي التاسكات'])assert.equal(instant(task),null);
+});
+
+test('calendar, tasks and an existing Gmail grant deliver once and survive reopening',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'robin-inbox-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(dir,'connections'));
+  fs.writeFileSync(path.join(dir,'connections/group-calendar+gmail+tasks.json'),'{}');
+  const notices=[];
+  const open=()=>monitor(dir,async({target})=>({items:[{id:target,at:12345,title:target,body:'Reminder'}]}),type=>notices.push(type));
+  await open().poll();
+  const again=open();
+  await again.poll();
+  assert.deepEqual(notices,['calendar','tasks','gmail']);
+  assert.equal(again.snapshot().unread,3);
+  assert.equal(again.read().inbox.length,3);
+  assert.equal(open().snapshot().unread,0);
 });
