@@ -45,7 +45,18 @@
     if(event==='begin')return [];
     if(event==='plan'){
       const states={pending:'next',in_progress:'running',completed:'done',cancelled:'cancelled'};
-      return d.length<2?[]:d.map(step=>({id:step.id,name:step.name,state:states[step.status]||'next'}));
+      const previous=new Map(items.map(row=>[row.id,row]));
+      return d.length<2?[]:d.map(step=>({id:step.id,name:step.name,state:states[step.status]||'next',
+        evidence:previous.get(step.id)?.evidence||[]}));
+    }
+    // Attach each real tool result to the step that was running when it finished.
+    if(event==='tool_result'){
+      const tool=String(d.name||'').trim();
+      if(!tool)return items;
+      const index=items.findIndex(row=>row.state==='running');
+      if(index<0)return items;
+      const entry=tool+(d.error?' ✗':' ✓');
+      return items.map((row,i)=>i===index?{...row,evidence:[...(row.evidence||[]),entry].slice(-8)}:row);
     }
     // A step the job left open was not confirmed. Never tick it on the model's behalf.
     if(['done','stop','error'].includes(event))

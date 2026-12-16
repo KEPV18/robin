@@ -349,11 +349,22 @@ def mail(data, client=None):
         h=headers(item)
         return summary(item)|dict(to=h.get('to','')[:300],replyTo=parseaddr(h.get('reply-to') or h.get('from',''))[1],
                                   text=text[:20000] or html.unescape(item.get('snippet','')),truncated=len(text)>20000,attachments=files[:12],links=links)
+    if action!='mailSend':
+        return {'error':'Unknown mail action.'}
+    recipients=data.get('to')
+    if not isinstance(recipients,list) or not recipients or len(recipients)>50 or any(
+            not isinstance(addr,str) or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',addr.strip()) for addr in recipients):
+        return {'error':'Add at least one valid recipient address.'}
+    text=data.get('body')
+    if not isinstance(text,str) or not text.strip() or len(text)>100000:
+        return {'error':'Write a message body before sending.'}
+    if data.get('replyTo') and not re.fullmatch(r'[a-zA-Z0-9]{5,40}',str(data.get('replyTo'))):
+        return {'error':'Unknown message to reply to.'}
     from email.message import EmailMessage
     import base64
     note=EmailMessage()
-    note['To']=', '.join(data['to'])
-    note['Subject']=' '.join(str(data.get('subject') or '').split())
+    note['To']=', '.join(addr.strip() for addr in recipients)
+    note['Subject']=' '.join(str(data.get('subject') or '').split())[:900]
     body={}
     if data.get('replyTo'):
         item=messages.get(userId='me',id=data['replyTo'],format='metadata',metadataHeaders=['Message-ID','References']).execute()
@@ -362,7 +373,7 @@ def mail(data, client=None):
             note['In-Reply-To']=h['message-id']
             note['References']=' '.join((h.get('references','')+' '+h['message-id']).split())
         body['threadId']=item['threadId']
-    note.set_content(data['body'])
+    note.set_content(text)
     body['raw']=base64.urlsafe_b64encode(note.as_bytes()).decode()
     return {'sent':bool(messages.send(userId='me',body=body).execute().get('id'))}
 
@@ -391,9 +402,12 @@ def run(data):
         return {'error':'Start GitHub sign-in from the Robin desktop account panel.'}
     params = data.get("params") or {}
     if isinstance(params,str):
-        params = json.loads(params)
+        try:
+            params = json.loads(params)
+        except ValueError:
+            return {"error": "Invalid request parameters. Pass a JSON object."}
     if not isinstance(params, dict):
-        raise ValueError()
+        return {"error": "Invalid request parameters. Pass a JSON object."}
     method = data.get("method", "")
     if action == "github":
         if not (github / "hosts.yml").exists():

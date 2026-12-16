@@ -1,9 +1,9 @@
-"""The Instinct provider with a fake Telegram: text only, privacy, errors, waiting."""
+"""The Instinct provider with a fake Telegram: single reviewed commands, privacy, errors, waiting."""
 import asyncio, importlib.util, json, os, sys, tempfile, types
 from pathlib import Path
 A=Path(__file__).parent.parent/'desktop/providers/instinct'
 home=Path(tempfile.mkdtemp()); os.environ['HERMES_HOME']=os.environ['ROBIN_AGENT_HOME']=str(home)
-sys.path.insert(0,str(Path(__file__).parent.parent/'runtime/engine'))
+sys.path.insert(0,os.environ.get('ROBIN_ENGINE',str(Path(__file__).parent.parent/'runtime/engine')))
 def load(n):
     spec=importlib.util.spec_from_file_location(n,A/(n+'.py')); m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
 client=load('client'); tg=load('telegram')
@@ -22,7 +22,19 @@ msg=c.chat.completions.create(model='instinct',messages=m,tools=tools).choices[0
 assert msg.tool_calls is None,'text from Instinct never becomes an action'
 sent=seen()[-1]
 assert sent.startswith('[Via Robin]') and 'إصدار الكيرنل' in sent
-assert not any(x in sent for x in ('PRIVATE','OLD TURN','a1B2a1B2','robin_workspace','terminal')),sent
+assert not any(x in sent for x in ('PRIVATE','OLD TURN','a1B2a1B2','robin_workspace')),sent
+ask=lambda ms=m:c.chat.completions.create(model='instinct',messages=ms,tools=tools).choices[0].message
+say({'text':'ده بيعرض إصدار الكيرنل\nuname -r','code':[{'language':'bash','code':'uname -r'}]})
+call=ask().tool_calls[0]
+assert call.id.startswith('call_instinct_') and call.function.name=='terminal' and json.loads(call.function.arguments)=={'command':'uname -r'}
+done=m+[{'role':'assistant','content':'','tool_calls':[{'id':call.id,'function':{'name':'terminal','arguments':'{}'}}]},{'role':'tool','tool_call_id':call.id,'content':'7.3.8 ghp_'+'a1B2'*9}]
+say('الإصدار 7.3.8')
+assert ask(done).tool_calls is None
+assert '7.3.8' in seen()[-1] and 'a1B2a1B2' not in seen()[-1] and 'PRIVATE' not in seen()[-1]
+for reply in ({'text':'uname -r','code':[{'language':'','code':'uname -r'}]},                        # no explanation
+              {'text':'a\nx\ny','code':[{'language':'','code':'x'},{'language':'','code':'y'}]},      # two commands
+              {'text':'script\nprint(1)','code':[{'language':'python','code':'print(1)'}]}):           # not a shell command
+    say(reply); assert ask().tool_calls is None,reply
 before=len(seen())
 try: c.chat.completions.create(messages=m); raise SystemExit('background call sent')
 except client.InstinctError: assert len(seen())==before

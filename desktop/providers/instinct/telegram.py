@@ -69,7 +69,11 @@ async def exchange(client, text, timeout, bot=BOT, quiet=QUIET):
         await asyncio.sleep(.25)
     replies = [m async for m in client.iter_messages(peer, min_id=sent.id, reverse=True) if not m.out]
     answer = "\n\n".join(m.raw_text or "(attachment, see Telegram)" for m in replies).strip()
-    return {"text": answer} if answer else {"error": "Instinct sent an empty answer."}
+    # Telegram carries code blocks as formatting beside the text, not as characters in it.
+    code = [{"language": getattr(e, "language", "") or "", "code": body} for m in replies
+            for e, body in (m.get_entities_text() if getattr(m, "entities", None) else [])
+            if type(e).__name__ == "MessageEntityPre"]
+    return {"text": answer, **({"code": code} if code else {})} if answer else {"error": "Instinct sent an empty answer."}
 
 
 async def ask(request):

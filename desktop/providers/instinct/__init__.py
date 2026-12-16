@@ -1,5 +1,5 @@
-"""Instinct for general text questions. It is never offered tools; the ``robin_workspace`` guard
-still asks the owner before any action taken while it is the chosen model."""
+"""Instinct over Telegram: answers, and terminal commands proposed one at a time. The
+``robin_workspace`` guard asks the owner before every one of them."""
 from typing import Any
 
 from providers import register_provider

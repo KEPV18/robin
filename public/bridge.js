@@ -330,6 +330,8 @@
   let english = true;
   let hearing = ['en','ar'].find(v=>v===localStorage.getItem('robin.hearing')) || 'auto';
   let output = localStorage.getItem('robin.speech') !== 'off';
+  const ARABIC_VOICES=['Yasmin','Yara','Hadeer','Mariam','Sarah','Rana','Hanan'];
+  let arabicVoice=ARABIC_VOICES.find(v=>v===localStorage.getItem('robin.arabicVoice'))||'Yasmin';
   const sites = {
     chrome:'google.com', 'كروم':'google.com', 'google chrome':'google.com', 'جوجل كروم':'google.com', google:'google.com', 'جوجل':'google.com', 'جوجل درايف':'drive.google.com',
     youtube:'youtube.com', 'يوتيوب':'youtube.com', 'اليوتيوب':'youtube.com',
@@ -419,7 +421,7 @@
       if(!continuous && ['listening','speaking'].includes(audioState)) desktop.audio('cancel');
       refreshPanel();
     });
-    panelContent().append(el('p','Continuous mode stays active through long pauses. Nearby voices may be treated as commands. Say “Stop listening” or press Esc for wake mode. MIC OFF stops capture.'));
+    panelContent().append(el('p','Continuous mode keeps listening while the mic is on, without “Hey Robin”. Nearby voices may be treated as commands. Say “Turn off the mic” / «اقفلي المايك» to stop capture, or “Stop listening” for wake mode.'));
     button('English Coach · '+(coach?'ON':'OFF'),()=>{
       coach=!coach; localStorage.setItem('robin.coach',coach?'on':'off');
       desktop.audio({language:coach?'en':hearing,coach,output,sensitivity,interruptions,continuous}); refreshPanel();
@@ -439,13 +441,20 @@
     });
     button('Enable / retry Hey Robin',()=>desktop.audio('on'),'primary');
     button('Hide until Hey Robin',async()=>{
-      if(current || sending || audioState!=='ready') return note('Wait for microphone ready and finish active work first.');
+      if(current || sending || !['ready','listening'].includes(audioState)) return note('Wait for microphone ready and finish active work first.');
       if(!await desktop.hide()) note('Close permission requests first.');
     });
     button('Turn microphone off',()=>desktop.audio('off'));
     panelContent().append(el('p','MIC OFF stops capture only. Voice replies controls the speaker separately.'));
     button('Listen now',listen);
     button('Test speaker',()=>desktop.audio({say:'Hi, I am Robin. How can I help?'}));
+    button('Arabic voice · '+arabicVoice,()=>{
+      arabicVoice=ARABIC_VOICES[(ARABIC_VOICES.indexOf(arabicVoice)+1)%ARABIC_VOICES.length];
+      localStorage.setItem('robin.arabicVoice',arabicVoice);
+      desktop.audio({language:coach?'en':hearing,coach,output,sensitivity,interruptions,continuous,arabicVoice});
+      desktop.audio({say:'أهلاً يا ريس، أنا روبن. إزاي أقدر أساعدك النهارده؟'});
+      refreshPanel();
+    });
     button('Privacy & permissions',()=>openPanel('security'));
     panelContent().append(el('p','Local microphone while this app is open. Say Hey Robin, wait for LISTENING, then speak. Command text goes to your selected provider.'));
   }
@@ -467,7 +476,8 @@
     if (/\b(?:and|then) (?:summari[sz]e|tell|read|give|explain|compare|send|open|click)\b|و(?:لخص|قول|اقرأ|ابعت|افتح)/i.test(request)) return;
     const match = request.match(/^(?:(?:open|go to) (?:google(?: chrome)?|chrome|my browser|the browser)[,.]?\s+(?:(?:and|then)\s+)?)?(?:search(?: (?:on )?google)?(?: for)?|google|look up)\s+(.+)$/i)
       || request.match(/^(?:افتح[ي]?\s+(?:جوجل|جوجِل|غوغل|قوقل|كروم)(?: كروم)?[،,]?\s+و?\s*)?(?:ابحث[ي]?|دور[ي]?|اعمل[ي]? بحث|سيرش)(?: (?:على|في) (?:جوجل|غوغل|قوقل))?(?: عن| على| ل)?\s+(.+)$/);
-    if (!match) return;
+    // "Look for X" may mean this computer, files or mail. Only a request that names Google or the browser skips the agent.
+    if (!match || !/\b(?:google|chrome|browser)\b|جوجل|جوجِل|غوغل|قوقل|كروم/i.test(request)) return;
     const query = match[1].replace(/\s+(?:on google|على جوجل|في جوجل)$/i,'').trim();
     if (!query || /^(?:on |in )?(?:bing|duckduckgo|youtube|github|my files|my email|my drive|my computer)\b|\bon (?:bing|youtube|duckduckgo|github)$/i.test(query)) return;
     return {url:'https://www.google.com/search?q='+encodeURIComponent(query),say:'Opening Google search'};
@@ -486,6 +496,32 @@
   }
   const assistant=window.robinAssistant;
   let waitingInput=null, rows=[], deskPermission=false;
+  const checklistsKey='robin.checklists';
+  function savedChecklists(){
+    try{const value=JSON.parse(localStorage.getItem(checklistsKey));return value&&typeof value==='object'&&!Array.isArray(value)?value:{};}
+    catch{return {};}
+  }
+  function loadChecklist(id=conversationId){
+    const entry=savedChecklists()[id];
+    if(!entry||!Array.isArray(entry.rows))return [];
+    return entry.rows.filter(row=>row&&typeof row.name==='string'&&row.id!=null).slice(0,30)
+      .map(row=>({id:row.id,name:row.name,state:String(row.state||'next'),evidence:Array.isArray(row.evidence)?row.evidence.slice(-8):[]}));
+  }
+  function saveChecklist(id=conversationId,next=rows){
+    try{
+      const all=savedChecklists();
+      if(next.length) all[id]={rows:next,at:Date.now()};
+      else delete all[id];
+      const trimmed={};
+      for(const key of Object.keys(all).sort((a,b)=>(all[b].at||0)-(all[a].at||0)).slice(0,30)) trimmed[key]=all[key];
+      localStorage.setItem(checklistsKey,JSON.stringify(trimmed));
+    }catch{}
+  }
+  function clearChecklist(){
+    rows=[];
+    saveChecklist(conversationId,[]);
+    renderSteps();
+  }
   function renderSteps(){
     const list=$('taskList');
     if(!list || !assistant) return;
@@ -496,6 +532,14 @@
       const suffix=['cancelled','stopped','unconfirmed'].includes(row.state)?' · '+row.state:'';
       const item=el('li',row.name+suffix);
       item.dataset.state=row.state;
+      if(row.evidence?.length){
+        const confirmed=row.evidence.filter(entry=>entry.endsWith('✓')).length;
+        item.dataset.evidence=row.evidence.join(', ');
+        item.title='Evidence: '+row.evidence.join(', ');
+        const proof=el('small','· '+confirmed+'/'+row.evidence.length+' tools ✓');
+        proof.className='step-proof';
+        item.append(proof);
+      }
       return item;
     });
     target.replaceChildren(...items);
@@ -506,6 +550,7 @@
     const effects={tool_start:'work',permission:'approval',done:'done',error:'error'};
     if(effects[event]) window.robinEffects?.cue(effects[event]);
     rows=assistant.checklist(event,d,rows);
+    if(event==='begin' || event==='done' || event==='stop' || event==='error' || rows.length) saveChecklist(conversationId,rows);
     renderSteps();
   }
   let typed='';   // an unsent message survives hiding the box
@@ -595,12 +640,20 @@
     if(more?.dataset){if(n)more.dataset.unread=n>99?'99+':n;else delete more.dataset.unread;}
   }
   async function activityPanel(epoch){
-    const info=await desktop.activity(true);
+    const info=await desktop.activity(false);
     if(epoch!==historyEpoch)return;
     if(info.error) return note(info.error);
-    updatesLabel();
+    updatesLabel(info.unread);
     section('NOTIFICATION INBOX');
-    const messages=[...(info.inbox||[]),...info.mail,...info.reports].sort((a,b)=>b.at-a.at);
+    const messages=info.items||[];
+    const all=button('Mark all as read',async()=>{
+      const next=await desktop.activity(true);
+      if(next?.error)return note(next.error);
+      updatesLabel(next.unread);
+      panelContent().querySelectorAll('.unread').forEach(box=>box.classList.remove('unread'));
+      all.hidden=true;
+    });
+    all.hidden=!info.unread;
     if(!messages.length)panelContent().append(el('p','No notifications yet.'));
     messages.forEach(card);
     if(info.feeds){
@@ -618,7 +671,14 @@
       button(job.enabled?'Pause':'Resume',()=>runPrompt('Please '+(job.enabled?'pause':'resume')+' my scheduled job with exact ID '+job.id+'. Verify its new state.'));
     }
     function card(item){
-      const box=el('details',null,'result');
+      const box=el('details',null,item.read?'result':'result unread');
+      box.addEventListener('toggle',async()=>{
+        if(!box.open||!box.classList.contains('unread'))return;
+        box.classList.remove('unread');
+        const next=await desktop.activity(item.key);
+        if(next?.error)return note(next.error);
+        updatesLabel(next.unread);all.hidden=!next.unread;
+      });
       box.append(el('summary',new Date(item.at).toLocaleString()+' · '+(item.type?item.type+' · ':'')+item.title),el('p',[item.sender,item.body].filter(Boolean).join('\n')));
       panelContent().append(box);
     }
@@ -655,7 +715,7 @@
     query.placeholder='Find a panel';
     const results=el('div');
     panelContent().append(query,results);
-    const actions={voice:'Voice settings',sessions:'Sessions',tasks:'Tasks',activity:'Updates',memory:'Memory',models:'Provider and model',security:'Google, GitHub and permissions'};
+    const actions={voice:'Voice settings',sessions:'Sessions',tasks:'Tasks',activity:'Updates',memory:'Memory',models:'Provider and model',security:'Google, GitHub and permissions',capabilities:'What Robin can do'};
     query.oninput=()=>{
       results.replaceChildren();
       for(const [key,title] of Object.entries(actions)){
@@ -732,7 +792,7 @@
       }
       if(!supplied && assistant && !current && !sending){
         if(waitingInput && /^(cancel|never mind|الغ[يى]|خلاص)[.!]?$/i.test(prompt.trim())){
-          closeInput();rows=[];renderSteps();return;
+          closeInput();clearChecklist();return;
         }
         if(waitingInput?.kind==='emails' && prompt.includes('@'))return submitInput(prompt,card);
         if(waitingInput && (/^https?:/.test(prompt) || (waitingInput.kind==='tasks' && /[0-9٠-٩]/.test(prompt)))) return submitInput(prompt,card);
@@ -749,7 +809,7 @@
         }
         const quickReply=assistant.instant(prompt,coach);
         if(quickReply && !(coach&&uncertain.length)){
-          rows=[];renderSteps();
+          clearChecklist();
           if(card)card.reply=quickReply;
           setTranscript(quickReply);
           desktopReply(quickReply,spoken);
@@ -907,6 +967,7 @@
       const bits = [];
       if (d.facts) bits.push(`${d.facts} ${d.facts === 1 ? 'memory' : 'memories'}`);
       if (d.jobs) bits.push(`${d.jobs} past ${d.jobs === 1 ? 'job' : 'jobs'}`);
+      if (d.proof) bits.push(`${d.proof} verified ${d.proof === 1 ? 'plan' : 'plans'}`);
       if (d.skills) bits.push(`${d.skills} skills`);
       if (bits.length) logLine('Context: ' + bits.join(' · '));
     });
@@ -1232,7 +1293,8 @@
       showChatName(result.title);
       if(result.active!==conversationId || action==='restore'){
         if(['listening','speaking','transcribing'].includes(audioState)) desktop.audio('cancel');
-        closeInput(); rows=[];renderSteps();
+        closeInput();
+        rows=loadChecklist(result.active);renderSteps();
         remember(result.active);
         window.robinSetHeard?.('');setTranscript(result.last||'');
       }
@@ -1464,6 +1526,28 @@
     if(key==='sessions' && desktop){lastPanel=key;return conversations(epoch);}
     lastPanel = key;
     if (!key) return;
+
+    if (key === 'capabilities') {
+      const panel=panelContent();
+      section('WHAT ROBIN CAN DO');
+      panel.append(
+        el('p','Talk or type in English or Egyptian Arabic. Robin plans multi-step work, shows the checklist with real tool evidence, and reports only confirmed results.'),
+        el('p','Files and computer · Read and write files inside your user folder, inspect folders, search text, open apps and sites, take screenshots (with permission), and run safe shell commands. Anything risky waits for your approval.'),
+        el('p','Connected accounts · Gmail, Calendar, Drive, Docs, Sheets, Slides, Contacts, Tasks, Forms, YouTube, Meet, Chat and Classroom through Google; GitHub sign-in. Reading or changing data uses the permissions you grant, and mail is drafted for review before sending.'),
+        el('p','Memory and skills · Remembers facts you ask it to keep, recalls past jobs with verified tool steps, and loads local skills or custom procedures you save.'),
+        el('p','Voice · Local “Hey Robin” wake word, English/Arabic speech recognition with noise and distance checks, Egyptian text-to-speech, echo protection, barge-in and 30-second silence reset.'),
+        el('p','Scheduled updates · Read-only inbox, calendar and task reminders plus a local to-do list and timers. Notifications stay in the Notifications panel.'),
+        el('p','Limits · No silent sending, deleting, destructive shell commands or system administration. External actions need approval or saved permissions. Robin says plainly when something is unavailable instead of inventing a result.')
+      );
+      section('SHORTCUTS');
+      panel.append(el('p','Ctrl+Space listen · Ctrl+K quick actions · Esc stop · Ctrl+Shift+O new chat · Ctrl+Shift+H sessions · / command box · ? controls'));
+      section('SHORTCUTS TO SETTINGS');
+      button('Voice settings',()=>openPanel('voice'));
+      button('Google, GitHub and permissions',()=>openPanel('security'));
+      if(desktop)button('Provider and model',()=>openPanel('models'));
+      askRow(t('askHint'));
+      return;
+    }
 
     if (key === 'tasks') {
       section(t('jobsTitle'));
@@ -1918,7 +2002,8 @@
     });
 
     if(assistant){
-      $('cancelAnswer').onclick=()=>{closeInput();rows=[];renderSteps();setTranscript('Cancelled.');};
+      $('cancelAnswer').onclick=()=>{closeInput();clearChecklist();setTranscript('Cancelled.');};
+      rows=loadChecklist();renderSteps();
       $('answerBox').onsubmit=e=>{
         e.preventDefault();
         if(!waitingInput||changingChat)return;
@@ -1975,6 +2060,11 @@
         desktop.accessRules?.('status').then(accessBadge).catch(()=>note('Desktop permissions unavailable.'));
         google.onclick=()=>{if(!pending && !deskPermission)openPanel('security');};
       }
+      const capabilities=$('capabilitiesButton');
+      if(capabilities){
+        capabilities.hidden=false;
+        capabilities.onclick=()=>{if(!pending && !deskPermission)openPanel('capabilities');};
+      }
       if(desktop.quick){
         const quick=$('quickButton');
         quick.hidden=false;
@@ -2014,7 +2104,7 @@
           if(lastPanel==='activity'&&!$('hologram')?.hidden)refreshPanel();
           window.robinEffects?.cue('update');
           if(!current && !pending && ['ready','muted'].includes(audioState) && output)
-            desktop.audio({say:event.body,followUp:false});
+            desktop.audio({say:english||coach?event.body:event.arabic||event.body,followUp:false});
         },asking=>{
           deskPermission=asking;
           if(asking)setMode('permission',t('permission'));
@@ -2047,7 +2137,7 @@
         if(message) setTranscript(message);
         if(!current && !pending) desktopReply(message,true);
       });
-      desktop.audio({language:coach?'en':hearing,coach,output,sensitivity,interruptions,continuous}).then(()=>desktop.audio('init')).then(audioUpdate);
+      desktop.audio({language:coach?'en':hearing,coach,output,sensitivity,interruptions,continuous,arabicVoice}).then(()=>desktop.audio('init')).then(audioUpdate);
       const gateway=async()=>{
         const d=await fetch('/api/agent').then(r=>r.json()).catch(()=>({}));
         gatewayUp=!!d.up&&!d.demo;

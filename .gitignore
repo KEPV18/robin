@@ -56,3 +56,8 @@ voice-address.json
 
 local-turns.jsonl
 previous-google-client.json
+
+# Vendored runtime releases (contains nested engine checkout)
+/runtime-releases/
+/install.lock
+/install-runtime.log

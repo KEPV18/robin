@@ -29,8 +29,15 @@ test('the list shows the plan of a multi-step job, never tools or single actions
   assert.deepEqual(checklist('plan',[{id:'1',name:'One thing',status:'in_progress'}]),[]);
   rows=checklist('plan',[{id:'1',name:'Read the sheet',status:'completed'},{id:'2',name:'Compare totals',status:'in_progress'},{id:'3',name:'Report',status:'pending'}]);
   assert.deepEqual(rows.map(r=>r.state),['done','running','next']);
-  assert.deepEqual(checklist('done',{},rows).map(r=>r.state),['done','unconfirmed','unconfirmed']);
+  rows=checklist('tool_result',{name:'read_file'},rows);
+  rows=checklist('tool_result',{name:'sheets_read',error:true},rows);
+  assert.deepEqual(rows[0].evidence,[]);
+  assert.deepEqual(rows[1].evidence,['read_file ✓','sheets_read ✗']);
+  const finished=checklist('done',{},rows);
+  assert.deepEqual(finished.map(r=>r.state),['done','unconfirmed','unconfirmed']);
+  assert.deepEqual(finished[1].evidence,['read_file ✓','sheets_read ✗']);
   assert.deepEqual(checklist('stop',{},rows).map(r=>r.state),['done','stopped','next']);
+  assert.deepEqual(checklist('plan',[{id:'1',name:'Read the sheet',status:'completed'},{id:'2',name:'Retry',status:'in_progress'}],finished)[1].evidence,['read_file ✓','sheets_read ✗']);
 });
 test('local reports and read-only mail are deduplicated and morning data uses calendar boundaries',async t=>{
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'robin-notify-'));
@@ -55,6 +62,10 @@ test('local reports and read-only mail are deduplicated and morning data uses ca
   await m.poll();await run().poll();
   assert.deepEqual(notices,['schedule','mail']);
   assert.equal(m.snapshot().unread,2);
+  const [first]=m.snapshot().items;
+  assert.equal(m.read(first.key).unread,1);
+  assert.deepEqual(m.snapshot().items.map(i=>i.read),[true,false]);
+  assert.equal(run().snapshot().unread,1);
   assert.equal(m.read().unread,0);
   assert.equal(fs.statSync(path.join(profile,'activity-state.json')).mode&0o777,0o600);
 });

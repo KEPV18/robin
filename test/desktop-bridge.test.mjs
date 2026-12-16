@@ -6,8 +6,9 @@ import fs from 'node:fs';
 test('desktop starts voice, respects coach toggle, routes tabs, and waits for done before speaking', async () => {
   const store=new Map(), controls=[], callbacks={}, events={}, jobs=[], audio=[], urls=[];
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
-  const element=()=>({style:{},classList:{toggle(){}},append(...items){controls.push(...items);},
-    replaceChildren(){},addEventListener(key,fn){this[key]=fn;},setAttribute(){},after(){},querySelector(){return {};}});
+  const element=()=>({style:{},dataset:{},classList:{toggle(){}},append(...items){controls.push(...items);},
+    replaceChildren(...items){this.children=items;},addEventListener(key,fn){this[key]=fn;},setAttribute(){},after(){},
+    querySelector(selector){if(selector==='ol')return this.ol??=(element());return {};}});
   const nodes=new Map();
   const document={readyState:'complete',getElementById:id=>{
     if(!nodes.has(id))nodes.set(id,element());
@@ -50,9 +51,10 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
       async history(id){return id?[{role:'user',at:1,text:'Earlier prompt'}]:[{id:'old-session',at:1,title:'Past session'}];},
       subscribe(state,command){changeState=state;receive=command;},
       async audio(cmd){audio.push(cmd); return {state:'ready'};},
+      plan(fn){callbacks.plan=fn;},
       async open(site){urls.push(site);return {tab:1};},
     },
-    EventSource:class {addEventListener(key,fn){events[key]=fn;} close(){}},
+    EventSource:class {addEventListener(key,fn){const previous=events[key];events[key]=e=>{previous?.(e);fn(e);};} close(){}},
     async fetch(url,opts){
       if(url==='/api/jobs') jobs.push(JSON.parse(opts.body));
       return {ok:true,json:async()=>({ok:true,up:true,job:{id:'id'}})};
@@ -162,8 +164,13 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   assert.match(jobs[0].prompt,/unsure about home/);
   assert.doesNotMatch(jobs[0].prompt,/invalid-word/);
   const toolCount=audio.length;
+  callbacks.plan([{id:'step-1',name:'Inspect folder',status:'in_progress'},{id:'step-2',name:'Report',status:'pending'}]);
   events.tool_start({data:JSON.stringify({name:'terminal',args:{preview:'ls'}})});
   events.tool_result({data:JSON.stringify({name:'terminal',error:true})});
+  const planRows=nodes.get('taskList').querySelector('ol').children;
+  assert.equal(planRows.length,2);
+  assert.equal(planRows[0].dataset.evidence,'terminal ✗');
+  assert.match(store.get('robin.checklists'),/terminal ✗/);
   assert.equal(audio.length,toolCount,'tools are never narrated');
   events.answer({data:JSON.stringify({text:'I went home.'})});
   assert.equal(audio.some(x=>x.say==='I went home.'),false);
@@ -275,6 +282,13 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   callbacks['robin:panel']({detail:{key:'usage'}});
   await tick();
   assert.ok(controls.some(item=>item.textContent==='154 tokens'));
+  assert.equal(nodes.get('capabilitiesButton').hidden,false);
+  nodes.get('capabilitiesButton').onclick();
+  assert.equal(panels.at(-1),'capabilities');
+  callbacks['robin:panel']({detail:{key:'capabilities'}});
+  await tick();
+  assert.ok(controls.some(item=>item.textContent==='WHAT ROBIN CAN DO'));
+  assert.ok(controls.some(item=>item.textContent==='Limits · No silent sending, deleting, destructive shell commands or system administration. External actions need approval or saved permissions. Robin says plainly when something is unavailable instead of inventing a result.'));
   const previousJobs=jobs.length,previousTabs=urls.length;
   const heard='I am talking about 9 p.m. today and I want you to open a tab to give you e-mail use if an Emmy';
   receive({text:heard});

@@ -56,6 +56,17 @@ function monitor(profile,account,notify){
   let saved=readState(),running=false,mailAt=0,mailProblem='',failed=false;
   const connected=()=>fs.existsSync(path.join(profile,'connections','gmail_alerts.json'));
   saved.inbox??=[];saved.keys??=[];saved.problems??={};
+  // Each notification is read on its own. Reports seen before this existed stay counted as read.
+  const label=(type,item)=>type+':'+item.id;
+  const everything=reports=>[...saved.inbox.map(i=>({...i,key:label(i.type,i)})),
+    ...(connected()?saved.mail:[]).map(i=>({...i,type:'mail',key:label('mail',i)})),
+    ...reports.map(i=>({...i,type:'schedule',key:label('schedule',i)}))].sort((a,b)=>b.at-a.at);
+  const unreadCount=reports=>everything(reports).filter(i=>!saved.read.includes(i.key)).length;
+  if(!Array.isArray(saved.read)){
+    let known=[];
+    try{known=everything(activity(profile).reports.filter(r=>saved.seen.includes(r.id)));}catch{}
+    saved.read=known.slice(saved.unread||0).map(i=>i.key);
+  }
   const connectionDir=path.join(profile,'connections');
   const granted=service=>fs.existsSync(connectionDir)&&fs.readdirSync(connectionDir).some(name=>
     name===service+'.json'||(name.startsWith('group-')&&name.slice(6,-5).split('+').includes(service)));
@@ -64,7 +75,7 @@ function monitor(profile,account,notify){
     if(!fresh.length)return;
     saved.keys.push(...fresh.map(item=>type+':'+item.id));
     saved.inbox=[...fresh.map(item=>({...item,type,title:clean(item.title),body:clean(item.body)})),...saved.inbox].sort((a,b)=>b.at-a.at).slice(0,250);
-    saved.unread+=fresh.length;store();notify(type,fresh.length,saved.unread);
+    saved.unread=unreadCount(activity(profile).reports);store();notify(type,fresh.length,saved.unread,fresh[0]);
   }
   let nextGoogle=0;
   async function googleFeeds(){
@@ -94,7 +105,8 @@ function monitor(profile,account,notify){
     fs.renameSync(state+'.new',state);
   }
   function snapshot(){
-    try{return {...activity(profile),inbox:saved.inbox,problems:saved.problems,feeds:Object.fromEntries(['calendar','tasks','gmail'].map(s=>[s,granted(s)||(s==='gmail'&&connected())])),unread:saved.unread,connected:connected(),mail:connected()?saved.mail:[],mailProblem};}
+    try{const local=activity(profile),items=everything(local.reports);
+      return {...local,items:items.map(i=>({...i,read:saved.read.includes(i.key)})),inbox:saved.inbox,problems:saved.problems,feeds:Object.fromEntries(['calendar','tasks','gmail'].map(s=>[s,granted(s)||(s==='gmail'&&connected())])),unread:unreadCount(local.reports),connected:connected(),mail:connected()?saved.mail:[],mailProblem};}
     catch{return {error:'Cannot read the local task schedule.'};}
   }
   async function poll(){
@@ -105,9 +117,9 @@ function monitor(profile,account,notify){
       const fresh=reports.filter(item=>!saved.seen.includes(item.id));
       if(fresh.length){
         saved.seen=reports.map(r=>r.id);
-        saved.unread+=fresh.length;
+        saved.unread=unreadCount(reports);
         store();
-        notify('schedule',fresh.length,saved.unread);
+        notify('schedule',fresh.length,saved.unread,fresh[0]);
       }
       await googleFeeds();
       if(connected() && Date.now()>=mailAt){
@@ -122,9 +134,9 @@ function monitor(profile,account,notify){
           const incoming=result.messages.filter(m=>!saved.mail.some(v=>v.id===m.id));
           if(incoming.length){
             saved.mail=[...incoming,...saved.mail].slice(0,40);
-            saved.unread+=incoming.length;
+            saved.unread=unreadCount(reports);
             store();
-            notify('mail',incoming.length,saved.unread);
+            notify('mail',incoming.length,saved.unread,incoming[0]);
           }
         }
       }
@@ -134,7 +146,13 @@ function monitor(profile,account,notify){
       failed=true;
     }finally{running=false;}
   }
-  return {poll,snapshot,timer(){add('timer',[{id:String(Date.now()),at:Date.now(),title:'Timer finished',body:''}]);},read(){saved.unread=0;store();return snapshot();},
+  return {poll,snapshot,timer(){add('timer',[{id:String(Date.now()),at:Date.now(),title:'Timer finished',body:''}]);},
+    // One notification by its key, or all of them.
+    read(key){
+      const keys=everything(activity(profile).reports).map(i=>i.key);
+      saved.read=keys.filter(k=>key===undefined||k===key||saved.read.includes(k));
+      saved.unread=keys.length-saved.read.length;store();return snapshot();
+    },
     resetMail(){mailAt=0;mailProblem='';saved.mail=[];store();}};
 }
 function morning(profile,data,now=new Date()){

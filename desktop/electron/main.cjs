@@ -42,7 +42,8 @@ function sources(){
 const tabs = new Map();
 const searches = new Map();
 const clips=new Map();
-let speechOptions = {language:'auto',coach:false,output:true,sensitivity:'near'};
+const ARABIC_VOICES=['Yasmin','Yara','Hadeer','Mariam','Sarah','Rana','Hanan'];
+let speechOptions = {language:'auto',coach:false,output:true,sensitivity:'near',arabicVoice:'Yasmin'};
 let githubLogin;
 let win, worker, socket, active = 0, last = 0, serial = 0, voice = {state:'off'};
 app.setName('Robin Agent');
@@ -76,6 +77,15 @@ function stopVoice() {
   worker = null;
   if (child?.pid) { try { process.kill(-child.pid, 'SIGTERM'); } catch {} }
 }
+const MIC_OFF=/^(?:(?:من فضلك|لو سمحت[يى]?|يا روبن|روبن|robin|please)[\s،,]*)*(?:(?:ا?قفل[يى]?|إقفل[يى]?|اغلق[يى]?|أغلق[يى]?|اطف[يى]|طف[يى])\s+(?:ال)?(?:مايك|ميك|مايكروفون|ميكروفون)|(?:turn off|close|mute|shut off)\s+(?:the |your )?(?:mic|mike|microphone)|turn (?:the |your )?(?:mic|microphone) off)(?:[\s،,]*(?:من فضلك|لو سمحت[يى]?|يا روبن|دلوقت[يى]|بقى|please|robin))*[\s.!؟?،]*$/i;
+function muteMic(muted){
+  micMuted=muted;
+  if(worker){
+    worker.stdin.write(JSON.stringify({muted,source:microphone})+'\n');
+    if(voice.state==='speaking')state(voice);
+    else state({state:muted?'muted':'microphone'});
+  }else startVoice();
+}
 function startVoice() {
   if (worker) return;
   state({state:'starting'});
@@ -100,6 +110,12 @@ function startVoice() {
 
       }
       if (msg.state === 'command' && githubLogin?.busy())return;
+      if (msg.state === 'command' && MIC_OFF.test(msg.text.trim())) {
+        muteMic(true);
+        child.stdin.write(JSON.stringify({say:/[ء-ي]/.test(msg.text)?'تمام يا ريس، قفلت المايك.':'Okay, the microphone is off.'})+'\n');
+        send('notice','Microphone off. Use the mic button to turn it on.');
+        return;
+      }
       if (msg.state === 'command') {
         const control=navigation(msg.text);
         const audioKey=require('node:crypto').randomUUID();
@@ -306,16 +322,34 @@ function brave(url){
     child.once('spawn',()=>{child.unref();resolve({openedIn:'Brave',note:'Opened in the owner\'s Brave. Robin cannot read that window.'});});
   });
 }
+// The engine folder in use; updates live beside the first one, and runtime.path names the current one.
+function enginePython(){
+  let root=path.join(__dirname,'../../runtime');
+  try{const run=fs.readFileSync(path.join(profile,'runtime.path'),'utf8').trim();if(run)root=path.dirname(run);}catch{}
+  return path.join(root,'venv/bin/python');
+}
 function helper(script,request) {
   return new Promise(resolve=>{
-    const p=spawn(path.join(__dirname,'../../runtime/venv/bin/python'),['-I',path.join(__dirname,script)],
-      {env:{...process.env,ROBIN_AGENT_HOME:profile},timeout:request.action==='connect'?220000:135000,stdio:['pipe','pipe','ignore']});
-    let result='';
-    const fail=()=>resolve({error:'Account operation failed'});
-    p.on('error',fail); p.stdin.on('error',fail);
+    const p=spawn(enginePython(),['-I',path.join(__dirname,script)],
+      {env:{...process.env,ROBIN_AGENT_HOME:profile},timeout:request.action==='connect'?220000:135000,stdio:['pipe','pipe','pipe']});
+    let result='',diagnostics='',settled=false;
+    const finish=value=>{if(settled)return;settled=true;resolve(value);};
+    const fail=reason=>{if(!settled)console.error('[Robin Agent] '+script+' failed: '+reason);finish({error:'Account operation failed'});};
+    p.on('error',error=>fail(error?.message||'spawn error'));
+    p.stdin.on('error',error=>fail(error?.message||'stdin error'));
     p.stdout.setEncoding('utf8');
+    p.stderr.setEncoding('utf8');
     p.stdout.on('data',b=>{result+=b;});
-    p.on('close',()=>{try{resolve(JSON.parse(result));}catch{fail();}});
+    p.stderr.on('data',b=>{if(diagnostics.length<4000)diagnostics+=b;});
+    p.on('close',(code,signal)=>{
+      try{
+        const parsed=JSON.parse(result);
+        if(parsed?.error)console.error('[Robin Agent] '+script+' returned error: '+parsed.error);
+        finish(parsed);
+      }catch{
+        fail('exit '+(code??signal??'unknown')+(diagnostics.trim()?': '+diagnostics.trim().slice(-800):''));
+      }
+    });
     p.stdin.end(JSON.stringify(request));
   });
 }
@@ -348,15 +382,32 @@ const mail=require('./mail.cjs').mailbox({account,visit,show:state=>{
   if(state&&active)select(0);
   send('mail',state);
 }});
+// KDE's own tool captures every monitor at once; Electron's capture on Wayland waits for a system picker.
+async function spectacle(){
+  const dir=fs.mkdtempSync(path.join(app.getPath('temp'),'robin-screen-')),file=path.join(dir,'screen.png');
+  try{
+    await require('node:util').promisify(require('node:child_process').execFile)('spectacle',['-b','-n','-f','-o',file],{timeout:10000});
+    // It can return a moment before the picture is on disk.
+    for(let i=0;i<20&&!fs.existsSync(file);i++)await new Promise(resolve=>setTimeout(resolve,100));
+    const shot=require('electron').nativeImage.createFromPath(file);
+    if(shot.isEmpty())return [];
+    const image=shot.getSize().width>1920?shot.resize({width:1920,quality:'best'}):shot;
+    return ['data:image/jpeg;base64,'+image.toJPEG(85).toString('base64')];
+  }catch{return [];}
+  finally{fs.rmSync(dir,{recursive:true,force:true});}
+}
 async function screenPreview(client) {
   // Capture only after the user has agreed to a local preview.
   await new Promise(resolve=>setTimeout(resolve,300));
   if(client.destroyed) return {error:'Cancelled'};
-  const sources=await require('electron').desktopCapturer.getSources({
-    types:['screen'],thumbnailSize:{width:1600,height:1000},fetchWindowIcons:false
-  });
-  const images=sources.filter(s=>!s.thumbnail.isEmpty()).slice(0,6)
-    .map(s=>'data:image/jpeg;base64,'+s.thumbnail.toJPEG(85).toString('base64'));
+  let images=await spectacle();
+  if(!images.length){
+    const sources=await require('electron').desktopCapturer.getSources({
+      types:['screen'],thumbnailSize:{width:1600,height:1000},fetchWindowIcons:false
+    });
+    images=sources.filter(s=>!s.thumbnail.isEmpty()).slice(0,6)
+      .map(s=>'data:image/jpeg;base64,'+s.thumbnail.toJPEG(85).toString('base64'));
+  }
   if(!images.length) return {error:'No screen available. Check desktop capture permission.'};
   const result=await permissions.ask({title:'Share this screenshot?',images,confirm:'Share once',
     explanation:'Only the selected image goes to the current model. It may remain in conversation history. Check for private information first.'},client);
@@ -464,7 +515,11 @@ function workspace(){
       if(!buf.includes('\n')) return;
       client.pause();
       try {client.end(JSON.stringify(await tool(JSON.parse(buf),client))+'\n');}
-      catch {client.end('{"error":"Action failed"}\n');}
+      catch(error){
+        const detail=String(error?.message||error||'unknown error').slice(0,240);
+        console.error('[Robin Agent] desktop tool failed:',error);
+        client.end(JSON.stringify({error:'Desktop action failed: '+detail})+'\n');
+      }
     });
   });
   socket.on('error',()=>send('notice','Desktop tools unavailable'));
@@ -536,20 +591,15 @@ async function start(){
   });
   ipc('audio',cmd=>{
     if(cmd?.language) {
-      speechOptions = {language:['auto','ar','en'].includes(cmd.language)?cmd.language:'auto',coach:!!cmd.coach,output:cmd.output!==false,interruptions:cmd.interruptions===true,continuous:cmd.continuous===true,meter:true,sensitivity:['near','quiet','strict'].includes(cmd.sensitivity)?cmd.sensitivity:speechOptions.sensitivity};
+      speechOptions = {language:['auto','ar','en'].includes(cmd.language)?cmd.language:'auto',coach:!!cmd.coach,output:cmd.output!==false,interruptions:cmd.interruptions===true,continuous:cmd.continuous===true,meter:true,sensitivity:['near','quiet','strict'].includes(cmd.sensitivity)?cmd.sensitivity:speechOptions.sensitivity,
+        arabicVoice:ARABIC_VOICES.includes(cmd.arabicVoice)?cmd.arabicVoice:speechOptions.arabicVoice};
       worker?.stdin.write(JSON.stringify(speechOptions)+'\n');
       return voice;
     }
     if(cmd==='init'){ update(); if(!worker) startVoice(); return voice; }
 
     if(cmd==='off'||cmd==='on'){
-      const muted=cmd==='off';
-      micMuted=muted;
-      if(worker){
-        worker.stdin.write(JSON.stringify({muted,source:microphone})+'\n');
-        if(voice.state==='speaking')state(voice);
-        else state({state:muted?'muted':'microphone'});
-      }else startVoice();
+      muteMic(cmd==='off');
     }
     else if(worker && (cmd==='cancel'||(!micMuted && ['listen','test'].includes(cmd)))) worker.stdin.write(JSON.stringify({[cmd]:true})+'\n');
     else if(worker && typeof cmd?.say==='string') worker.stdin.write(JSON.stringify({say:cmd.say,followUp:!micMuted && cmd.followUp===true})+'\n');
@@ -558,24 +608,27 @@ async function start(){
   });
   ipc('hide',()=>{
     if(githubLogin.busy() || permissions.queue.length || !worker || micMuted) return false;
-    worker.stdin.write('{"cancel":true}\n');
+    worker.stdin.write('{"cancel":true,"standby":true}\n');
     win.setSkipTaskbar(true);
     win.hide();
     return true;
   });
   const {monitor,morning}=require('./activity.cjs');
-  const alerts=monitor(profile,account,(type,count,unread)=>{
+  const alerts=monitor(profile,account,(type,count,unread,item)=>{
     const body=type==='calendar'?'A calendar event is coming up.':type==='tasks'?'You have a Google Tasks reminder.':type==='timer'?'Timer finished.':type==='connection'?'A Google connection needs attention.':['mail','gmail'].includes(type)?'You have new mail.':type==='schedule'?'A scheduled update is ready.':
       type==='mail-error'?'Check your Gmail connection.':'Check the task schedule.';
-    send('activity',{type,count,unread,body});
+    const arabic={calendar:'عندك ميعاد قرب.',tasks:'عندك تذكير بمهمة.',timer:'المؤقت خلص.',connection:'في حساب جوجل محتاج مراجعة.',
+      mail:'وصلك إيميل جديد.',gmail:'وصلك إيميل جديد.',schedule:'في تحديث مجدول جاهز.','mail-error':'راجع ربط الجيميل.'}[type]||'راجع المهام المجدولة.';
+    send('activity',{type,count,unread,body,arabic});
+    const detail=item?[String(item.sender||'').replace(/\s*<.*/,''),item.title].filter(Boolean).join(' · ').slice(0,160):'';
     const {Notification}=require('electron');
     if(Notification.isSupported()) {
-      const notice=new Notification({title:'Robin Agent',body,silent:true});
+      const notice=new Notification({title:count>1?body+' ('+count+')':body,body:detail,silent:true});
       notice.on('click',()=>{reveal();send('activity',{open:true});});
       notice.show();
     }
   });
-  ipc('activity',read=>read===true ? alerts.read() : alerts.snapshot());
+  ipc('activity',read=>read===true ? alerts.read() : typeof read==='string' ? alerts.read(read.slice(0,300)) : alerts.snapshot());
   ipc('morning',()=>morning(profile,data));
   let queue=Promise.resolve();
   function serialize(operation){

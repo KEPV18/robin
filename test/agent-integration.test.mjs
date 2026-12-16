@@ -113,6 +113,12 @@ globalThis.fetch = async (url, options) => {
             choices:state.prompt==='remember approval'?['once','always','deny']:['once','deny'],
             command: 'echo fixture', description: 'Fixture approval',
           }));
+        } else if (state.prompt === 'v1 approval') {
+          controller.enqueue(frame({ event: 'approval.request', prompt_id: 'decision-2', execution_generation: 8,
+            choices: ['once', 'deny'], command: 'echo fixture' }));
+        } else if (state.prompt === 'unnamed runtime') {
+          controller.enqueue(frame({ event: 'run.completed', output: 'ok', runtime: { provider: '', model: '' } }));
+          controller.close();
         } else if (state.prompt === 'disconnect') {
           controller.enqueue(frame({ event: 'message.delta', delta: 'partial answer' }));
           controller.close();
@@ -172,10 +178,10 @@ test('Robin HTTP handlers and upstream run protocol', async (t) => {
     assert.equal(changed.status, 200);
     const first = await finished(await job('read a fixture'));
     assert.deepEqual(first.map((event) => event.type),
-      ['tool_start', 'tool_result', 'subagent_start', 'subagent_done', 'token', 'answer', 'done', 'job_end']);
-    assert.equal(first[0].id, first[1].id);
-    assert.equal(first[1].result, 'fixture contents');
-    assert.equal(first[4].text, 'Robin ✓');
+      ['context', 'tool_start', 'tool_result', 'subagent_start', 'subagent_done', 'token', 'answer', 'done', 'job_end']);
+    assert.equal(first[1].id, first[2].id);
+    assert.equal(first[2].result, 'fixture contents');
+    assert.equal(first.find((event) => event.type === 'token').text, 'Robin ✓');
 
     changed = await json('/api/settings', { body: { provider: 'anthropic', model: 'claude-test', api_key: 'private-test-key' } });
     assert.equal(changed.status, 200);
@@ -186,6 +192,8 @@ test('Robin HTTP handlers and upstream run protocol', async (t) => {
     assert.equal(second.find((event) => event.type === 'answer').text, 'Previous: read a fixture');
     assert.equal(runRequests[0].session_id, runRequests[1].session_id);
     assert.match(runRequests[1].instructions, /You are ROBIN/);
+    assert.match(runRequests[1].instructions, /Recent completed jobs in this conversation/);
+    assert.match(runRequests[1].instructions, /read_file✓/);
     assert.deepEqual(selectedModels.map((route) => [route.provider, route.default]), [
       ['custom', 'llama-local'], ['anthropic', 'claude-test'],
     ]);
@@ -205,6 +213,15 @@ test('Robin HTTP handlers and upstream run protocol', async (t) => {
     const finishedEvents = await finished(id);
     assert.equal(finishedEvents.find((event) => event.type === 'approval_required').args.command, 'echo fixture');
     assert.equal(finishedEvents.at(-1).status, 'done');
+  });
+
+  await t.test('accepts the v1 engine: prompt_id approvals and a runtime without names', async () => {
+    const id = await job('v1 approval');
+    await until(async () => (await json(`/api/jobs/${id}`)).value.job.status === 'waiting');
+    await json(`/api/jobs/${id}/approve`, { body: { id: 'decision-2', approved: false } });
+    assert.deepEqual(decisions.at(-1), { choice: 'deny', request_id: 'decision-2', execution_generation: 8 });
+    assert.equal((await finished(id)).at(-1).status, 'done');
+    assert.equal((await finished(await job('unnamed runtime'))).at(-1).status, 'done');
   });
 
   await t.test('permanent approval is sent only when offered by the engine',async()=>{
@@ -249,6 +266,18 @@ test('Robin HTTP handlers and upstream run protocol', async (t) => {
     assert.ok(memory.jobs.length > 0);
     const skills = JSON.parse((await (await recovered('/api/skills')).result()).text);
     assert.deepEqual(skills.skills, [{ name: 'custom/inspect-fixture' }]);
+  });
+
+  await t.test('keeps provider changes blocked while queued work is waiting', async () => {
+    const first = await job('needs approval');
+    await until(async () => (await json(`/api/jobs/${first}`)).value.job.status === 'waiting');
+    const queued = await job('queued behind approval');
+    assert.equal((await json('/api/settings', { body: { provider: 'ollama', model: 'blocked-while-queued' } })).status, 409);
+    await json(`/api/jobs/${first}/approve`, { body: { id: 'decision-1', approved: false } });
+    assert.equal((await finished(first)).at(-1).status, 'done');
+    const later = await finished(queued);
+    assert.equal(later.at(-1).status, 'done');
+    assert.ok(later.some((event) => event.type === 'answer'));
   });
 
   await t.test('rejects a cross-origin write', async () => {

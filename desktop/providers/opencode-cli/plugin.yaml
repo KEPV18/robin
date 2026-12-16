@@ -1,0 +1,4 @@
+name: opencode-cli-provider
+kind: model-provider
+version: 1.0.0
+description: OpenCode models (including free models) through the installed OpenCode CLI, in Robin's own sessions

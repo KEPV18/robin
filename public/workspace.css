@@ -177,3 +177,43 @@ body[data-mode=error]{--mode:#f87171}
 #transcript{font:500 clamp(17px,1.3vw,21px)/1.55 system-ui,sans-serif;color:#fff;text-shadow:0 1px 12px #030108,0 0 3px #030108}
 :is(.split-view,.mail-view) #transcript{font-size:17px}
 body.eclipse-active .hud-whisper-wrap{opacity:.75}
+
+/* Responsive polish: readable panels, proof chips, narrow split/mail layouts. */
+#hologram{max-height:min(78vh,calc(100vh - 96px));overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+#panelContent{min-width:0}
+#panelContent :is(button,p,div,span){max-width:100%;overflow-wrap:anywhere}
+#taskList{max-height:min(60vh,calc(100vh - 120px));display:flex;flex-direction:column}
+#taskList li{min-width:0}
+#taskList li .step-proof{margin-left:auto;flex:none;color:#8ee9d0;font:10px ui-monospace,monospace;letter-spacing:.2px;white-space:nowrap}
+#taskList li[data-state=running] .step-proof{color:#bfeaff}
+#taskList li:is([data-state=unconfirmed],[data-state=stopped]) .step-proof{color:#ffb4b8}
+#moreMenu{max-height:min(70vh,460px);overflow:auto}
+@media(max-width:760px){
+  body{--robin-width:100vw}
+  #orbCanvas,.split-view #orbCanvas,.mail-view #orbCanvas{width:100vw!important}
+  .hud-top-bar,.hud-whisper-wrap,.split-view :is(.hud-top-bar,.hud-whisper-wrap),.mail-view :is(.hud-top-bar,.hud-whisper-wrap){left:50%!important;width:min(94vw,720px)!important;transform:translateX(-50%)!important}
+  body.has-sites .hud-top-bar{margin-top:44px}
+  #hologram,#hologram[data-side=left],.split-view #hologram,.split-view #hologram[data-side=left],.mail-view #hologram,.mail-view #hologram[data-side=left]{left:50%!important;right:auto!important;top:auto!important;bottom:72px!important;transform:translateX(-50%)!important;width:min(94vw,430px)!important;max-width:94vw!important;max-height:56vh!important}
+  #taskList,.split-view #taskList{left:8px;top:72px;width:min(52vw,220px);max-height:28vh;padding:10px;font-size:11px}
+  .hud-top-bar{top:10px;gap:6px}
+  .top-pills-row{flex-wrap:wrap;justify-content:center}
+  #moreMenu{max-height:52vh}
+  body.split-view .workspace-pane,body.mail-view .workspace-pane{left:0!important;top:46px!important;width:100vw!important;height:calc(100vh - 46px)!important;border-radius:0!important}
+  body.split-view{--robin-width:100vw}
+  body.mail-view .mail-pane{left:0;right:0;top:46px;bottom:0;width:100vw;border-radius:0}
+  body.split-view.mail-view{--robin-width:100vw}
+}
+@media(max-height:620px){
+  #taskList{top:62px;max-height:32vh}
+  #hologram,#hologram[data-side=left]{max-height:68vh}
+  .hud-whisper-wrap{bottom:12px}
+}
+@media(max-width:420px){
+  .top-pills-row :is(.eclipse-btn,.wake-badge){font-size:12px;padding:6px 10px}
+  #hologram{padding:14px;bottom:64px!important;max-height:52vh!important}
+  #taskList{width:min(60vw,190px)}
+  #moreMenu{width:min(320px,94vw)}
+}
+@media(pointer:coarse){
+  #hologram button,#hologram select,#moreMenu button{min-height:40px}
+}

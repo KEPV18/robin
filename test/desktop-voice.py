@@ -241,9 +241,9 @@ recognition_test()
 short,long=voice.Segment(True),voice.Segment(True)
 for _ in range(3):short.feed(None,True)
 for _ in range(12):long.feed(None,True)
-for _ in range(3):assert short.feed(None,False) is None
+for _ in range(5):assert short.feed(None,False) is None
 assert short.feed(None,False)=='decode'
-for _ in range(6):assert long.feed(None,False) is None
+for _ in range(7):assert long.feed(None,False) is None
 assert long.feed(None,True) is None
 assert np.max(np.abs(voice.clean_utterance(np.zeros(5120,dtype='f'))))==0
 speaker.render("I'm good, Boss.")
@@ -255,6 +255,7 @@ sentence=('This is one continuous sentence which should be spoken without a brea
           'in the middle just because it is longer than the old character limit.')
 assert list(voice.speech_chunks(sentence.replace('middle ','middle\n')))==[sentence]
 assert ' '.join(voice.speech_chunks(sentence*5))==sentence*5
+if speaker.arabic.installed:speaker.arabic.start()  # its process is real; only the player is faked
 with patch.object(voice.subprocess,'Popen') as spawn:
     player=spawn.return_value.__enter__.return_value
     player.wait.return_value=0
@@ -290,7 +291,7 @@ def continuous_fixture(quiet,expected):
     assert len(heard)==expected and all('open google' in h.lower() for h in heard),(heard,states)
     assert states[-1]=='ready' and states.count('activated')==1,states
 continuous_fixture(120,1)
-continuous_fixture(415,0)
+continuous_fixture(415,1)
 print('One wake, a pause, follow-up, explicit standby and automatic standby passed.')
 
 near=np.pad(.5*synth('Open my files please.'),(4000,4000))
@@ -334,3 +335,25 @@ def sheet_followup():
     assert len(heard)==1 and 'open google' in heard[0]['text'].lower() and heard[0]['pcm']
 sheet_followup()
 print('Spoken citations filtered and immediate follow-up after a simulated sheet reply recognized.')
+
+import subprocess, sys
+arabic_check = '''
+import importlib.util, os
+spec=importlib.util.spec_from_file_location('voice_ar_check',os.environ['VOICE_AR_PATH'])
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+text=("جملة قصيرة من روبن. "*30).strip()
+chunks=m.chunk_text(text,80)
+assert len(chunks)>1 and all(len(c)<=80 for c in chunks),chunks
+assert m.chunk_text("   ")==[]
+assert m.chunk_text("كلمة "*80,40) and all(len(c)<=40 for c in m.chunk_text("كلمة "*80,40))
+m.cache_put('Yasmin','hi',b'abc')
+assert m.cache_get('Yasmin','hi')==b'abc'
+m.CACHE.clear()
+for i in range(20):m.cache_put('Yasmin',str(i),b'x'*10000)
+assert len(m.CACHE)<=m.CACHE_ITEMS and sum(len(v) for v in m.CACHE.values())<=m.CACHE_BYTES
+'''
+check=subprocess.run([sys.executable,'-I','-B','-c',arabic_check],
+                     env=dict(os.environ,VOICE_AR_PATH=str(Path(__file__).resolve().parents[1]/'desktop/electron/voice_ar.py')),
+                     capture_output=True,text=True,timeout=30)
+assert check.returncode==0,check.stderr
+print('Arabic voice chunks long replies and keeps its audio cache bounded.')

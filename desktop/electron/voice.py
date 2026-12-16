@@ -55,8 +55,83 @@ def warm_speaker(speaker):
         time.sleep(.1)
 
 
+class ArabicVoice:
+    """The natural Egyptian voice, a separate local process because it needs its own packages."""
+    def __init__(self):
+        self.python=root.parent.parent/'voice-ar/venv/bin/python'
+        self.installed=self.python.is_file() and (root.parent.parent/'voice-ar/VoiceTut-TTS/audio_tokenizer/model.safetensors').is_file()
+        self.name='Yasmin'
+        self.child=None
+
+    def answer(self):
+        if not self.child or not self.child.stdout:
+            raise RuntimeError('Arabic voice')
+        line=self.child.stdout.readline()
+        if not line:
+            raise RuntimeError('Arabic voice')
+        head=json.loads(line)
+        audio=b''
+        if head.get('bytes'):
+            audio=self.child.stdout.read(head['bytes'])
+            if len(audio)!=head['bytes']:
+                raise RuntimeError('Arabic voice')
+        return head,audio
+
+    def start(self):
+        if self.child and self.child.poll() is None:
+            return
+        self.close()
+        self.child=subprocess.Popen([str(self.python),'-I','-u',str(Path(__file__).with_name('voice_ar.py'))],
+                                    stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        try:
+            head,_=self.answer()
+            if not head.get('ready'):
+                raise RuntimeError('Arabic voice')
+        except Exception:
+            self.close()
+            raise
+
+    def render(self,line):
+        for attempt in range(2):
+            try:
+                self.start()
+                self.child.stdin.write((json.dumps({'text':str(line)[:4000],'speaker':self.name})+'\n').encode())
+                self.child.stdin.flush()
+                head,audio=self.answer()
+                if head.get('error') or not audio:
+                    raise RuntimeError('Arabic voice')
+                return head['rate'],audio
+            except (BrokenPipeError,OSError,ValueError,RuntimeError):
+                self.close()
+                if attempt:
+                    raise RuntimeError('Arabic voice')
+        raise RuntimeError('Arabic voice')
+
+    def close(self):
+        child=self.child
+        self.child=None
+        if not child:
+            return
+        if child.poll() is None:
+            try:
+                child.terminate()
+                child.wait(timeout=2)
+            except Exception:
+                try:
+                    child.kill()
+                except Exception:
+                    pass
+        for stream in (child.stdin,child.stdout):
+            try:
+                if stream:
+                    stream.close()
+            except Exception:
+                pass
+
+
 class Speaker:
     def __init__(self):
+        self.arabic=ArabicVoice()
         import ctypes as c
         import numpy as np
         import onnxruntime as ort
@@ -84,16 +159,24 @@ class Speaker:
 
     def render(self, line):
         with self.render_lock:
-            if line in self.cache:
-                return self.cache[line]
+            key=(line,self.arabic.name) if re.search('[ء-ي]',line) else line
+            if key in self.cache:
+                return self.cache[key]
             rendered=self._render(line)
             if line in COMMON_PHRASES:
-                self.cache[line]=rendered
+                self.cache[key]=rendered
             return rendered
 
     def _render(self, line):
         import ctypes as c
         import numpy as np
+        if re.search('[ء-ي]', line) and self.arabic.installed:
+            try:
+                return self.arabic.render(line)
+            except (OSError,ValueError,RuntimeError):
+                self.arabic.close()
+                # One clean restart. A voice that cannot run is reported, not replaced by the robotic one.
+                return self.arabic.render(line)
         if re.search('[ء-ي]', line):
             chunks = []
             @c.CFUNCTYPE(c.c_int,c.c_void_p,c.c_int,c.c_void_p)
@@ -186,6 +269,24 @@ def address_preferences():
 
 
 def speech_chunks(text):
+    """Sentences to speak. Short Arabic ones are joined: said one by one they sound chopped."""
+    held=''
+    for line in sentences(text):
+        arabic=re.search('[ء-ي]',line)
+        if held and not arabic:
+            yield held
+        elif held:
+            line=held+' '+line
+        held=''
+        if arabic and len(line)<45:
+            held=line
+        else:
+            yield line
+    if held:
+        yield held
+
+
+def sentences(text):
     text=spoken_address(text,address_preferences())
     # Strip citations before splitting on whitespace. Branded URLs may contain spaces.
     domain=r'(?i)\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|dev|app|co|edu|gov|me|info|xyz|tech|cloud|site|uk|eg|de|fr|us)\b'
@@ -348,7 +449,7 @@ def admits(audio, floor, reference, mode, vad):
     scores=np.asarray(vad(audio)).reshape(-1)[:len(levels)]
     spoken=levels[scores>.6]
     # Four 32 ms frames: shorter than any word, longer than a click or a cough.
-    if len(spoken)<4 or float(np.median(scores[scores>.3]))<.75:
+    if len(spoken)<4 or float(np.median(scores[scores>.3]))<.6:
         return False
     loud=float(np.percentile(spoken,90))
     minimum,ratio,share=ADMIT.get(mode,ADMIT['near'])
@@ -418,6 +519,10 @@ def understand(multilingual, english, audio, armed, options):
         language=options['language']
         if language=='auto':
             language=spoken_language(multilingual,clean,encoded)
+        text,unclear=decode(multilingual,clean,True,{**options,'language':language},clean=True)
+    if text is None and unclear is None and encoded is not None and len(clean)>=32000:
+        # The short window can make the model loop on a long or repetitive sentence. Those seconds
+        # were real speech, so listen once more with the full window before giving up on them.
         text,unclear=decode(multilingual,clean,True,{**options,'language':language},clean=True)
     if armed:
         return text,unclear
@@ -508,7 +613,8 @@ class Segment:
         if not self.voiced and len(self.frames)>5:
             self.frames.popleft()
         # Short, complete utterances get a fast endpoint. Preserve pauses in longer instructions.
-        pause=4 if self.voiced<=7 else 7
+        # Arabic speech in real use pauses up to 1.1 s mid-sentence; 0.96 s and 1.28 s keep it whole.
+        pause=6 if self.voiced<=7 else 8
         if self.voiced and (self.quiet>=pause or len(self.frames)==160):
             if self.voiced >= 2:
                 return 'decode'
@@ -628,9 +734,11 @@ def run():
                     buffer.clear()
                     armed=follow_up=interrupted=False
                     segment=Segment()
-                    conversation=False
+                    # An open microphone with continuous conversation on needs no wake phrase.
+                    conversation=armed=follow_up=not mic.muted and options.get('continuous',False)
+                    segment=Segment(armed)
                     tail_player=None
-                    ended=True
+                    ended=mic.muted
                     gate=SpeechGate()
                     testing=False
                     data=None
@@ -638,6 +746,10 @@ def run():
                         status()
                 elif cmd.get('language'):
                     options.update(cmd)
+                    # Continuous mode keeps an already-open conversation listening; the first
+                    # turn still starts from the wake phrase (or from switching the mic on).
+                    if speaker and cmd.get('arabicVoice'):
+                        speaker.arabic.name=cmd['arabicVoice']
                     if not options.get('continuous',False):
                         conversation=False
                 elif cmd.get('say') or cmd.get('followUp'):
@@ -653,7 +765,10 @@ def run():
                     buffer.clear()
                     interrupted=follow_up=False
                     testing=not mic.muted and bool(cmd.get('test'))
-                    armed=not mic.muted and (testing or bool(cmd.get('listen')))
+                    # Stopping a reply keeps an always-listening conversation open; hiding Robin does not.
+                    stay=options.get('continuous',False) and not cmd.get('standby')
+                    armed=not mic.muted and (testing or bool(cmd.get('listen')) or stay)
+                    follow_up=armed and not testing and not cmd.get('listen')
                     ended=not armed or testing
                     conversation=armed and not testing and options.get('continuous',False)
                     segment=Segment(armed)
@@ -720,7 +835,7 @@ def run():
                     tail_player=None
             buffer.append(samples)
             votes=vad(np.concatenate(buffer))[-5:]
-            continuing=segment.voiced>=2 and segment.quiet<6
+            continuing=segment.voiced>=2 and segment.quiet<8
             score=float(np.sort(votes)[-2] if continuing and not playing else np.median(votes))
             speech=gate.accepts(samples,score,playing is not None,options.get('sensitivity','near'),continuing)
             if options.get('meter'):
@@ -744,10 +859,10 @@ def run():
             if not event:
                 continue
             if event=='reset':
-                # 30 quiet seconds: later talk in the room is not for Robin until the wake
-                # phrase. A reply still reopens the conversation when it is spoken.
-                conversation=False
-                wake_level=0.
+                # Quiet for 30 seconds. The owner wants Robin to keep listening until the
+                # microphone is turned off, so only a one-off follow-up goes back to the wake phrase.
+                if not conversation:
+                    wake_level=0.
             if event=='decode':
                 heard=np.concatenate(segment.frames)
                 if not testing and not admits(heard,gate.floor,wake_level,options.get('sensitivity','near'),vad):
@@ -813,6 +928,8 @@ def run():
     finally:
         if playing:
             playing.stop()
+        if speaker:
+            speaker.arabic.close()
         mic.set_muted(True)
 
 if __name__ == '__main__':

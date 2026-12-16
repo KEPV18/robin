@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ROBIN — local agent console.
 // Zero dependencies. Node 20+ (uses global fetch). Everything runs on this machine.
-import {sampleMetrics} from './lib/metrics.mjs';
+import {sampleMetrics,cachedMetrics} from './lib/metrics.mjs';
 import http from 'node:http';
 import fsp from 'node:fs/promises';
 import fs from 'node:fs';
@@ -75,6 +75,7 @@ const SYSTEM_PROMPT = `انت ROBIN، مساعد شخصي شغال محلي عل
 const sessions = new Map();
 const jobs = new Map();          // id -> job record, newest last
 const MAX_JOBS = 40;
+const readMetrics = cachedMetrics(sampleMetrics, 1500);
 
 function createJob({ prompt, lang, conversationId }) {
   const id = crypto.randomUUID().slice(0, 8);
@@ -136,22 +137,45 @@ function publicJob(job, full = false) {
   return base;
 }
 
-async function buildContext(prompt) {
-  const { facts, jobs } = await recall(prompt, 5);
-  const recent = await recentJobs(3);
-  const skills = await skillsIndex().catch(() => '');
+function formatJobProof(job) {
+  const proof = job.steps
+    .map((s) => `${s.name}${s.status === 'done' ? '✓' : s.status === 'failed' ? '✗' : '…'}`)
+    .slice(0, 12)
+    .join(', ');
+  const summary = agentText(job.answer || '').replace(/\s+/g, ' ').slice(0, 180);
+  return `- ${job.title} → ${job.status}${proof ? ` [tools: ${proof}]` : ''}${summary ? `: ${summary}` : ''}`;
+}
+
+async function buildContext(prompt, conversationId) {
+  // Memory lookup, recent history and the skill index are independent reads.
+  const [recalled, recent, skills] = await Promise.all([
+    recall(prompt, 5),
+    recentJobs(3),
+    skillsIndex().catch(() => ''),
+  ]);
+  const { facts, jobs: related } = recalled;
   const parts = [];
   if (facts.length) parts.push(`Facts you already know about him:\n${formatFacts(facts)}`);
-  if (jobs.length || recent.length) {
-    const merged = [...jobs, ...recent.filter((r) => !jobs.some((j) => j.id === r.id))].slice(0, 4);
+  if (related.length || recent.length) {
+    const merged = [...related, ...recent.filter((r) => !related.some((j) => j.id === r.id))].slice(0, 4);
     parts.push(`Recent related jobs:\n${formatJobs(merged)}`);
+  }
+  const conversationProof = conversationId
+    ? [...jobs.values()]
+      .filter((j) => j.conversationId === conversationId && j.ended && j.steps.length)
+      .slice(-3)
+      .map(formatJobProof)
+    : [];
+  if (conversationProof.length) {
+    parts.push(`Recent completed jobs in this conversation (verified tool steps):\n${conversationProof.join('\n')}`);
   }
   if (skills) parts.push(`Local skills you can load with load_skill:\n${skills}`);
   return {
     text: parts.join('\n\n'),
     meta: {
       facts: facts.length,
-      jobs: jobs.length + recent.length,
+      jobs: related.length + recent.length,
+      proof: conversationProof.length,
       skills: skills ? skills.split('\n').length : 0,
       factList: facts.map((f) => f.text.slice(0, 90)),
     },
@@ -191,9 +215,16 @@ async function runRobinJob(job) {
   if (signal.aborted) return;
   if (!status.up) throw new Error(gatewayFailure() || status.error || 'Robin Agent gateway is unavailable.');
 
+  // Carry local memory and verified tool proof from earlier turns into this request.
+  const ctx = await buildContext(job.prompt, job.conversationId);
+  job.context = ctx.meta;
+  emitTo(job, 'context', ctx.meta);
+  const scopedInstructions = ctx.text
+    ? `${instructions}\n\n--- what you already know (local memory) ---\n${ctx.text}`
+    : instructions;
   // Keep the admission request alive during cancellation so we can stop any run it created.
   const id = await startRun(job.input || job.prompt, {
-    sessionId: job.conversationId, instructions, signal: AbortSignal.timeout(10000),
+    sessionId: job.conversationId, instructions: scopedInstructions, signal: AbortSignal.timeout(10000),
   });
   job.agentRunId = id;
   await persistJobs();
@@ -210,7 +241,8 @@ async function runRobinJob(job) {
       if (!event.aborted && event.runtime) {
         const expected = ['ollama', 'openai-api', 'custom'].includes(selected.provider) ? 'custom' : selected.provider;
         const served = event.runtime.provider?.split(':')[0];
-        if (served !== expected || event.runtime.model !== selected.model) {
+        // Engine v1 can leave both names empty. That is missing information, not a different model.
+        if ((served || event.runtime.model) && (served !== expected || event.runtime.model !== selected.model)) {
           throw new Error('The gateway reported a provider or model different from the saved selection.');
         }
       }
@@ -276,6 +308,14 @@ function stopWake() {
 const queue = [];
 let pumping = false;
 let configuring = false;
+
+function hasActiveJobs() {
+  if (pumping || configuring || queue.length) return true;
+  for (const job of jobs.values()) {
+    if (!job.ended && ['queued', 'running', 'waiting'].includes(job.status)) return true;
+  }
+  return false;
+}
 
 function persistJobs(ending) {
   const newest = [...jobs.values()].slice(-MAX_JOBS);
@@ -506,7 +546,7 @@ export async function handleRequest(req, res) {
         const body = await readBody(req);
         if (body.provider !== undefined) {
           if (CFG.mock) return json(res, 400, { error: 'Provider settings are unavailable in the demo.' });
-          if (pumping || configuring) return json(res, 409, { error: 'Wait for active jobs before changing provider.' });
+          if (configuring || hasActiveJobs()) return json(res, 409, { error: 'Wait for active jobs before changing provider.' });
           configuring = true;
           try {
             await saveProvider(body);
@@ -588,7 +628,7 @@ export async function handleRequest(req, res) {
     }
 
     if (url.pathname === '/api/metrics') {
-      return json(res, 200, await sampleMetrics());
+      return json(res, 200, await readMetrics());
     }
 
     if (url.pathname === '/api/state') {
