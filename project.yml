@@ -24,7 +24,7 @@ targets:
         UIStatusBarHidden: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: Robin reads the pairing code on your laptop.
-        NSMicrophoneUsageDescription: Robin hears you while you hold the talk button.
+        NSMicrophoneUsageDescription: Robin hears you while the app is open.
         NSLocalNetworkUsageDescription: Robin connects to your laptop on your home network.
         NSAppTransportSecurity: {NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true}
         CFBundleURLTypes: [{CFBundleURLName: pair, CFBundleURLSchemes: [robin]}]

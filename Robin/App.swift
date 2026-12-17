@@ -113,63 +113,6 @@ final class Finder: NSObject, URLSessionDelegate {
     func again() { Pair.forget(); pair = nil; search += 1; stage = .pairing }
 }
 
-// Records only while the talk button is held. 16 kHz, one channel, the way Robin listens.
-final class Microphone {
-    private var engine: AVAudioEngine?
-    private var sound = Data()
-    private let lock = NSLock()
-    private var wanted = false
-
-    func start(_ failed: @escaping (String) -> Void) {
-        wanted = true
-        AVAudioSession.sharedInstance().requestRecordPermission { allowed in
-            DispatchQueue.main.async {
-                guard allowed else { return failed("Allow the microphone for Robin in the iPhone settings.") }
-                guard self.wanted else { return }
-                do { try self.open() } catch { self.close(); failed("The microphone did not start.") }
-            }
-        }
-    }
-    private func open() throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
-        try session.setActive(true)
-        let engine = AVAudioEngine(), input = engine.inputNode, from = input.outputFormat(forBus: 0)
-        guard from.sampleRate > 0, let to = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true),
-              let converter = AVAudioConverter(from: from, to: to) else { throw CocoaError(.featureUnsupported) }
-        lock.lock(); sound = Data(); lock.unlock()
-        input.installTap(onBus: 0, bufferSize: 4096, format: from) { [weak self] buffer, _ in
-            guard let self, let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: AVAudioFrameCount(Double(buffer.frameLength) * 16000 / from.sampleRate) + 32) else { return }
-            var given = false
-            converter.convert(to: out, error: nil) { _, status in
-                if given { status.pointee = .noDataNow; return nil }
-                given = true; status.pointee = .haveData; return buffer
-            }
-            guard out.frameLength > 0, let samples = out.int16ChannelData else { return }
-            self.lock.lock()
-            // One minute at most.
-            if self.sound.count < 1_900_000 { self.sound.append(Data(bytes: samples[0], count: Int(out.frameLength) * 2)) }
-            self.lock.unlock()
-        }
-        engine.prepare(); try engine.start()
-        self.engine = engine
-    }
-    private func close() {
-        engine?.inputNode.removeTap(onBus: 0); engine?.stop(); engine = nil
-        Microphone.speaker()
-    }
-    func stop() -> Data {
-        wanted = false; close()
-        lock.lock(); defer { lock.unlock() }
-        let all = sound; sound = Data(); return all
-    }
-    // Robin is heard from the loudspeaker, also with the ring switch on silent.
-    static func speaker() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-    }
-}
-
 struct Screen: UIViewRepresentable {
     let pair: Pair, host: String, model: Model, active: Bool
     func makeCoordinator() -> Coordinator { Coordinator(pair, host, model) }
@@ -187,11 +130,12 @@ struct Screen: UIViewRepresentable {
         web.scrollView.isScrollEnabled = false; web.scrollView.bounces = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         context.coordinator.web = web
-        Microphone.speaker()
+        context.coordinator.sound.start()
         if let request = pair.request(host, "/") { web.load(request) }
         return web
     }
     func updateUIView(_ web: WKWebView, context: Context) { context.coordinator.active(active) }
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) { coordinator.sound.end() }
 
     final class Weak: NSObject, WKScriptMessageHandler {
         weak var target: Coordinator?
@@ -199,16 +143,21 @@ struct Screen: UIViewRepresentable {
         func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) { target?.told(message) }
     }
     final class Coordinator: NSObject, WKNavigationDelegate {
-        let pair: Pair, host: String, model: Model, microphone = Microphone()
+        let pair: Pair, host: String, model: Model, sound: Sound
         weak var web: WKWebView?
         private var shown = true
-        init(_ pair: Pair, _ host: String, _ model: Model) { (self.pair, self.host, self.model) = (pair, host, model) }
+        init(_ pair: Pair, _ host: String, _ model: Model) { 
+            (self.pair, self.host, self.model) = (pair, host, model)
+            sound = Sound(pair, host)
+            super.init()
+            sound.problem = { [weak self] text in self?.web?.evaluateJavaScript("window.robinProblem?.('\(text)')") }
+        }
 
         func active(_ on: Bool) {
             guard on != shown else { return }
             shown = on
             UIApplication.shared.isIdleTimerDisabled = on
-            if !on { _ = microphone.stop() } else { Microphone.speaker() }
+            if on { sound.start() } else { sound.stop() }
             web?.evaluateJavaScript("window.robinAway?.(\(!on))")
         }
         @MainActor func told(_ message: WKScriptMessage) {
@@ -218,12 +167,7 @@ struct Screen: UIViewRepresentable {
             case "hosts": model.hosts((body["hosts"] as? [String]) ?? [])
             case "search": model.look()
             case "lost": model.stage = .refused
-            case "mic":
-                if body["on"] as? Bool == true {
-                    microphone.start { problem in self.web?.evaluateJavaScript("window.robinHeard('', '\(problem)')") }
-                } else {
-                    web?.evaluateJavaScript("window.robinHeard('\(microphone.stop().base64EncodedString())')")
-                }
+            case "mic": sound.hear(body["on"] as? Bool == true)
             default: break
             }
         }
