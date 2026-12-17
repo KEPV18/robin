@@ -3,6 +3,7 @@ import WebKit
 import AVFoundation
 import CryptoKit
 import Security
+import Network
 
 // What the pairing code carries. It stays in the phone's Keychain.
 struct Pair: Codable, Equatable {
@@ -87,19 +88,48 @@ final class Finder: NSObject, URLSessionDelegate {
     @Published var stage: Stage = .searching
     @Published var pair: Pair? = Pair.load()
     private var search = 0
+    private let network = NWPathMonitor()
+    private var moved = 0
+
+    init() {
+        // From Wi-Fi to mobile data and back: the laptop then has another address. The one in use is kept while it answers.
+        network.pathUpdateHandler = { [weak self] _ in Task { @MainActor in self?.networkChanged() } }
+        network.start(queue: .global(qos: .utility))
+    }
+    private func networkChanged() {
+        moved += 1
+        let mine = moved
+        Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard mine == moved, var now = pair else { return }
+            switch stage {
+            case .missing: look(quiet: true)
+            case .live(let host):
+                now.hosts = [host]
+                if await Finder(now).find().host == nil, mine == moved, stage == .live(host) { look() }
+            default: break
+            }
+        }
+    }
 
     func accept(_ text: String) -> Bool {
         guard let new = Pair(text) else { return false }
         new.save(); pair = new; look(); return true
     }
-    func look() {
+    // Quiet: the message on the screen stays while it looks again.
+    func look(quiet: Bool = false) {
         guard let pair else { stage = .pairing; return }
-        stage = .searching; search += 1
+        if !quiet { stage = .searching }
+        search += 1
         let mine = search
         Task {
             let found = await Finder(pair).find()
             guard mine == search else { return }
             stage = found.host.map { .live($0) } ?? (found.refused ? .refused : .missing)
+            // It connects by itself as soon as the laptop can be reached.
+            guard stage == .missing else { return }
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if mine == search, stage == .missing { look(quiet: true) }
         }
     }
     func hosts(_ list: [String]) {
@@ -257,7 +287,7 @@ struct Note: View {
                 case .searching:
                     VStack(spacing: 14) { ProgressView(); Text("Looking for your laptop…").foregroundStyle(.secondary) }
                 case .missing:
-                    Note(title: "Robin is not reachable", text: "The laptop must be on and awake, with Robin running, on the same Wi-Fi as this iPhone. Also allow Local Network for Robin in the iPhone settings.",
+                    Note(title: "Robin is not reachable", text: "Robin connects by itself as soon as the laptop answers. The laptop must be on, with Robin running. At home, be on the same Wi-Fi and allow Local Network for Robin in the iPhone settings. Away from home, turn on Tailscale.",
                          buttons: [("Try again", { model.look() }), ("Pair again", { model.again() })])
                 case .refused:
                     Note(title: "This iPhone is not paired any more", text: "Make a new code in Robin’s settings on the laptop.", buttons: [("Scan the code", { model.again() })])

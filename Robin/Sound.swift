@@ -130,11 +130,11 @@ final class Sound: NSObject, URLSessionDataDelegate {
         rest.append(data)
         let frames = rest.count / 4
         guard frames >= 441 else { return }
-        // After a pause a short cushion comes first. More than half a second behind is thrown away.
-        if ahead > 22050 { rest.removeFirst(frames * 4); return }
-        if ahead == 0, let calm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 5292) {
-            calm.frameLength = 5292
-            for c in 0..<2 { memset(calm.floatChannelData![c], 0, 5292 * 4) }
+        // After a pause a short cushion comes first. More than a second and a quarter behind is thrown away.
+        if ahead > 55125 { rest.removeFirst(frames * 4); return }
+        if ahead == 0, let calm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 11025) {
+            calm.frameLength = 11025
+            for c in 0..<2 { memset(calm.floatChannelData![c], 0, 11025 * 4) }
             play(calm, player)
         }
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return }
