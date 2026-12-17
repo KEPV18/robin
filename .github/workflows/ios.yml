@@ -1,0 +1,19 @@
+name: iOS build
+# Started by hand only: macOS minutes count ten times.
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - name: Build without signing
+        run: |
+          set -o pipefail
+          xcodebuild -project Robin.xcodeproj -scheme Robin -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -40; tail -5 build.log; exit 1; }
+          mkdir Payload && cp -R "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/Robin.app" Payload/
+          zip -qry Robin.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: {name: Robin, path: Robin.ipa, retention-days: 7, if-no-files-found: error}
