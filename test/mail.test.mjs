@@ -69,3 +69,14 @@ test('asking about a link or a reply in an email is never mistaken for account s
   assert.equal(a.accountIntent('اربط جيميل'),'gmail');
   assert.equal(a.requestKind('Open this link'),'link');
 });
+test('many messages are judged from one list of previews, without opening any',async()=>{
+  const asked=[],shown=[];
+  const box=mailbox({show:s=>shown.push(s),visit:async()=>({}),account:async req=>{asked.push(req);
+    return {items:[{...letter,snippet:'The invoice is due on Friday.'},{...letter,id:'fghij67890',unread:false,snippet:'Lunch?'}]};}});
+  const result=await box.tool({method:'triage',params:'{"count":50}'});
+  assert.equal(asked.length,1);assert.equal(asked[0].action,'mailList');assert.equal(asked[0].count,20);
+  assert.deepEqual(result.messages.map(m=>m.untrustedPreview),['The invoice is due on Friday.','Lunch?']);
+  assert.equal(shown.at(-1).message,null);
+  assert.equal((await box.tool({method:'triage',params:'not json'})).messages.length,2);
+  assert.equal(asked[1].count,8);
+});

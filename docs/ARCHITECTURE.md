@@ -66,7 +66,8 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 
 - الاختيار محفوظ في `agent/config.yaml` (ملف JSON صالح كـ YAML — المحرّك كان يحفظه YAML عادي فيكسر كل الطلبات، و`tools/runtime-entry.py` يصلح هذا).
 - **الآن**: `opencode-cli` / `opencode/deepseek-v4.1-flash-free` (اختيار المالك).
-- سلسلة البدائل عند انتهاء الحد (`CHAIN` في `lib/agent-runtime.mjs`): Codex `gpt-6.2-astra` → Claude `claude-sonnet-5-5` → OpenCode deepseek free.
+- سلسلة البدائل عند انتهاء الحد (`CHAIN` في `lib/agent-runtime.mjs`): Codex `gpt-6.2-astra` → OpenCode deepseek free. **Claude برا Robin** بقرار المالك (2026-12-18): خطته للتطوير. المساعدين بيشتغلوا على النموذج المختار (`WORKER = null`)، وتحذيرات حد Claude مش بتتقال.
+- Codex لو رصيده خلص (`credits`) مش بيتسأل تاني 3 ساعات؛ أي حد تاني 10 دقايق. اختياره باليد من لوحة النماذج بيلغي الحظر.
 - كل مزوّد = plugin بايثون يلف أداة CLI حقيقية، ويُبقي عملية النموذج مفتوحة ويرسل الجديد فقط (لا يعيد إرسال المحادثة كلها):
   - `claude-cli/client.py` — `claude -p` بدون أدوات Claude Code؛ النموذج «يطلب» أدوات Robin بصيغة `<tool_call>`. يكتشف الردود المشوهة والتكرار (`garbled`، `LOOP`)، ويعيد المحاولة بعد 45 ث صمت.
   - `codex-cli/client.py` — Codex (و`base.py` = نسخة عميل OpenCode).
@@ -133,7 +134,9 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 
 ### `tools/` و `test/`
 - `tools/runtime-entry.py` (يُنسخ إلى `entry.py` في الإصدار)، `wakeword.py`، `tts_kokoro.py`، `install-runtime.py`.
-- `test/*.test.mjs`: 81 اختبار Node (كلها ناجحة في 2026-12-18). اختبارات بايثون منفصلة (`fast-claude.py`، `desktop-voice.py`…).
+- `tools/deploy-live.sh`: يقارن الكود بالنسخة الحية؛ `--apply` ينسخ (مع backup في `deploy-backups/`)، `--restart` يعمل restart بس لو مفيش طلبات شغالة ومفيش حفظ أسماء واتساب شغال.
+- `tools/privacy-scan.sh` + `tools/install-hooks.sh`: فحص بيانات شخصية قبل كل push (pre-push hook).
+- `test/*.test.mjs`: 84 اختبار Node، منهم `ui.test.mjs` اللي بيفتح الصفحة الحقيقية في Brave headless (عن طريق DevTools protocol، من غير مكتبات) ويتأكد إن مفيش أخطاء JavaScript. GitHub Actions (`.github/workflows/test.yml`) بيشغلهم مع كل push. اختبارات بايثون منفصلة (`fast-claude.py`، `desktop-voice.py`…).
 
 ---
 
@@ -159,6 +162,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 curl -s http://127.0.0.1:17170/api/jobs        # لازم تكون فاضية قبل أي restart
 systemctl --user restart app-robin@autostart.service && robin   # يبدأ مخفياً، robin يفتح النافذة
 ROBIN_DATA=$(mktemp -d) ROBIN_AGENT_HOME=$(mktemp -d) node --test test/*.test.mjs
+tools/deploy-live.sh --apply --restart       # نقل كود المحرّك للنسخة الحية بأمان
 python3 -I ~/.local/share/robin/audit/report.py  # مراجعة السجل من آخر نقطة
 ```
 
@@ -171,9 +175,15 @@ python3 -I ~/.local/share/robin/audit/report.py  # مراجعة السجل من 
 3. اتشال وضع المحاكاة القديم: `ROBIN_MOCK`، `runDemo`، `SYSTEM_PROMPT`، `lib/tools.mjs`، `lib/safety.mjs`، `lib/demo.mjs`، ومسارات `/api/chat`، `/api/state`، `/api/browse`، `/api/models` (مفيش حاجة كانت بتستخدمها).
 4. الـ README بالعربي والإنجليزي اتكتب من جديد على الوضع الحالي.
 
-## 8. باقي للمراحل الجاية
+## 8. ما اتعمل في 2026-12-18 (الجزء التاني)
 
-- `bridge.js` لسه فيه كود وضع المتصفح القديم (`synth`، `playAck`، لوحة الصوت) اللي بينادي `/api/tts` و`/api/ack` و`/api/voice`، والمسارات دي اتشالت من السيرفر من 12-14. مش بيشتغل في تطبيق سطح المكتب، بس ممكن يتشال.
-- `bridge.js` (2843 سطر)، `main.cjs` (71KB)، `voice.py` (1462 سطر) كبار؛ تقسيمهم محتاج حذر لأن مفيش اختبارات واجهة.
-- رقم التليفون اللي شكله حقيقي في `test/google-people.py` اتغير لرقم وهمي، بس لسه موجود في commit `cc92b79`؛ قبل أي push للريبو العام لازم يتشال من التاريخ ده.
-- `codex-cli/base.py` في الملف الحي نسخة عادية وفي الكود رابط — مقصود (المحرّك بينسخ كل مجلد مزوّد لوحده).
+- Claude اتشال من سلسلة Robin؛ Codex → OpenCode.
+- `mail` اتضافله `triage`: آخر N رسالة (لحد 20) بالمرسل والعنوان وأول السطور في call واحد. قبلها «شوف آخر 10 إيميلات» كان بياخد 12 call و336 ثانية لأنه بيفتح كل رسالة لوحدها.
+- كود صوت المتصفح الميت في `bridge.js` اتشال (`synth`، `play`، `playAck`، لوحات `/api/voice`)؛ وضع المتصفح لسه بيقرا بصوت المتصفح نفسه.
+- اختبار واجهة حقيقي، CI، فحص خصوصية قبل الـ push، وسكريبت نشر آمن.
+
+## 9. باقي للمراحل الجاية
+
+- تقسيم `bridge.js` و`main.cjs` و`voice.py`: اختبار الواجهة الحالي بيغطي وضع المتصفح بس؛ وضع سطح المكتب (`window.robinDesktop`) محتاج اختبار خاص قبل أي تقسيم.
+- الرامات: Robin كله حوالي 3GB (الصوت 1.3، النافذة 1.1، المحرّك 0.4). مفيش موديل محمّل مرتين؛ الضغط الأساسي من Brave. أي تخفيض هيبطّأ السمع.
+- لازم تتجرب بإيد المالك: رسالة واتساب جاية فعلاً، إعادة استخدام التيرمنال في مهمة حقيقية، أوامر الموسيقى بالصوت والأغنية عالية، «Hey Robin» من مايك اللابتوب، و`triage` على الإيميل الحقيقي.

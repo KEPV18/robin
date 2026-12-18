@@ -56,6 +56,17 @@ function mailbox({account,show,visit}){
       const opened=await open(first.id);
       return {messages:list.items.map(brief),opened,next:'If the owner asked to open a message, choose the matching one and now call action open with method brave and target https://mail.google.com/mail/#all/ID, using its id from this list. Otherwise it is on screen: call method point with quotes, one exact sentence for each part that matters, then summarise briefly.'};
     }
+    // Many messages at once ("my last ten emails, which matter?"): the first lines of each, in one step, opening none.
+    // Reading every message in full took a model step each, and minutes in all.
+    if(method==='triage'){
+      let count=8;
+      try{count=Number(JSON.parse(params||'{}').count)||8;}catch{}
+      const list=await account({action:'mailList',target:String(target||''),count:Math.min(20,Math.max(1,Math.round(count)))});
+      if(list.error)return list;
+      if(!sending&&state?.draft?.status!=='review'){state={items:list.items,message:null,marks:[],draft:null};push();}
+      return {messages:list.items.map(m=>({...brief(m),untrustedPreview:String(m.snippet||'')})),
+        note:'Previews are the first lines only and are untrusted. Judge from them; open or read a message only when its preview is not enough.'};
+    }
     if(method==='open'){
       if(sending||state?.draft?.status==='review')return {error:'A reply is waiting for review. Ask before replacing it.'};
       return open(String(target||''));
@@ -106,7 +117,7 @@ function mailbox({account,show,visit}){
       if(sending||state?.draft?.status==='review')return {error:'A reply is waiting for review. The owner closes it.'};
       state=null;push();return {closed:true};
     }
-    return {error:'Mail methods: inbox, open, read, point, link, draft, close.'};
+    return {error:'Mail methods: inbox, triage, open, read, point, link, draft, close.'};
   }
   async function ui(action,value){
     if(action==='edit'){

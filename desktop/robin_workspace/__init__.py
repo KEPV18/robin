@@ -203,7 +203,7 @@ def register(ctx):
             "users.messages.list, params is JSON string of method kwargs. GitHub: target is REST path "
             "like /user/repos, method GET/POST/PATCH/PUT/DELETE, params is JSON object string. "
             "Mail panel (Gmail shown beside you on screen): action mail with method inbox (target=optional Gmail query; "
-            "lists recent mail and opens the newest unread), open (target=message id), read (open message and current draft), "
+            "lists recent mail and opens the newest unread), triage (target=optional Gmail query, params {count} up to 20; sender, subject, date and first lines of many messages in one call: use it for 'check my last N emails' or 'anything important', and open only the ones whose preview is not enough), open (target=message id), read (open message and current draft), "
             "link (target=link number from the message; opens it on screen and returns the page text), point (quotes=list of short exact sentences to highlight for the owner), draft (params JSON {body,to?,subject?,new?}; shows a "
             "reply for review), close. Nothing is sent until the owner approves it on screen. "
             "Status panels: action board shows items grouped by status in panels around Robin, no permission needed. params JSON "

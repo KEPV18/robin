@@ -379,12 +379,15 @@ def mail(data, client=None):
     def summary(item):
         h=headers(item)
         return dict(id=item['id'],**{'from':h.get('from','')[:200]},subject=h.get('subject','')[:300] or 'No subject',
-                    date=int(item.get('internalDate',0)),unread='UNREAD' in item.get('labelIds',[]))
+                    date=int(item.get('internalDate',0)),unread='UNREAD' in item.get('labelIds',[]),
+                    snippet=html.unescape(item.get('snippet',''))[:240])
     if action=='mailAddress':
         return {'address':client.users().getProfile(userId='me',fields='emailAddress').execute()['emailAddress']}
     if action=='mailList':
         query=str(data.get('target') or '')[:200] or 'in:inbox -category:promotions -category:social'
-        page=messages.list(userId='me',q=query,maxResults=8).execute()
+        try: count=min(20,max(1,int(data.get('count') or 8)))
+        except (TypeError,ValueError): count=8
+        page=messages.list(userId='me',q=query,maxResults=count).execute()
         return {'items':[summary(messages.get(userId='me',id=ref['id'],format='metadata',
                 metadataHeaders=['From','Subject']).execute()) for ref in page.get('messages',[])]}
     if action=='mailOpen':
