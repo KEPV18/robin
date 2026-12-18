@@ -37,3 +37,16 @@ test('Instinct gets a job only by name', () => {
   assert.equal(order('خلي انستكت يجمع أسعار اللابتوبات'), 'يجمع أسعار اللابتوبات');
   for (const text of ['Is Instinct connected?', 'Send Omar a message', 'Tell Nova to stop']) assert.equal(order(text), null);
 });
+test('helpers work on the model the owner chose, and a plan out of credits waits three hours', async (t) => {
+  const { WORKER } = await import('../lib/team.mjs');
+  assert.equal(WORKER, null);
+  const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'robin-credits-')); t.after(() => fsp.rm(home, { recursive: true }));
+  await fsp.mkdir(path.join(home, 'limits'));
+  const codex = path.join(home, 'codex');
+  await fsp.writeFile(codex, "#!/bin/sh\ncat >/dev/null\necho '" + JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '1. Look.' } }) + "'\n", { mode: 0o700 });
+  const blocked = (minutes, credits) => fsp.writeFile(path.join(home, 'limits/codex-cli.json'), JSON.stringify({ blocked: true, credits, at: Date.now() - minutes * 60000 }));
+  await blocked(30, true);
+  assert.equal(await plan('job', { home, command: codex }), '');
+  await blocked(30, false);
+  assert.equal(await plan('job', { home, command: codex }), '1. Look.');
+});

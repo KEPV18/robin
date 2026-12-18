@@ -178,8 +178,8 @@ async function runRobinJob(job) {
     return;
   }
   const selected = await providerSettings();
-  // With Codex in charge, the helpers work on Claude. Any other choice of the owner counts for everyone.
-  const worker = job.worker === 'helper' && selected.provider === 'codex-cli' ? WORKER : null;
+  // The helpers work on the owner's choice unless team.mjs names another model for them.
+  const worker = job.worker === 'helper' && WORKER ? WORKER : null;
   const instructions = (await fsp.readFile(path.join(AGENT_HOME, 'SOUL.md'), 'utf8').catch(() => '')).trim()
     || await loadPersona();
   const deadline = Date.now() + 20000;
