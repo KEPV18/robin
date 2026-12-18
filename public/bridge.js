@@ -152,12 +152,9 @@
     } catch {}
     paintModelBadge();
   }
-  // Local voice first (no network, no key), browser voice as the fallback.
-  // She speaks as the answer arrives: a sentence starts playing while the next
-  // one is still being made. A new command cuts her off mid-sentence.
+  // Outside the desktop app (the page opened in a browser) the browser's own voice reads the answer.
+  // The desktop app speaks through voice.py instead. A new command cuts her off mid-sentence.
   let speechRun = 0;
-  let playing = null;
-  let speechCtx = null;
   let speakBusy = false;
   let spokenChars = 0;
   const speakQueue = [];
@@ -166,82 +163,16 @@
     speechRun++;
     speakQueue.length = 0;
     speakBusy = false;
-    if (playing) { try { playing.pause(); } catch {} playing = null; }
     if (window.robinSetEnergy) window.robinSetEnergy(0);
-  }
-
-  function kindFor(index, text) {
-    if (window.robinEclipseMode) return 'eclipse';
-    if (index === 0) return 'normal';
-    return text.length > 260 ? 'detailed' : 'normal';
-  }
-
-  async function synth(text, kind) {
-    try {
-      const r = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text: String(text).slice(0, 600), kind }),
-      });
-      if (!r.ok) return null;
-      const blob = await r.blob();
-      return blob.size > 1000 ? blob : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function play(blob, token, keepMode) {
-    return new Promise((resolve) => {
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      playing = audio;
-      if (!keepMode) setMode('speaking', 'R.O.B.I.N. // SPEAKING');
-      let raf = 0;
-      try {
-        speechCtx = speechCtx || new (window.AudioContext || window.webkitAudioContext)();
-        if (speechCtx.state === 'suspended') speechCtx.resume().catch(() => {});
-        const src = speechCtx.createMediaElementSource(audio);
-        const analyser = speechCtx.createAnalyser();
-        analyser.fftSize = 256;
-        src.connect(analyser);
-        analyser.connect(speechCtx.destination);
-        const data = new Uint8Array(analyser.fftSize);
-        const tick = () => {
-          if (token !== speechRun) return;
-          analyser.getByteTimeDomainData(data);
-          let sum = 0;
-          for (const v of data) { const x = (v - 128) / 128; sum += x * x; }
-          // real loudness out of the audio, straight into the core
-          if (window.robinSetEnergy) window.robinSetEnergy(Math.min(1, Math.sqrt(sum / data.length) * 3.4));
-          raf = requestAnimationFrame(tick);
-        };
-        tick();
-      } catch {}
-      const done = () => {
-        cancelAnimationFrame(raf);
-        URL.revokeObjectURL(url);
-        if (playing === audio) playing = null;
-        if (window.robinSetEnergy) window.robinSetEnergy(0);
-        resolve();
-      };
-      audio.onended = done;
-      audio.onerror = done;
-      audio.play().catch(done);
-    });
   }
 
   async function pump() {
     if (speakBusy) return;
     speakBusy = true;
     const token = speechRun;
-    let index = 0;
     while (speakQueue.length && token === speechRun) {
       const item = speakQueue.shift();
-      const blob = await synth(item.text, kindFor(index++, item.text));
-      if (token !== speechRun) break;
-      if (blob) await play(blob, token);
-      else if (window.robinSpeak) { window.robinSpeak(item.text); break; }
+      if (window.robinSpeak) { window.robinSpeak(item.text); break; }
     }
     speakBusy = false;
     if (token === speechRun) setMode('idle', baseText());
@@ -266,15 +197,6 @@
     const clean = String(text || '').trim();
     if (!clean) return;
     queueSpeech(clean, final);
-  }
-
-  async function playAck() {
-    try {
-      const r = await fetch('/api/ack?i=' + Math.floor(Math.random() * 4));
-      if (!r.ok) return;
-      const blob = await r.blob();
-      if (blob.size > 1000) await play(blob, speechRun, true);
-    } catch {}
   }
 
   function el(tag, text, cls) {
@@ -421,13 +343,13 @@
   function paintQuiet(){
     const stop=$('quietNow');
     if(!stop)return;
-    const talking=audioState==='speaking'||!!playing;
+    const talking=audioState==='speaking';
     stop.hidden=!talking&&!current;
     stop.textContent=talking?'■ SILENCE':'■ STOP TASK';
     stop.title=talking?'Stop talking. Any work continues.':'Stop the current task';
   }
   function quietNow(){
-    if(audioState==='speaking'||playing){
+    if(audioState==='speaking'){
       if(current)current.silenced=true;
       hush();
       if(desktop)desktop.audio('cancel');
@@ -1201,7 +1123,6 @@
     progress('begin');
     setTranscript(morningGreeting);
     setMode('thinking', t('thinking'));
-    if (!desktop) playAck();
     const sendToken=++sendEpoch;
     sending=true;
     try {
@@ -2266,24 +2187,6 @@
       }
 
       if (desktop) return desktopControls();
-      section('VOICE');
-      let voiceNow = settings.voice || 'Emma';
-      let voiceList = [];
-      try {
-        const v = await fetch('/api/voice').then((r) => r.json());
-        voiceNow = v.tts?.voice || voiceNow;
-        voiceList = v.tts?.voices || [];
-      } catch {}
-      for (const name of voiceList) {
-        const inUse = name === voiceNow;
-        button(inUse ? `${name} · in use` : name, async () => {
-          await post('/api/settings', { voice: name });
-          refreshPanel();
-          const blob = await synth('Right then, Boss. This is how I sound.', 'normal');
-          if (blob) { hush(); await play(blob, speechRun); }
-        }, inUse ? 'primary' : 'module');
-      }
-
       section('WAKE WORD');
       const wk = await fetch('/api/wake').then((r) => r.json()).catch(() => ({ enabled: false, phrase: 'hey robin' }));
       button(wk.enabled ? `Wake word · on ("${wk.phrase}")` : `Wake word · off ("${wk.phrase}")`, async () => {
@@ -2431,12 +2334,6 @@
 
     if (key === 'voice' || key === 'mute') {
       if (desktop) {desktopControls(); askRow(t('typeCmd')); return;}
-      section('LOCAL SPEECH');
-      try {
-        const d = await fetch('/api/voice').then((r) => r.json());
-        const stt = d.stt || {};
-        panelContent().append(el('p', stt.ready ? `Whisper: ${stt.engine}${stt.model ? ' · ' + stt.model : ''}` : `No local Whisper found. ${stt.hint || ''}`));
-      } catch {}
       askRow(t('typeCmd'));
       return;
     }

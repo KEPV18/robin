@@ -1,0 +1,16 @@
+name: Tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+      # The browser test skips itself where Brave is not installed.
+      - run: ROBIN_DATA="$(mktemp -d)" ROBIN_AGENT_HOME="$(mktemp -d)" node --test test/*.test.mjs

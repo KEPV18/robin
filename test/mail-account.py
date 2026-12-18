@@ -22,6 +22,12 @@ class Fake:
     def send(self,**k): sent.append(k['body']); return Call({'id':'s'})
 run=lambda **d: accounts.mail(d,Fake())
 assert run(action='mailList')['items'][0]['unread']
+asked=[]
+_list=Fake.list
+def counted(self,**k): asked.append(k['maxResults']); return _list(self,**k)
+Fake.list=counted
+assert run(action='mailList',count=50)['items'][0]['snippet']=='' and run(action='mailList',count='x') and asked==[20,8],asked
+Fake.list=_list
 m=run(action='mailOpen',target='abcde12345')
 assert 'عندنا وظيفة' in m['text'] and 'x{}' not in m['text'] and m['attachments']==['cv.pdf'] and m['replyTo']=='dana@example.com'
 assert m['links']==[{'n':1,'label':'View job','url':'https://example.org/job?a=1'}],m['links']
