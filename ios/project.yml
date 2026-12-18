@@ -1,0 +1,32 @@
+name: Robin
+options: {bundleIdPrefix: com.robinagent, deploymentTarget: {iOS: "16.0"}}
+targets:
+  Robin:
+    type: application
+    platform: iOS
+    sources: [Robin]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.robinagent.phone
+        MARKETING_VERSION: "1.1"
+        CURRENT_PROJECT_VERSION: "2"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Robin/Info.plist
+      properties:
+        CFBundleDisplayName: Robin
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UIStatusBarHidden: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortrait]
+        NSCameraUsageDescription: Robin reads the pairing code on your laptop.
+        NSMicrophoneUsageDescription: Robin hears you while the app is open.
+        NSLocalNetworkUsageDescription: Robin connects to your laptop on your home network.
+        # With NSAllowsLocalNetworking beside it, iOS ignores this one and refuses the laptop's own certificate
+        # on a Tailscale address. The app itself accepts only the certificate from the pairing code.
+        NSAppTransportSecurity: {NSAllowsArbitraryLoads: true}
+        CFBundleURLTypes: [{CFBundleURLName: pair, CFBundleURLSchemes: [robin]}]
