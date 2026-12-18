@@ -6,7 +6,7 @@ node_modules/
 screenshots/
 robin-notes.md
 
-# local provider keys and Hermes config never belong in the repo
+# local provider keys and engine config never belong in the repo
 .env.*
 !.env.example
 .hermes/

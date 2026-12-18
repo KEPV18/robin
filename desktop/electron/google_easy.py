@@ -1,7 +1,7 @@
 """Simple Sheets and Drive commands, so the model never has to build a raw Google request.
 
-Idea from Cindy's Google plugins, which wrap the same account in short commands. Every write
-changes only cells found by their header and row value, and is read back before it is reported.
+Every write changes only cells found by their header and row value, and is read back before it
+is reported.
 """
 import re
 import unicodedata
