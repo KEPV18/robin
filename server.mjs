@@ -13,12 +13,9 @@ import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
-import { executeTool } from './lib/tools.mjs';
-import { requiresApproval, blockedReason, describeRisk } from './lib/safety.mjs';
-import { demoChat } from './lib/demo.mjs';
-import { sttStatus, transcribe, ttsStatus, speak, ensureVoice, ackAudio, VOICES } from './lib/voice.mjs';
+import { transcribe, ensureVoice } from './lib/voice.mjs';
 import { recall, recentJobs, recordJob, formatFacts, formatJobs, memorySnapshot } from './lib/memory.mjs';
-import { skillsIndex, ensureSkills, listSkills, SKILLS_DIR } from './lib/skills.mjs';
+import { skillsIndex } from './lib/skills.mjs';
 import { loadSettings, saveSettings } from './lib/settings.mjs';
 import { WORKER, askInstinct, needsPlan, ownWords, plan, withPlan } from './lib/team.mjs';
 import { agentStatus, startRun, streamRun, approve as agentApprove, stopRun } from './lib/agent.mjs';
@@ -36,9 +33,6 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const CFG = {
   port: Number(process.env.ROBIN_PORT || 17170),
   host: '127.0.0.1',
-  mock: process.env.ROBIN_MOCK === '1',
-  maxRounds: Number(process.env.ROBIN_MAX_ROUNDS || 8),
-  approvalTimeoutMs: Number(process.env.ROBIN_APPROVAL_TIMEOUT_MS || 300000),
   workRoot: process.env.ROBIN_ROOT || os.homedir(),
 };
 
@@ -60,21 +54,6 @@ async function loadPersona() {
     return FALLBACK_PERSONA;
   }
 }
-
-const SYSTEM_PROMPT = `انت ROBIN، مساعد شخصي شغال محلي على جهاز المستخدم. كل حاجة بتتنفذ على الجهاز نفسه، مفيش سيرفر بره.
-
-قواعد:
-- ردودك قصيرة إلا لو طلب تفصيل.
-- عندك ذاكرة محلية دائمة: قبل ما تسأله عن حاجة عن نفسه أو جهازه، استخدم recall. ولما يقولك حاجة ثابتة عنه، احفظها بـ remember.
-- عندك مهارات محلية (إجراءات). لو الطلب بيشبه واحدة، نادي load_skill وامشي على خطواتها بدل الارتجال.
-- عندك أدوات حقيقية: system_state، list_dir، read_file، write_file، search_files، open_app، open_url، run_command، screenshot. استخدمها بدل ما تخمّن.
-- لو السؤال عن حالة الجهاز أو أي حاجة على الديسك، نادي الأداة الأول وبعدين ارد بالنتيجة.
-- ممنوع تنفذ حاجة مدمّرة (حذف، فورمات، sudo، تغيير إعدادات النظام). لو المستخدم طلبها، اشرحله إنها محتاجة تنفيذ يدوي منه.
-- أي كتابة ملف أو أمر شل مش في القائمة الآمنة بيتبعت للمستخدم للموافقة قبل التنفيذ. لو رفض، متحاولش تلتف عليها.
-- مسارات الملفات المسموح بيها تحت مجلد المستخدم: ${CFG.workRoot}
-- الملاحظات بتتكتب دايماً في الملف robin-notes.md في مجلد المستخدم، بالإضافة (append) مش بالاستبدال.
-- متقولش إنك عملت حاجة من غير ما الأداة ترجع نجاح فعلاً.
-- لو المستخدم بيقول حاجة مش واضحة، اسأل سؤال واحد قصير.`;
 
 const sessions = new Map();
 const jobs = new Map();          // id -> job record, newest last
@@ -187,23 +166,6 @@ async function buildContext(prompt, conversationId) {
       factList: facts.map((f) => f.text.slice(0, 90)),
     },
   };
-}
-
-async function runJob(job) {
-  job.status = 'running';
-  const emit = (event, data) => emitTo(job, event, data);
-  const messages = [{ role: 'user', content: job.prompt }];
-  try {
-    await ensureSkills();
-    const ctx = await buildContext(job.prompt);
-    job.context = ctx.meta;
-    emit('context', ctx.meta);
-    const arabic = /[\u0600-\u06FF]/.test(job.prompt);
-    const replyLang = arabic ? 'Arabic' : job.lang === 'ar' ? 'Arabic' : 'English';
-    await runDemo(job.session, emit, { messages, context: ctx.text, replyLang });
-  } catch (err) {
-    emit('error', { message: String(err?.message || err) });
-  }
 }
 
 async function runRobinJob(job) {
@@ -372,8 +334,7 @@ function pumpQueue() {
 async function runLane(job) {
   job.status = 'running';
   try {
-    if (CFG.mock) await runJob(job);
-    else await runRobinJob(job);
+    await runRobinJob(job);
     if (job.session.aborted && job.status !== 'stopped') emitTo(job, 'done', { aborted: true });
     if (job.status === 'running' || job.status === 'waiting') throw new Error('The run ended without a completion event.');
   } catch (err) {
@@ -409,7 +370,7 @@ function conversationKey(value) {
 function getSession(id) {
   let s = sessions.get(id);
   if (!s) {
-    s = { id, controller: null, pending: new Map(), lastSeen: Date.now() };
+    s = { id, controller: null, lastSeen: Date.now() };
     sessions.set(id, s);
   }
   s.lastSeen = Date.now();
@@ -451,102 +412,6 @@ function json(res, code, obj) {
   res.end(body);
 }
 
-function waitForApproval(session, id) {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      session.pending.delete(id);
-      resolve(false);
-    }, CFG.approvalTimeoutMs);
-    session.pending.set(id, (approved) => {
-      clearTimeout(timer);
-      session.pending.delete(id);
-      resolve(approved);
-    });
-  });
-}
-
-function clip(text, n) {
-  const s = String(text ?? '');
-  return s.length > n ? s.slice(0, n) + `\n… (اتقص: ${s.length} حرف)` : s;
-}
-
-async function runDemo(session, send, { messages, context = '', replyLang = 'English' }) {
-  const persona = await loadPersona();
-  const langRule = `Reply language: ${replyLang}. That is the interface language unless the user's own message is clearly in the other language, in which case follow the user. Do not switch mid-reply.`;
-  let system = `${persona}\n\n--- operating rules ---\n${SYSTEM_PROMPT}\n- ${langRule}`;
-  if (context) system += `\n\n--- what you already know (local memory) ---\n${context}`;
-  const conv = [{ role: 'system', content: system }, ...messages];
-  session.aborted = false;
-
-  for (let round = 0; round < CFG.maxRounds; round++) {
-    if (session.aborted) {
-      send('done', { aborted: true });
-      return;
-    }
-    let text = '';
-    const calls = [];
-    try {
-      for await (const ev of demoChat(conv)) {
-        if (ev.type === 'token') {
-          text += ev.text;
-          send('token', { text: ev.text });
-        } else if (ev.type === 'notice') {
-          send('notice', { text: ev.text });
-        } else if (ev.type === 'tool_calls') {
-          calls.push(...ev.calls);
-        }
-      }
-    } catch (err) {
-      if (session.aborted) { send('done', { aborted: true }); return; }
-      send('error', { message: String(err?.message || err) });
-      return;
-    }
-
-    if (!calls.length) {
-      send('done', { aborted: false });
-      return;
-    }
-
-    conv.push({
-      role: 'assistant',
-      content: text,
-      tool_calls: calls.map((c) => ({ function: { name: c.name, arguments: c.arguments } })),
-    });
-
-    for (const call of calls) {
-      if (session.aborted) { send('done', { aborted: true }); return; }
-      const id = call.id || crypto.randomUUID();
-      send('tool_start', { id, name: call.name, args: call.arguments });
-
-      let result;
-      const blocked = blockedReason(call.name, call.arguments, CFG.workRoot);
-      if (blocked) {
-        result = `Blocked: ${blocked}`;
-      } else if (requiresApproval(call.name, call.arguments)) {
-        send('approval_required', {
-          id,
-          name: call.name,
-          args: call.arguments,
-          risk: describeRisk(call.name, call.arguments),
-        });
-        const ok = await waitForApproval(session, id);
-        if (session.aborted) { send('done', { aborted: true }); return; }
-        send('approval_resolved', { id, approved: ok });
-        result = ok
-          ? await executeTool(call.name, call.arguments, CFG.workRoot)
-          : 'The user declined. Do not claim the action happened.';
-      } else {
-        result = await executeTool(call.name, call.arguments, CFG.workRoot);
-      }
-
-      send('tool_result', { id, name: call.name, result: clip(result, 3000) });
-      conv.push({ role: 'tool', tool_name: call.name, content: clip(result, 8000) });
-    }
-  }
-
-  send('done', { aborted: false, note: 'Hit the step limit for this run.' });
-}
-
 export async function handleRequest(req, res) {
   const host = req.headers.host || 'localhost';
   if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) ||
@@ -558,18 +423,17 @@ export async function handleRequest(req, res) {
     if (url.pathname === '/api/health') {
       const profile = await providerSettings();
       return json(res, 200, {
-        app: 'robin-agent', ok: true, mock: CFG.mock, model: CFG.mock ? 'demo' : profile.model || 'ROBIN',
+        app: 'robin-agent', ok: true, model: profile.model || 'ROBIN',
         root: CFG.workRoot, host: os.hostname(),
       });
     }
 
-    if (url.pathname === '/api/limits') return json(res, 200, CFG.mock ? { active: null, models: [] } : await readLimits());
+    if (url.pathname === '/api/limits') return json(res, 200, await readLimits());
 
     if (url.pathname === '/api/settings') {
       if (req.method === 'POST') {
         const body = await readBody(req);
         if (body.provider !== undefined) {
-          if (CFG.mock) return json(res, 400, { error: 'Provider settings are unavailable in the demo.' });
           if (configuring || hasActiveJobs()) return json(res, 409, { error: 'Wait for active jobs before changing provider.' });
           configuring = true;
           try {
@@ -584,7 +448,7 @@ export async function handleRequest(req, res) {
         }
         await saveSettings(body);
       }
-      return json(res, 200, { ...await loadSettings(), ...await providerSettings(), demo: CFG.mock });
+      return json(res, 200, { ...await loadSettings(), ...await providerSettings() });
     }
 
     if (url.pathname === '/api/wake') {
@@ -605,14 +469,12 @@ export async function handleRequest(req, res) {
     }
 
     if (url.pathname === '/api/agent') {
-      if (CFG.mock) return json(res, 200, { up: false, demo: true });
       const status = await agentStatus();
       return json(res, 200, { ...status, error: status.up ? undefined : gatewayFailure() || status.error });
     }
 
     if (url.pathname === '/api/memory') {
       const snapshot = await memorySnapshot();
-      if (CFG.mock) return json(res, 200, snapshot);
       const dir = path.join(AGENT_HOME, 'memories');
       const facts = [];
       for (const file of ['MEMORY.md', 'USER.md']) {
@@ -629,58 +491,24 @@ export async function handleRequest(req, res) {
       const steps = String(body.steps || '').trim();
       if (!name || !steps) return json(res, 400, { error: 'A skill needs a name and its steps.' });
       const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'skill';
-      const dir = CFG.mock ? SKILLS_DIR : path.join(AGENT_HOME, 'skills', 'custom', slug);
-      const file = path.join(dir, CFG.mock ? `${slug}.md` : 'SKILL.md');
+      const dir = path.join(AGENT_HOME, 'skills', 'custom', slug);
+      const file = path.join(dir, 'SKILL.md');
       const summary = (useWhen || name).replace(/\s+/g, ' ');
-      const header = CFG.mock ? '' : `---\nname: ${slug}\ndescription: ${JSON.stringify(summary)}\n---\n\n`;
+      const header = `---\nname: ${slug}\ndescription: ${JSON.stringify(summary)}\n---\n\n`;
       await fsp.mkdir(dir, { recursive: true });
       await fsp.writeFile(file, `${header}# ${name}\n\n**Use when:** ${summary}\n\n${steps}\n`, 'utf8');
       return json(res, 200, { ok: true, name: slug });
     }
 
     if (url.pathname === '/api/skills') {
-      if (CFG.mock) return json(res, 200, { skills: await listSkills() });
       const dirs = await fsp.readdir(path.join(AGENT_HOME, 'skills'), { recursive: true }).catch(() => []);
       const skills = dirs.filter((file) => path.basename(file) === 'SKILL.md')
         .map((file) => ({ name: path.dirname(file) })).slice(0, 60);
       return json(res, 200, { source: 'robin', skills });
     }
 
-    if (url.pathname === '/api/models') {
-      const { provider, model } = await providerSettings();
-      return json(res, 200, { provider, default: model, models: model ? [{ id: model }] : [] });
-    }
-
     if (url.pathname === '/api/metrics') {
       return json(res, 200, await readMetrics());
-    }
-
-    if (url.pathname === '/api/state') {
-      const { executeTool: exec } = await import('./lib/tools.mjs');
-      const state = await exec('system_state', {}, CFG.workRoot);
-      return json(res, 200, { state });
-    }
-
-    if (url.pathname === '/api/browse') {
-      const target = url.searchParams.get('path') || '~';
-      const { executeTool: exec } = await import('./lib/tools.mjs');
-      // '~' means the folder ROBIN is allowed to work in, not the process HOME.
-      // On a normal install they are the same; ROBIN_ROOT can point anywhere.
-      const abs = target === '~' ? CFG.workRoot : path.resolve(CFG.workRoot, target.replace(/^~(?=$|\/)/, CFG.workRoot));
-      const blocked = blockedReason('list_dir', { path: abs }, CFG.workRoot);
-      if (blocked) return json(res, 403, { error: blocked });
-      let entries = [];
-      try {
-        const dirents = await fsp.readdir(abs, { withFileTypes: true });
-        entries = dirents
-          .filter((d) => !d.name.startsWith('.'))
-          .slice(0, 200)
-          .map((d) => ({ name: d.name, dir: d.isDirectory() }));
-        entries.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
-      } catch (err) {
-        return json(res, 400, { error: 'مش قادر أقرا المجلد ده.' });
-      }
-      return json(res, 200, { path: abs, parent: abs === CFG.workRoot ? null : path.dirname(abs), entries });
     }
 
     if (req.method === 'POST' && ['/api/approve', '/api/stop'].includes(url.pathname)) {
@@ -769,11 +597,6 @@ export async function handleRequest(req, res) {
 
       if (action === 'approve' && req.method === 'POST') {
         const body = await readBody(req);
-        if (CFG.mock) {
-          const resolve = job.session.pending.get(body.id);
-          if (resolve) resolve(body.approved === true);
-          return json(res, 200, { ok: true, resolved: Boolean(resolve) });
-        }
         const pending = job.pendingApproval;
         if (!pending || !pending.requestId || body.id !== pending.requestId || typeof body.approved !== 'boolean') {
           return json(res, 409, { error: 'This approval is no longer pending.' });
@@ -803,32 +626,12 @@ export async function handleRequest(req, res) {
         const queued = job.status === 'queued';
         job.session.aborted = true;
         job.session.controller.abort();
-        for (const fn of job.session.pending.values()) fn(false);
         if (queued) {
           emitTo(job, 'done', { aborted: true });
           await finishJob(job);
         }
         return json(res, 200, { ok: true });
       }
-    }
-
-    if (url.pathname === '/api/chat' && req.method === 'POST') {
-      const body = await readBody(req);
-      const messages = Array.isArray(body.messages) ? body.messages.filter((m) =>
-        m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string') : [];
-      const prompt = messages.at(-1)?.role === 'user' ? messages.at(-1).content.trim() : '';
-      if (!prompt) return json(res, 400, { error: 'Send a user message.' });
-      const job = createJob({ prompt, conversationId: conversationKey(body.sessionId) });
-      job.input = messages.length > 1 ? messages : prompt;
-      job.subscribers.add(({ event, data }) => {
-        if (event === 'job_end') res.end();
-        else send(res, event, data);
-      });
-      await persistJobs();
-      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
-      queue.push(job);
-      void pumpQueue();
-      return;
     }
 
     // static files
@@ -856,9 +659,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exitCode = 1;
   });
   server.listen(CFG.port, CFG.host, () => {
-    console.log(`[Robin Agent] http://${CFG.host}:${CFG.port}${CFG.mock ? ' (explicit demo)' : ''}`);
+    console.log(`[Robin Agent] http://${CFG.host}:${CFG.port}`);
     if (process.env.ROBIN_AUTO_VOICE !== '0') void ensureVoice().catch(() => {});
-    if (!CFG.mock) void startGateway().catch((err) => console.error(`[Robin Agent] ${agentText(err.message)}`));
+    void startGateway().catch((err) => console.error(`[Robin Agent] ${agentText(err.message)}`));
   });
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, async () => {

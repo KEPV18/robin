@@ -1,7 +1,6 @@
 # Robin — كيف يعمل الكود (خريطة المشروع)
 
 > كُتب في 2026-12-18 من قراءة الكود الحالي في `~/.local/opt/robin-agent`، بما فيه التعديلات غير المحفوظة في git.
-> الـ README القديم يصف نسخة المتصفح الأولى (Ollama، المنفذ 7070، الألوان البنفسجية). هذا الملف يصف ما يعمل الآن.
 
 ---
 
@@ -83,7 +82,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 ### الجذر و `lib/` (السيرفر — Node بدون مكتبات خارجية)
 | الملف | الدور |
 |---|---|
-| `server.mjs` | HTTP server، الطابور، المهام، SSE، الموافقات، wake word، الملفات الثابتة. `/api/chat` و`runDemo` لوضع المحاكاة فقط |
+| `server.mjs` | HTTP server، الطابور، المهام، SSE، الموافقات، wake word، الملفات الثابتة |
 | `lib/agent-runtime.mjs` | تشغيل/إيقاف المحرّك، قائمة المزوّدين (`PROVIDERS`)، حفظ الاختيار، إخفاء الأسرار (`agentText`) |
 | `lib/agent.mjs` | عميل HTTP للمحرّك وترجمة أحداثه |
 | `lib/team.mjs` | الأدوار: `WORKER`، خطة Codex، `askInstinct` |
@@ -92,7 +91,6 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 | `lib/memory.mjs` | `memory.json`: حقائق + سجل المهام |
 | `lib/skills.mjs` | مهارات Markdown |
 | `lib/voice.mjs` | Whisper/Kokoro لنسخة المتصفح القديمة |
-| `lib/tools.mjs`, `lib/safety.mjs`, `lib/demo.mjs` | أدوات وحماية الحلقة المحلية القديمة (وضع المحاكاة) |
 | `lib/metrics.mjs` | حساسات الجهاز (CPU/GPU/حرارة) |
 | `SOUL.md` | الشخصية. **النسخة المستخدمة فعلاً هي `~/.local/share/robin/agent/SOUL.md`** وفيها أقسام خاصة؛ لا تُرفع للـ repo |
 
@@ -166,11 +164,16 @@ python3 -I ~/.local/share/robin/audit/report.py  # مراجعة السجل من 
 
 ---
 
-## 7. ملاحظات من القراءة (للمرحلة القادمة — لم يُغيَّر شيء)
+## 7. ما اتعمل في 2026-12-18
 
-1. **نسخة `robin_workspace` في الـ repo تختلف عن النسخة الحية** في `agent/plugins/robin_workspace` (نص `PLAN_FIRST`، السطر 116). يجب توحيدهما.
-2. **كم كبير غير محفوظ في git**: آخر commit `5157595` بتاريخ 2026-12-16، و34 ملف معدّل + 51 ملف/مجلد جديد غير متتبع (كل واتساب، الموسيقى، الهاتف، الفريق، التصميم الجديد). الحماية الوحيدة حالياً هي مجلدات `backup-before-*`.
-3. **README قديم**: يتكلم عن Ollama و`llama3.2:3b` والمنفذ 7070 وHermes v1.0.3 والألوان البنفسجية.
-4. **ملفات ضخمة**: `bridge.js` (2843 سطر)، `main.cjs` (1286 سطر / 71KB)، `voice.py` (1462 سطر). أغلب التعديلات القادمة ستلمسها.
-5. **كود وضع المحاكاة القديم** (`runDemo`، `SYSTEM_PROMPT` العربي، `lib/tools.mjs`, `safety.mjs`, `demo.mjs`, `/api/chat`) لا يعمل إلا مع `ROBIN_MOCK=1`.
-6. `codex-cli/base.py` في الملف الحي نسخة عادية وفي الـ repo رابط — مقصود (المحرّك ينسخ كل مجلد مزوّد وحده).
+1. commit محلي `cc92b79` على فرع `checkpoint/2026-12-18` لكل الشغل اللي ماكانش متسجل (مفيش push).
+2. نسخة `robin_workspace` الحية اتوحدت مع الكود (الأحدث، 12-18 04:10). النسخة القديمة: `~/.local/share/robin/backup-robin_workspace-20261218.py`.
+3. اتشال وضع المحاكاة القديم: `ROBIN_MOCK`، `runDemo`، `SYSTEM_PROMPT`، `lib/tools.mjs`، `lib/safety.mjs`، `lib/demo.mjs`، ومسارات `/api/chat`، `/api/state`، `/api/browse`، `/api/models` (مفيش حاجة كانت بتستخدمها).
+4. الـ README بالعربي والإنجليزي اتكتب من جديد على الوضع الحالي.
+
+## 8. باقي للمراحل الجاية
+
+- `bridge.js` لسه فيه كود وضع المتصفح القديم (`synth`، `playAck`، لوحة الصوت) اللي بينادي `/api/tts` و`/api/ack` و`/api/voice`، والمسارات دي اتشالت من السيرفر من 12-14. مش بيشتغل في تطبيق سطح المكتب، بس ممكن يتشال.
+- `bridge.js` (2843 سطر)، `main.cjs` (71KB)، `voice.py` (1462 سطر) كبار؛ تقسيمهم محتاج حذر لأن مفيش اختبارات واجهة.
+- رقم التليفون اللي شكله حقيقي في `test/google-people.py` اتغير لرقم وهمي، بس لسه موجود في commit `cc92b79`؛ قبل أي push للريبو العام لازم يتشال من التاريخ ده.
+- `codex-cli/base.py` في الملف الحي نسخة عادية وفي الكود رابط — مقصود (المحرّك بينسخ كل مجلد مزوّد لوحده).

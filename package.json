@@ -2,7 +2,7 @@
   "name": "robin",
   "version": "1.0.0",
   "private": true,
-  "description": "ROBIN — local agent console: a voice-capable assistant that runs on your own machine",
+  "description": "ROBIN \u2014 local agent console: a voice-capable assistant that runs on your own machine",
   "type": "module",
   "main": "server.mjs",
   "engines": {
@@ -11,7 +11,6 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test test/*.test.mjs",
-    "demo": "ROBIN_MOCK=1 node server.mjs",
     "test:engine": "bash test/run-engine.sh",
     "test:live": "node tools/live-check.mjs",
     "test:voice": "bash test/run-voice.sh"
