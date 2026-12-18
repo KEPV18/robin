@@ -1013,17 +1013,35 @@
           if(!instruction || /\b(?:open|review|check|read|show|analyze|analyse|look|summari[sz]e)\b|افتح|شوف|راجع|اقر|حلل|لخص/i.test(instruction))
             return previewSpreadsheet(sheetURL.replace(/[.,،)]+$/,''),instruction,spoken,card);
         }
-        const quickReply=assistant.instant(prompt,coach||english);
-        if(quickReply && !(coach&&uncertain.length)){
+        // Answered on this computer in under a second; the model is never asked.
+        const answerHere=reply=>{
           clearChecklist();
-          if(card)card.reply=quickReply;
-          setTranscript(quickReply);
-          desktopReply(quickReply,spoken);
-          if(desktop.localTurn)desktop.localTurn(conversationId,prompt,quickReply).then(()=>{
+          if(card)card.reply=reply;
+          setTranscript(reply);
+          desktopReply(reply,spoken);
+          if(desktop.localTurn)desktop.localTurn(conversationId,prompt.slice(0,180),reply.slice(0,180)).then(()=>{
             void updateChatName();
             if(lastPanel==='sessions')refreshPanel();
           }).catch(()=>note('Could not save local conversation.'));
-          return;
+        };
+        const local=!(coach&&uncertain.length);
+        const arabicReply=!(coach||english);
+        const quickReply=assistant.instant(prompt,coach||english);
+        if(quickReply && local)return answerHere(quickReply);
+        const status=local&&assistant.statusIntent?.(prompt);
+        if(status){
+          const metrics=await fetch('/api/metrics',{signal:AbortSignal.timeout(4000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+          return answerHere(assistant.statusReply(status,metrics,arabicReply));
+        }
+        const limitModel=local&&assistant.limitsIntent?.(prompt);
+        if(limitModel){
+          const limits=await fetch('/api/limits',{signal:AbortSignal.timeout(8000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+          return answerHere(assistant.limitsReply(limitModel,limits,arabicReply));
+        }
+        const site=local&&desktop.open&&assistant.siteIntent?.(prompt);
+        if(site){
+          const opened=await desktop.open(site.url).catch(()=>({error:'The page did not open.'}));
+          return answerHere(opened?.error?opened.error:arabicReply?'فتحت '+site.name+'.':'Opened '+site.name+'.');
         }
         const chat=assistant.chatIntent(prompt);
         if(chat)return chatAction(chat,spoken);
@@ -2713,6 +2731,8 @@
   window.robinBridge = {
     request,
     run: runPrompt,
+    // Is a request still being worked on? Siri on the iPhone waits for this before it reads the answer.
+    busy:()=>!!(current||pending||sending),
     compose:()=>{
       if(waitingInput){$('answerValue').focus?.();return;}
       if(window.robinCompanion)return window.robinCompanion.focusInput(typed);

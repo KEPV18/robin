@@ -58,6 +58,10 @@ Hearing, the voice, memory and every desktop action run **on your machine**. Onl
 
 ![Voice settings](docs/screens/voice.jpg)
 
+## Instant answers
+
+Plain questions never wait for the model. The time and date, "how much storage is left?", "is the laptop hot?", "when is Codex back?", "open WhatsApp", timers, music and small talk are answered on the computer itself in under a second — in English or Arabic, even when the words were misheard a little. Anything that is real work still goes to the model.
+
 ## A manager with a team
 
 Short jobs Robin does itself. Bigger jobs go to **named helpers** that work side by side — up to five at once — each with its own checklist and live terminal on the board. Ask "how is Nova doing?", tell a helper more while it works, or stop it by name. A request with several parts always gets a checklist before any tool runs, so you see the plan before the work.
@@ -86,7 +90,12 @@ Robin works through the command-line tools you already use — **Codex**, **Open
 
 ## The iPhone app
 
-`ios/` is a small SwiftUI app that brings Robin to your phone on the home network or over Tailscale. It pairs by scanning a QR code on the laptop, keeps the key in the iPhone Keychain, and trusts only your laptop's own certificate. The screens come from the laptop, so most changes need no new build. Build it with the **iOS build** workflow (it makes an unsigned `Robin.ipa`), or locally with `xcodegen generate` in `ios/`.
+`ios/` is a small SwiftUI app that brings Robin to your phone on the home network or over Tailscale. It pairs by scanning a QR code on the laptop, keeps the key in the iPhone Keychain, and trusts only your laptop's own certificate. The screens come from the laptop, so most changes need no new build.
+
+- **Opens at once** on the laptop address that worked last time, and looks for another only when that fails.
+- **Siri and the Action button:** "Ask Robin" sends a request without opening the app, and Siri reads the answer back. The same action works in the Shortcuts app, so it can sit in the share sheet ("send this page to Robin"), and `robin://ask?text=…` works from any app.
+- **Smooth sites:** WhatsApp, Gmail and other sites arrive as pictures on one open line, sharper on a fast network and lighter on a slow one.
+- **A tap in the hand** when Robin starts hearing you and when a job is done. Build it with the **iOS build** workflow (it makes an unsigned `Robin.ipa`), or locally with `xcodegen generate` in `ios/`.
 
 ## Install and run
 

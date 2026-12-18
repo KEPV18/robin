@@ -182,15 +182,85 @@
       return arabic?'تمام يا ريس، وإنت؟':"I'm good, Boss. How are you?";
     if(/^(?:hi|hello|hey|hey there|اهلا|هاي|السلام عليكم)$/.test(t))
       return arabic?'أهلا يا ريس.':"Hey, Boss!";
-    if(/^(?:thank you(?: so much)?|thanks(?: a lot)?|شكرا|متشكر|تسلم[ي]?)$/.test(t))
+    if(/^(?:(?:ok(?:ay)?|great|perfect|nice|good) )?(?:thank you|thanks)(?: (?:so|very) much| a lot)?(?: (?:for (?:that|this|it|everything|your help|the help)))?$|^(?:شكرا|متشكر|تسلم[ي]?)(?: (?:جدا|جزيلا|ليك|ليكي|يا ريس))?$/.test(t))
       return arabic?'العفو.':"You're welcome.";
     if(/^(?:are you there|can you hear me|are you listening|سامعاني|انتي معايا|انت معايا)$/.test(t))
       return arabic?'أنا معاك.':"I'm here.";
-    if(/^(?:what(?:'s| is) the time(?: now)?|what time is it(?: now)?|tell me the time|check the time|الساعة كام(?: دلوقتي)?|الساعه كام)$/.test(t))
+    if(/^(?:what(?:'s| is) the time(?: (?:right )?now)?|what time is it(?: (?:right )?now)?|tell me the time|check the time|الساعة كام(?: دلوقتي)?|الساعه كام)$/.test(t))
       return now.toLocaleTimeString(arabic?'ar-EG':'en-US',{hour:'numeric',minute:'2-digit'});
     if(/^(?:what(?:'s| is) (?:today's date|the date today)|what day is it(?: today)?|النهارده كام|النهاردة كام|النهارده يوم ايه|تاريخ النهارده)$/.test(t))
       return now.toLocaleDateString(arabic?'ar-EG':'en-US',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
     return null;
   }
-  root.robinAssistant={instant,followsUp,isWork,ownHands,refersBack,teamIntent,instinctOrder,musicIntent,chatIntent,accountIntent,googleSetup,duration,requestKind,greeting,followup,checklist};
+
+  // Plain questions about this computer, answered from its own readings without the model.
+  const ACTION=/\b(?:clean|clear|free|delete|remove|empty|fix|optimi[sz]e|speed|kill|close|install|upgrade|why|which|what (?:is|are) (?:using|taking|eating))\b|نضف|امسح|فضي|صلح|ليه|مين واكل/i;
+  function statusIntent(text){
+    const t=text.trim().toLowerCase().replace(/[أإآ]/g,'ا').replace(/[.!?؟،,]+/g,' ').replace(/\s+/g,' ').trim()
+      .replace(/^(?:(?:hey|hi|يا) )?(?:robin|روبن) /,'').replace(/ (?:يا )?(?:robin|روبن)$/,'');
+    if(ACTION.test(t)||t.split(' ').length>8)return null;
+    const ask=/^(?:(?:what(?:'s| is| isy)?|how(?:'s| is| much| are)?|check|show(?: me)?|tell me|give me|is) )?(?:my |the |our |this )?(?:computer'?s? |laptop'?s? |pc'?s? )?/;
+    const kinds=[['disk',/(?:storage|storge|disk|hard drive|drive space|free space|space left|المساح[هة]|التخزين|الهارد|الديسك)/],
+      ['memory',/(?:\bram\b|memory usage|\bmemory\b|الرام(?:ات)?|الميموري|الذاكر[هة])/],
+      ['cpu',/(?:\bcpu\b|processor|المعالج|البروسيسور)/],
+      ['battery',/(?:battery|charge level|البطاري[هة]|الشحن)/],
+      ['heat',/(?:temperature|\btemps?\b|\bhot\b|\bheat\b|الحرار[هة]|سخن)/],
+      ['all',/^(?:system (?:status|check|health)|computer (?:status|health)|how(?:'s| is) (?:the|my) (?:computer|laptop|pc|system)(?: doing)?|حال[هة] الجهاز|الجهاز عامل ايه|الجهاز كويس)$/]];
+    const rest=t.replace(ask,'');
+    for(const [kind,pattern] of kinds)if(pattern.test(kind==='all'?t:rest)&&(kind==='all'||/^(?:what|how|check|show|tell|give|is|my|the|this|our|computer|laptop|pc|storage|storge|disk|hard|drive|free|space|ram|memory|cpu|processor|battery|charge|temperature|temp|temps|hot|heat|ال|كام|فاضل|عامل|حال|قد ايه|ايه)|^[^a-z]/.test(t)))return kind;
+    return null;
+  }
+  function statusReply(kind,m,arabic){
+    if(!m)return arabic?'مش قادر أقرا حالة الجهاز دلوقتي.':'I cannot read the computer status right now.';
+    const n=v=>Number.isFinite(v)?Math.round(v):null,parts=[];
+    const add=(en,ar,v,extra='')=>{if(v!=null)parts.push(arabic?ar.replace('#',v)+extra:en.replace('#',v)+extra);};
+    if(kind==='disk'||kind==='all')add('Disk is #% full','الهارد مليان #%',n(m.diskPct));
+    if(kind==='memory'||kind==='all')add('memory is #% used','الرامات مستخدمة #%',n(m.memPct));
+    if(kind==='cpu'||kind==='all')add('the processor is at #%','المعالج شغال #%',n(m.cpuPct),n(m.cpuTemp)!=null?(arabic?' وحرارته '+n(m.cpuTemp)+' درجة':' at '+n(m.cpuTemp)+'°C'):'');
+    if(kind==='battery'||kind==='all')add('battery is at #%','البطارية #%',n(m.battery));
+    if(kind==='heat'){add('The processor is #°C','حرارة المعالج # درجة',n(m.cpuTemp));add('the graphics card #°C','كارت الشاشة # درجة',n(m.gpu?.temp));}
+    if(!parts.length)return arabic?'مفيش قراءة للحاجة دي على الجهاز ده.':'There is no reading for that on this computer.';
+    const text=parts.length<2?parts[0]:parts.slice(0,-1).join(arabic?'، ':', ')+(arabic?'، و':', and ')+parts.at(-1);
+    return text.charAt(0).toUpperCase()+text.slice(1)+'.';
+  }
+  // "When is Codex back?" is in the limits Robin already keeps.
+  const MODELS=[['claude-cli',/claude|كلود|حلود/],['codex-cli',/codex|كودكس|كوديكس/],['opencode-cli',/open ?code|اوبن ?كود/]];
+  function limitsIntent(text){
+    const t=text.trim().toLowerCase().replace(/[أإآ]/g,'ا').replace(/[.!?؟،,]+/g,' ').replace(/\s+/g,' ').trim();
+    if(t.split(' ').length>12||/\b(?:use|switch|change|set|choose|pick)\b|استخدم|غير|حول|اختار/.test(t))return null;
+    const model=MODELS.find(([,p])=>p.test(t))?.[0]||null;
+    const about=/\b(?:limits?|quota|usage|credits?|left|remaining|reset|resets|back|available)\b|ليمت|الحد|الباقي|فاضل|هيرجع|يرجع|رجع|متاح|خلص/.test(t);
+    if(model&&about)return model;
+    if(/^(?:(?:what(?:'s| is| are)|show(?: me)?|check) )?(?:my |the )?(?:model )?(?:limits|quotas|usage)(?: left)?$|^(?:الليمت|الحدود|ليمت النماذج)$/.test(t))return 'all';
+    return null;
+  }
+  function limitsReply(which,data,arabic){
+    const models=(data?.models||[]).filter(m=>which==='all'||m.id===which);
+    if(!models.length)return arabic?'مش لاقي حدود للنموذج ده.':'I have no limits for that model.';
+    const when=s=>new Date(s*1000).toLocaleString(arabic?'ar-EG':'en-US',{weekday:'long',hour:'numeric',minute:'2-digit'});
+    return models.map(m=>{
+      if(m.state==='finished'||m.state==='blocked')return m.resetsAt?(arabic?m.label+' خلص، وهيرجع '+when(m.resetsAt)+'.':m.label+' is used up until '+when(m.resetsAt)+'.'):(arabic?m.label+' خلص دلوقتي.':m.label+' is used up for now.');
+      if(m.about||m.left==null)return arabic?m.label+' جاهز.':m.label+' is ready.';
+      return arabic?m.label+' فاضل منه '+m.left+'%'+(m.resetsAt?'، ويتجدد '+when(m.resetsAt):'')+'.':m.label+' has '+m.left+'% left'+(m.resetsAt?', renewing '+when(m.resetsAt):'')+'.';
+    }).join(' ');
+  }
+  // "Open WhatsApp" needs no model: the site opens beside Robin at once.
+  const SITES=[['WhatsApp','https://web.whatsapp.com/',/whats ?app|واتس(?: ?اب)?|الواتس(?: ?اب)?/],['Gmail','https://mail.google.com/mail/',/g ?mail|جيميل|الجيميل|الايميل|الإيميل/],
+    ['YouTube','https://www.youtube.com/',/you ?tube|يوتيوب|اليوتيوب/],['Google','https://www.google.com/',/google|جوجل/],['GitHub','https://github.com/',/git ?hub|جيت ?هاب/],
+    ['Google Calendar','https://calendar.google.com/',/calendar|التقويم|الكالندر/],['Google Drive','https://drive.google.com/',/(?:google )?drive|درايف/],
+    ['LinkedIn','https://www.linkedin.com/',/linked ?in|لينكد ?ان|لينكدان/],['Facebook','https://www.facebook.com/',/face ?book|فيس ?بوك/]];
+  function siteIntent(text){
+    const one=p=>{
+      const v=p.trim().toLowerCase().replace(/[.!?؟،,]+/g,' ').replace(/\s+/g,' ').trim()
+        .replace(/^(?:(?:hey|hi|يا) )?(?:robin|روبن) /,'').replace(/^(?:(?:can|could|would) you |please |just |ممكن )+/,'').replace(/(?: (?:please|for me|now|لو سمحت|دلوقتي|يا روبن))+$/,'');
+      const m=/^(?:open|launch|go to|bring up|show me|pull up|افتح|افتحي|افتحلي|افتحيلي|هات|وريني) (?:up )?(?:the |my |لي )?(.+?)(?: (?:web|website|site|app|tab|page|الموقع|التطبيق))?$/.exec(v);
+      if(!m)return null;
+      const site=SITES.find(([,,p])=>new RegExp('^(?:'+p.source+')$').test(m[1]));
+      return site?{name:site[0],url:site[1]}:null;
+    };
+    const parts=text.split(/[.!?؟،,]+|\s+(?=open\s)/i).map(p=>p.trim()).filter(Boolean);
+    const found=parts.map(one);
+    return found.length&&found.every(f=>f&&f.url===found[0].url)?found[0]:one(text);
+  }
+  root.robinAssistant={instant,followsUp,isWork,ownHands,refersBack,teamIntent,instinctOrder,musicIntent,chatIntent,accountIntent,statusIntent,statusReply,limitsIntent,limitsReply,siteIntent,googleSetup,duration,requestKind,greeting,followup,checklist};
 })(globalThis);

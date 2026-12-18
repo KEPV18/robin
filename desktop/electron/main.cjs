@@ -134,6 +134,16 @@ const phone=new Phone({
   finish(){worker?.stdin.write('{"finish":true}\n');},
   quiet(){worker?.stdin.write('{"cancel":true}\n');send('quiet');},
   order(text){send('command',{text,uncertain:[],interrupted:false,phone:true,typed:true});},
+  // Asked through Siri or the Action button on the iPhone, with the app closed: the answer is given back as words.
+  async ask(text){
+    if(!win||win.isDestroyed()||win.webContents.getURL()!==home)return {done:false,said:''};
+    const js=code=>win.webContents.executeJavaScript(code).catch(()=>null),pause=ms=>new Promise(r=>setTimeout(r,ms));
+    await js(`void window.robinBridge?.run(${JSON.stringify(text)});0`);
+    await pause(500);
+    for(const end=Date.now()+25000;Date.now()<end&&await js('window.robinBridge?.busy?.()')===true;)await pause(400);
+    const done=await js('window.robinBridge?.busy?.()')===false,said=await js('document.getElementById("transcript")?.textContent||""');
+    return {done,said:String(said||'').slice(0,1500)};
+  },
   point(x,y){const [width,height]=win.getContentSize();send('gaze',{x,y,width,height});},
 },data);
 function send(channel, value) {
