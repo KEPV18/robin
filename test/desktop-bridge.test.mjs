@@ -142,7 +142,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   assert.equal(quiet.hidden,true);
   receive({text:'Open Google.'});
   await tick();
-  assert.deepEqual(urls,['https://google.com']);
+  assert.deepEqual(urls,['https://www.google.com/']);
   for(const [command,query] of [
     ["Could you open Google Chrome and search for product news, okay?", "product news"],
     ['Could you open Google Chrome and search for weather forecast?', 'weather forecast'],

@@ -280,6 +280,12 @@ board.onclick=()=>{press('boardLaunch');go('screen');};$('rows').append(board);
 const MOOD={idle:'#e2e4ea',listening:'#f4f6fa',thinking:'#c4c6cb',speaking:'#dfe6f2',happy:'#34d399',alert:'#fbbf24',sleep:'#717275'};
 function paintState(was){
   const s=state;
+  // A tap in the hand when Robin starts hearing, a firmer one when a job is done. The app does it; a browser does nothing.
+  if(was&&was.mood!==s.mood){
+    if(s.mood==='listening')native?.postMessage({do:'buzz',kind:'light'});
+    else if(s.mood==='happy')native?.postMessage({do:'buzz',kind:'success'});
+    else if(s.mood==='alert')native?.postMessage({do:'buzz',kind:'warning'});
+  }
   $('orb').dataset.mood=s.mood;app.style.setProperty('--mood',MOOD[s.mood]||MOOD.idle);
   $('status').textContent=s.mood==='listening'&&s.mic?'Listening. Tap me when you finish.':s.status||'';
   $('model').classList.toggle('on',!!s.online);$('model').querySelector('span').textContent=String(s.model||'').split(' · ')[0];
@@ -399,17 +405,46 @@ async function show(buffer){
   if(base){fields=base.fields;if(base.w!==wide||base.h!==high){wide=base.w;high=base.h;zoomed=false;place();}}
   have=head.seq;for(const text of head.notes)toast(text);
 }
+// Pictures come on one open line, each the moment it is ready. A laptop without that line is asked one picture at a time.
+let streams=true;
 async function look(){
   for(;;){
     if(off||tab!=='screen'||view.hidden||!$('none').hidden){await new Promise(r=>{waker=r;setTimeout(r,400);});continue;}
+    // The keyboard covers the page, it does not change its shape.
+    if(!app.classList.contains('typing')||!shape.h){shape.w=view.clientWidth;shape.h=view.clientHeight;}
+    if(streams){await watchLine();continue;}
     try{
-      // The keyboard covers the page, it does not change its shape.
-      if(!app.classList.contains('typing')||!shape.h){shape.w=view.clientWidth;shape.h=view.clientHeight;}
       const answer=await call(`/frame?have=${have}&w=${shape.w}&h=${shape.h}&d=${devicePixelRatio}&ms=${Math.round(took)}`),start=performance.now();
       if(answer.status===200){const data=await answer.arrayBuffer();took=performance.now()-start;await show(data);}
       else await new Promise(r=>setTimeout(r,300));
     }catch{await new Promise(r=>setTimeout(r,500));}
   }
+}
+async function watchLine(){
+  const stop=new AbortController(),w=shape.w,h=shape.h;
+  // A new shape, another tab or a paused app closes the line; the next one is opened with the new shape.
+  const guard=setInterval(()=>{
+    const typing=app.classList.contains('typing');
+    if(off||tab!=='screen'||view.hidden||!$('none').hidden||(!typing&&(view.clientWidth!==w||view.clientHeight!==h)))stop.abort();
+  },300);
+  try{
+    const answer=await call(`/frames?w=${w}&h=${h}&d=${devicePixelRatio}`,{signal:stop.signal});
+    if(answer.status===404){streams=false;return;}
+    if(answer.status!==200){await new Promise(r=>setTimeout(r,300));return;}
+    const reader=answer.body.getReader();
+    let pending=new Uint8Array(0);
+    for(;;){
+      const {value,done}=await reader.read();if(done)break;
+      const joined=new Uint8Array(pending.length+value.length);joined.set(pending);joined.set(value,pending.length);pending=joined;
+      while(pending.length>=4){
+        const size=new DataView(pending.buffer,pending.byteOffset).getUint32(0);
+        if(pending.length<4+size)break;
+        const packet=pending.slice(4,4+size);pending=pending.slice(4+size);
+        await show(packet.buffer);
+      }
+    }
+  }catch{if(!stop.signal.aborted)await new Promise(r=>setTimeout(r,500));}
+  finally{clearInterval(guard);}
 }
 let touches=[],giving=false;
 async function give(){

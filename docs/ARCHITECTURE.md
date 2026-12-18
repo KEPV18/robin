@@ -143,6 +143,8 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 ### تطبيق الآيفون (`ios/`)
 - `ios/Robin/App.swift`: الربط بكود QR (`robin://pair`)، وتدوير على عناوين اللابتوب (الشبكة المحلية وTailscale)، وWKWebView بيفتح `phone.html` من `phone/remote.cjs` على البورت 17443.
 - `ios/Robin/Sound.swift`: الصوت والمايك.
+- `ios/Robin/Intents.swift`: «Ask Robin» لـ Siri وزرار الأكشن وShortcuts. بيبعت `POST /ask` للابتوب (نفس المفتاح والشهادة)، و`remote.cjs` بيشغّل الطلب عن طريق `robin.ask()` في `main.cjs` ويستنى لحد 25 ثانية لحد ما `robinBridge.busy()` يبقى false، ويرجّع النص.
+- الصور من اللابتوب للموبايل: `GET /frames` خط واحد مفتوح بحزم `[4 بايت طول][حزمة]`، والجودة بتتظبط من وقت ما الشبكة بتاخد الصورة. لو اللابتوب قديم (`404`) `phone.js` بيرجع لـ `/frame` صورة بصورة.
 - `ios/project.yml`: مشروع XcodeGen. البناء في `.github/workflows/ios.yml` (يدوي، macOS).
 - كان ريبو لوحده (`KEPV18/robin-iphone`) واتدمج هنا بتاريخه يوم 2026-12-18.
 
@@ -193,3 +195,11 @@ python3 -I ~/.local/share/robin/audit/report.py  # مراجعة السجل من 
 - تقسيم `bridge.js` و`main.cjs` و`voice.py`: اختبار الواجهة الحالي بيغطي وضع المتصفح بس؛ وضع سطح المكتب (`window.robinDesktop`) محتاج اختبار خاص قبل أي تقسيم.
 - الرامات: Robin كله حوالي 3GB (الصوت 1.3، النافذة 1.1، المحرّك 0.4). مفيش موديل محمّل مرتين؛ الضغط الأساسي من Brave. أي تخفيض هيبطّأ السمع.
 - لازم تتجرب بإيد المالك: رسالة واتساب جاية فعلاً، إعادة استخدام التيرمنال في مهمة حقيقية، أوامر الموسيقى بالصوت والأغنية عالية، «Hey Robin» من مايك اللابتوب، و`triage` على الإيميل الحقيقي.
+
+## 10. ما اتعمل في 2026-12-19
+- **ردود فورية من غير نموذج** (`public/assistant.js`): `statusIntent/statusReply` (الهارد والرامات والمعالج والبطارية والحرارة من `/api/metrics`)، و`limitsIntent/limitsReply` (من `/api/limits`، وبتفهم «حلود» = كلود)، و`siteIntent` (واتساب وجيميل ويوتيوب وجوجل وGitHub وCalendar وDrive وLinkedIn وFacebook). بتتنادى في `dispatchPrompt` بعد `instant` عن طريق `answerHere`، ومابتعملش job. اختبار: `test/local-answers.test.mjs`.
+- **سكوت وهو مقفول**: `seen()` في `main.cjs` و`shown` في `bridge.js`.
+- **اختبار جوه التطبيق نفسه** (`test/desktop-app.test.mjs`): بيشغّل `electron43 --ozone-platform=headless` ببيانات مؤقتة وبورتات تانية (`ROBIN_PHONE_PORT`)، ومن غير شاشة، ومن غير ما يلمس Robin الشغّال.
+- **الكلام وهو بيفكر**: اتأجل. أغلفة OpenCode وCodex بتستلم الرد كله مرة واحدة (`completion_to_stream_chunks`)، فمفيش حاجة تتقال قبل الآخر من غير ما نغيّر الأغلفة نفسها.
+- **تقسيم الملفات الكبيرة**: لسه. `bridge.js` كله closure واحدة بحالة مشتركة (`current` و`pending` و`sending`…)، فتقسيمه إعادة بناء كبيرة. شبكة الأمان (اختبار التطبيق) بقت موجودة، فممكن يتعمل خطوة خطوة.
+

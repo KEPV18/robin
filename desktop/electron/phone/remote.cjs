@@ -4,7 +4,7 @@
 const https=require('node:https'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {randomBytes,createHash,timingSafeEqual,X509Certificate}=require('node:crypto');
 const {execFileSync,execFile}=require('node:child_process');
-const PORT=17443;
+const PORT=Number(process.env.ROBIN_PHONE_PORT)||17443;
 
 // Home network, Tailscale and this computer. Never the open internet.
 function near(address){
@@ -111,7 +111,7 @@ const inside=(wc,code)=>wc.executeJavaScriptInIsolatedWorld(907,[{code}]).catch(
 class Phone{
   // robin: {win, density(), onWatch(on), mic(pcm), quiet(), order(text), point(x,y), open(panel), stop(), history(id), listeners}
   constructor(robin,dir){
-    Object.assign(this,{robin,pairing:new Pairing(dir),layers:new Map(),waiting:new Set(),notes:[],watching:false,seen:0,size:{part:1,quality:62},streams:new Set(),parts:{},state:{},chat:{id:'',rows:[]},held:null,last:null,turn:Promise.resolve()});
+    Object.assign(this,{robin,pairing:new Pairing(dir),layers:new Map(),waiting:new Set(),viewers:new Set(),notes:[],watching:false,seen:0,size:{part:1,quality:62},streams:new Set(),parts:{},state:{},chat:{id:'',rows:[]},held:null,last:null,turn:Promise.resolve()});
     const file=name=>fs.readFileSync(path.join(__dirname,name),'utf8');
     this.page=()=>file('phone.html').replace('/*STYLE*/',()=>file('phone.css')).replace('/*SCRIPT*/',()=>file('phone.js'));
   }
@@ -156,6 +156,7 @@ class Phone{
     }
     if(req.method==='GET'&&url.pathname==='/hello')return json({robin:true,hosts:hosts()});
     if(req.method==='GET'&&url.pathname==='/frame')return this.frame(url.searchParams,req,res);
+    if(req.method==='GET'&&url.pathname==='/frames')return this.frames(url.searchParams,req,res);
     if(req.method==='POST'&&url.pathname==='/input'){
       const events=JSON.parse(await this.body(req,200000));
       if(!Array.isArray(events)||events.length>200)return json({});
@@ -191,6 +192,11 @@ class Phone{
       if(!Array.isArray(acts)||acts.length>50||!this.watching)return json({done:false});
       return json({done:await (this.turn=this.turn.catch(()=>{}).then(()=>this.act(acts)))});
     }
+    if(req.method==='POST'&&url.pathname==='/ask'){
+      const text=String(JSON.parse(await this.body(req,20000)||'{}')?.text??'').trim().slice(0,4000);
+      if(!text)return json({done:false,said:''});
+      return json(await (this.asking=(this.asking||Promise.resolve()).catch(()=>{}).then(()=>this.robin.ask?.(text)??{done:false,said:''})));
+    }
     if(req.method==='POST'&&url.pathname==='/bye'){this.rest();return json({});}
     res.writeHead(404);res.end();
   }
@@ -203,7 +209,7 @@ class Phone{
     this.timer=setInterval(()=>{
       if(Date.now()-this.seen>12000)return this.rest();
       // Pictures only while the phone looks at a site.
-      if(this.layers.size&&Date.now()-(this.looked||0)>2500&&!this.waiting.size)this.blind();
+      if(this.layers.size&&Date.now()-(this.looked||0)>2500&&!this.waiting.size&&!this.viewers.size)this.blind();
       else if(this.look){this.sync();void this.check();}
     },400);
     void this.follow();
@@ -326,20 +332,21 @@ class Phone{
     this.size=next;this.tuned=Date.now();
     for(const layer of this.layers.values())void layer.command('Page.stopScreencast').then(()=>layer.start(this.look,next)).catch(()=>{});
   }
-  async frame(query,req,res){
-    const have=Number(query.get('have'))||0;
+  shapeFrom(query){
     const number=(name,least,most)=>Math.max(least,Math.min(most,Math.round(Number(query.get(name))*100)/100||least));
-    if(!this.watching){res.writeHead(204);return res.end();}
-    this.looked=this.seen=Date.now();
     this.look={w:Math.round(number('w',280,1400)),h:Math.round(number('h',180,1400)),d:number('d',1,3)};
-    this.tune(Number(query.get('ms')));this.sync();
-    const fresh=()=>[...this.layers.values()].some(l=>l.seq>have)||this.notes.length||this.moved;
-    if(!fresh())await new Promise(resolve=>{
-      const look=()=>{if(fresh()||!this.watching)done();},done=()=>{clearTimeout(timer);this.waiting.delete(look);req.socket.off('close',done);resolve();};
+  }
+  fresh(have){return [...this.layers.values()].some(l=>l.seq>have)||this.notes.length||this.moved;}
+  // Waits for a new picture, a note or a moved layout, at most eight seconds.
+  ready(have,req){
+    if(this.fresh(have))return Promise.resolve();
+    return new Promise(resolve=>{
+      const look=()=>{if(this.fresh(have)||!this.watching)done();},done=()=>{clearTimeout(timer);this.waiting.delete(look);req.socket.off('close',done);resolve();};
       const timer=setTimeout(done,8000);this.waiting.add(look);req.socket.once('close',done);
     });
-    this.looked=Date.now();
-    if(res.destroyed||!this.watching)return res.destroyed||(res.writeHead(204),res.end());
+  }
+  // One packet: the layout, the notes, and each picture that is newer than the phone has.
+  pack(have){
     const views=this.views(),images=[],layers=[];
     let top=have;
     for(const v of views){
@@ -350,8 +357,41 @@ class Phone{
     this.moved=false;
     const head=Buffer.from(JSON.stringify({seq:top,layers,notes:this.notes.splice(0)}));
     const size=Buffer.alloc(4);size.writeUInt32BE(head.length);
+    return {top,body:Buffer.concat([size,head,...images])};
+  }
+  async frame(query,req,res){
+    const have=Number(query.get('have'))||0;
+    if(!this.watching){res.writeHead(204);return res.end();}
+    this.looked=this.seen=Date.now();
+    this.shapeFrom(query);this.tune(Number(query.get('ms')));this.sync();
+    await this.ready(have,req);
+    this.looked=Date.now();
+    if(res.destroyed||!this.watching)return res.destroyed||(res.writeHead(204),res.end());
     res.writeHead(200,{'content-type':'application/octet-stream','cache-control':'no-store'});
-    res.end(Buffer.concat([size,head,...images]));
+    res.end(this.pack(have).body);
+  }
+  // The same pictures on one open line: each goes out the moment it is ready, with no request and no wait in
+  // between. How long the network takes to swallow a picture sets the size of the next ones.
+  async frames(query,req,res){
+    if(!this.watching){res.writeHead(204);return res.end();}
+    this.shapeFrom(query);this.sync();
+    res.writeHead(200,{'content-type':'application/octet-stream','cache-control':'no-store'});res.flushHeaders();
+    req.socket.setNoDelay(true);
+    let have=0,open=true;
+    const viewer={};this.viewers.add(viewer);
+    res.on('close',()=>{open=false;this.viewers.delete(viewer);this.wake();});
+    while(open&&this.watching){
+      this.looked=this.seen=Date.now();
+      await this.ready(have,req);
+      if(!open||!this.watching)break;
+      this.looked=Date.now();
+      const {top,body}=this.pack(have);have=top;
+      const size=Buffer.alloc(4);size.writeUInt32BE(body.length);
+      const sent=performance.now();
+      if(!res.write(Buffer.concat([size,body])))await new Promise(done=>{res.once('drain',done);res.once('close',done);});
+      if(body.length>20000)this.tune(Math.max(25,(performance.now()-sent)*60000/body.length));
+    }
+    if(!res.writableEnded)res.end();
   }
   note(text){if(this.watching){this.notes.push(String(text).slice(0,300));this.wake();}}
   at(x,y){

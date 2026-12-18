@@ -11,6 +11,8 @@ struct Pair: Codable, Equatable {
     let port: Int
     let key: String
     let print: String
+    // The address that answered last time. The app opens straight on it and looks for others only if it fails.
+    var last: String?
 
     init?(_ text: String) {
         guard let parts = URLComponents(string: text), parts.scheme == "robin", parts.host == "pair" else { return nil }
@@ -112,6 +114,18 @@ final class Finder: NSObject, URLSessionDelegate {
         }
     }
 
+    // Opening the app: the address that worked last time is tried at once, with no search screen in between.
+    func open() {
+        guard let pair, let last = pair.last, pair.hosts.contains(last) else { look(); return }
+        if case .live = stage { return }
+        search += 1
+        stage = .live(last)
+    }
+    private func remember(_ host: String) {
+        guard var pair, pair.last != host else { return }
+        pair.last = host; pair.save(); self.pair = pair
+    }
+
     func accept(_ text: String) -> Bool {
         guard let new = Pair(text) else { return false }
         new.save(); pair = new; look(); return true
@@ -126,6 +140,7 @@ final class Finder: NSObject, URLSessionDelegate {
             let found = await Finder(pair).find()
             guard mine == search else { return }
             stage = found.host.map { .live($0) } ?? (found.refused ? .refused : .missing)
+            if let host = found.host { remember(host) }
             // It connects by itself as soon as the laptop can be reached.
             guard stage == .missing else { return }
             try? await Task.sleep(nanoseconds: 4_000_000_000)
@@ -138,6 +153,7 @@ final class Finder: NSObject, URLSessionDelegate {
         var all = list
         for old in pair.hosts where !all.contains(old) { all.append(old) }
         pair.hosts = Array(all.prefix(8))
+        if let last = self.pair?.last { pair.last = last }
         if pair != self.pair { pair.save(); self.pair = pair }
     }
     func again() { Pair.forget(); pair = nil; search += 1; stage = .pairing }
@@ -198,6 +214,12 @@ struct Screen: UIViewRepresentable {
             case "search": model.look()
             case "lost": model.stage = .refused
             case "mic": sound.hear(body["on"] as? Bool == true)
+            case "buzz":
+                switch body["kind"] as? String {
+                case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
+                case "warning": UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                default: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
             default: break
             }
         }
@@ -209,7 +231,7 @@ struct Screen: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             decisionHandler(action.request.url?.host == host ? .allow : .cancel)
         }
-        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { Task { @MainActor in model.stage = .missing } }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { Task { @MainActor in model.look() } }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { Task { @MainActor in model.look() } }
     }
 }
@@ -296,8 +318,13 @@ struct Note: View {
                 }
             }
             .preferredColorScheme(.dark).statusBarHidden().persistentSystemOverlays(.hidden)
-            .onOpenURL { _ = model.accept($0.absoluteString) }
-            .onAppear { UIApplication.shared.isIdleTimerDisabled = true; model.look() }
+            .onOpenURL { url in
+                // robin://ask?text=… comes from a Shortcut or another app: the request goes to the laptop.
+                if url.host == "ask", let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "text" })?.value,
+                   let pair = model.pair { Task { _ = await Sender(pair).ask(text) } }
+                else { _ = model.accept(url.absoluteString) }
+            }
+            .onAppear { UIApplication.shared.isIdleTimerDisabled = true; model.open() }
             .onChange(of: phase) { now in if now == .active, model.stage == .missing { model.look() } }
         }
     }
