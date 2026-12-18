@@ -1,6 +1,9 @@
 name: iOS build
 # Started by hand only: macOS minutes count ten times.
 on: workflow_dispatch
+defaults:
+  run:
+    working-directory: ios
 jobs:
   build:
     runs-on: macos-15
@@ -16,4 +19,4 @@ jobs:
           mkdir Payload && cp -R "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/Robin.app" Payload/
           zip -qry Robin.ipa Payload
       - uses: actions/upload-artifact@v4
-        with: {name: Robin, path: Robin.ipa, retention-days: 7, if-no-files-found: error}
+        with: {name: Robin, path: ios/Robin.ipa, retention-days: 7, if-no-files-found: error}
