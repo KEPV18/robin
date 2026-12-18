@@ -36,10 +36,10 @@ for pair in "${pairs[@]}"; do
   # base.py is a link in this folder and a real copy live: the engine copies each provider folder alone.
   if ! cmp -s "$(readlink -f "$src")" "$dst"; then changed+=("$pair"); echo "differs: ${pair%%|*}"; fi
 done
-if (( ${#changed[@]} == 0 )); then echo 'Live Robin already runs this code.'; fi
-(( apply )) || exit 0
+if (( ${#changed[@]} == 0 )); then echo 'The engine files already match.'; fi
+(( apply || restart )) || exit 0
 
-if (( ${#changed[@]} )); then
+if (( apply && ${#changed[@]} )); then
   backup="$data/deploy-backups/$(date +%Y%m%d-%H%M%S)"
   for pair in "${changed[@]}"; do
     src="$app/${pair%%|*}" dst="${pair#*|}"

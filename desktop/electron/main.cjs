@@ -1092,6 +1092,8 @@ async function start(){
       muteMic(cmd==='off');
     }
     else if(worker && (cmd==='cancel'||(!micMuted && ['listen','test'].includes(cmd)))) worker.stdin.write(JSON.stringify({[cmd]:true})+'\n');
+    // Closed on the desktop (and not open on the phone), Robin does not speak at all.
+    else if(typeof cmd?.say==='string'&&!seen()) return voice;
     else if(worker && typeof cmd?.say==='string') worker.stdin.write(JSON.stringify({say:cmd.say,followUp:!micMuted && cmd.followUp===true,ask:cmd.ask===true})+'\n');
     else if(worker && !micMuted && cmd?.followUp===true) worker.stdin.write('{"followUp":true}\n');
     return voice;

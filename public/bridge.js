@@ -928,6 +928,9 @@
   // "Omar sent you a message. Do you want to reply?" It waits for a quiet moment, then the next words are the answer.
   let messageAsk=null;
   const untold=new Set();
+  // Closed on the desktop, Robin says nothing: notices wait in their panel, and only "Hey Robin" opens it.
+  let shown=true;
+  desktop?.present?.(on=>{shown=!!on;});
   function tellMessage(event,tries=0){
     if(!tries){
       untold.add(event);
@@ -935,7 +938,7 @@
       window.robinCompanion?.messages(event.items||event.ask.map(name=>({name,count:1})));
     }
     if(!untold.has(event))return;
-    if(current||pending||sending||audioState==='speaking'||deskPermission){
+    if(!shown||current||pending||sending||audioState==='speaking'||deskPermission){
       if(tries<600)setTimeout(()=>tellMessage(event,tries+1),1500);else untold.delete(event);
       return;
     }
@@ -2625,6 +2628,7 @@
           updatesLabel(event.unread);
           if(lastPanel==='activity'&&!$('hologram')?.hidden)refreshPanel();
           window.robinEffects?.cue('update');
+          if(!shown)return;
           if(!current && !pending && ['ready','muted'].includes(audioState) && output)
             desktop.audio({say:english||coach?event.body:event.arabic||event.body,followUp:!micMuted,ask:true});
           else if(event.urgent && output && audioState!=='speaking')desktop.audio({say:event.body,followUp:false});
