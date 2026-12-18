@@ -143,7 +143,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 ### تطبيق الآيفون (`ios/`)
 - `ios/Robin/App.swift`: الربط بكود QR (`robin://pair`)، وتدوير على عناوين اللابتوب (الشبكة المحلية وTailscale)، وWKWebView بيفتح `phone.html` من `phone/remote.cjs` على البورت 17443.
 - `ios/Robin/Sound.swift`: الصوت والمايك.
-- `ios/Robin/Intents.swift`: «Ask Robin» لـ Siri وزرار الأكشن وShortcuts. بيبعت `POST /ask` للابتوب (نفس المفتاح والشهادة)، و`remote.cjs` بيشغّل الطلب عن طريق `robin.ask()` في `main.cjs` ويستنى لحد 25 ثانية لحد ما `robinBridge.busy()` يبقى false، ويرجّع النص.
+- `ios/Robin/Intents.swift`: «Ask Robin» لزرار الأكشن وShortcuts (من غير جُمل Siri، بطلب صاحب المشروع). بيبعت `POST /ask` للابتوب (نفس المفتاح والشهادة)، و`remote.cjs` بيشغّل الطلب عن طريق `robin.ask()` في `main.cjs` ويستنى لحد 25 ثانية لحد ما `robinBridge.busy()` يبقى false، ويرجّع النص.
 - الصور من اللابتوب للموبايل: `GET /frames` خط واحد مفتوح بحزم `[4 بايت طول][حزمة]`، والجودة بتتظبط من وقت ما الشبكة بتاخد الصورة. لو اللابتوب قديم (`404`) `phone.js` بيرجع لـ `/frame` صورة بصورة.
 - `ios/project.yml`: مشروع XcodeGen. البناء في `.github/workflows/ios.yml` (يدوي، macOS).
 - كان ريبو لوحده (`KEPV18/robin-iphone`) واتدمج هنا بتاريخه يوم 2026-12-18.

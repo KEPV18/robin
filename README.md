@@ -93,7 +93,7 @@ Robin works through the command-line tools you already use — **Codex**, **Open
 `ios/` is a small SwiftUI app that brings Robin to your phone on the home network or over Tailscale. It pairs by scanning a QR code on the laptop, keeps the key in the iPhone Keychain, and trusts only your laptop's own certificate. The screens come from the laptop, so most changes need no new build.
 
 - **Opens at once** on the laptop address that worked last time, and looks for another only when that fails.
-- **Siri and the Action button:** "Ask Robin" sends a request without opening the app, and Siri reads the answer back. The same action works in the Shortcuts app, so it can sit in the share sheet ("send this page to Robin"), and `robin://ask?text=…` works from any app.
+- **The Action button and Shortcuts:** the "Ask Robin" action sends a request without opening the app and shows the answer. Put it on the Action button, or in a shortcut in the share sheet ("send this page to Robin"); `robin://ask?text=…` works from any app.
 - **Smooth sites:** WhatsApp, Gmail and other sites arrive as pictures on one open line, sharper on a fast network and lighter on a slow one.
 - **A tap in the hand** when Robin starts hearing you and when a job is done. Build it with the **iOS build** workflow (it makes an unsigned `Robin.ipa`), or locally with `xcodegen generate` in `ios/`.
 

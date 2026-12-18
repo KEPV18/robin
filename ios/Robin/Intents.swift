@@ -1,8 +1,8 @@
 import AppIntents
 import Foundation
 
-// Siri, the Action button, the Shortcuts app and its share sheet: a request reaches Robin on the laptop without
-// opening the app, and the answer comes back as words. The connection is the paired one: the key and the
+// The Action button, the Shortcuts app and its share sheet: a request reaches Robin on the laptop without
+// opening the app, and the answer comes back as words. No Siri phrases: the owner does not use Siri. The connection is the paired one: the key and the
 // laptop's own certificate from the pairing code, nothing else.
 final class Sender: NSObject, URLSessionDelegate {
     let pair: Pair
@@ -49,11 +49,5 @@ struct AskRobin: AppIntent {
         let said = answer.said.trimmingCharacters(in: .whitespacesAndNewlines)
         if !answer.done { return .result(dialog: "Robin is working on it. The answer will be in the app.") }
         return .result(dialog: IntentDialog(stringLiteral: said.isEmpty ? "Done." : said))
-    }
-}
-
-struct RobinShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: AskRobin(), phrases: ["Ask \(.applicationName)", "Tell \(.applicationName)", "Hey \(.applicationName)"])
     }
 }
