@@ -165,8 +165,8 @@
     if(!svg){
       svg=document.createElementNS('http://www.w3.org/2000/svg','svg');plane.prepend(svg);
     }
-    svg.innerHTML='<defs><marker id="boardArrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#aa93ca"/></marker></defs>'+
-      paths.map(d=>'<path d="'+d+'" fill="none" stroke="#aa93ca" stroke-width="1.4" marker-end="url(#boardArrow)"/>').join('');
+    svg.innerHTML='<defs><marker id="boardArrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#aaacb0"/></marker></defs>'+
+      paths.map(d=>'<path d="'+d+'" fill="none" stroke="#aaacb0" stroke-width="1.4" marker-end="url(#boardArrow)"/>').join('');
     for(const c of cards){
       const n=old.get(c.id)||tile(c);old.delete(c.id);
       if(!n.parentNode)(c.col<0?logs:plane).append(n);

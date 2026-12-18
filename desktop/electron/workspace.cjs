@@ -21,6 +21,19 @@ function destination(value){
   return null;
 }
 
+// Gmail on the web needs the owner's sign-in. Without it Google answers with a Workspace advert, so
+// these links go to Brave, with the account named and the message found wherever it is filed.
+function gmailLink(value,address=''){
+  try{
+    const u=new URL(value);
+    if(!['mail.google.com','gmail.com','www.gmail.com'].includes(u.hostname)||u.protocol!=='https:'||u.username||u.password)return null;
+    const message=u.hash.match(/^#[^?]*\/([0-9a-f]{12,20})$/i);
+    const hash=message?'#all/'+message[1]:u.hash;
+    const seat=u.pathname.match(/^\/mail\/u\/\d+\//)?.[0]||'/mail/';
+    return 'https://mail.google.com'+(address?'/mail/?authuser='+encodeURIComponent(address):seat)+hash;
+  }catch{return null;}
+}
+
 function sheetLink(value){
   try{
     const u=new URL(value);
@@ -118,14 +131,14 @@ class AccessRules {
 
 class Permissions {
   constructor(send,access=null) {this.access=access;this.send=send;this.queue=[];}
-  ask(info,client,key=null) {
+  ask(info,client,key=null,patience=85000) {
     if(!info || client.destroyed || this.queue.length>=8) return Promise.resolve(false);
     if(key && !info.images && this.access?.allows(key))return Promise.resolve(true);
     const remember=key && !info.images && this.access?.mode==='saved'?key:null;
     return new Promise(resolve=>{
       const id=randomUUID();
       const cancel=()=>this.finish(id,false);
-      const timer=setTimeout(cancel,85000);
+      const timer=setTimeout(cancel,patience);
       client.once('close',cancel);
       this.queue.push({info:{...info,id,remember},resolve:(allow,choice,always)=>{
         clearTimeout(timer);
@@ -181,4 +194,17 @@ function navigation(text) {
   if(named) return {action:'site',site:({'جوجل':'google','يوتيوب':'youtube','جيت هاب':'github'})[named[1]]||named[1]};
   return null;
 }
-module.exports={destination,sheetLink,AccessRules,permissionKey,bounds,describe,Permissions,navigation};
+// Status panels the model asks to show. Plain text, with fixed limits.
+function statusBoard(params){
+  const text=(value,size)=>['string','number'].includes(typeof value)?String(value).replace(/\s+/g,' ').trim().slice(0,size):'';
+  let data=params;
+  try{if(typeof params==='string')data=JSON.parse(params);}catch{return null;}
+  if(!Array.isArray(data?.groups))return null;
+  const groups=data.groups.slice(0,8).map(group=>({label:text(group?.label,60),note:text(group?.note,160),...(Number.isInteger(group?.count)?{count:group.count}:{}),
+    tone:['done','active','waiting','problem'].includes(group?.tone)?group.tone:'neutral',
+    items:(Array.isArray(group?.items)?group.items:[]).slice(0,60)
+      .map(item=>item&&typeof item==='object'?{name:text(item.name,80),note:text(item.note,80)}:{name:text(item,80),note:''})
+      .filter(item=>item.name)})).filter(group=>group.label);
+  return groups.length?{title:text(data.title,80),groups}:null;
+}
+module.exports={statusBoard,destination,gmailLink,sheetLink,AccessRules,permissionKey,bounds,describe,Permissions,navigation};

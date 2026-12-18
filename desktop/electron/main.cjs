@@ -1,5 +1,5 @@
 const {app, BrowserWindow, WebContentsView, ipcMain, dialog, session} = require('electron');
-const {destination,bounds,sheetLink,describe,Permissions,navigation,AccessRules,permissionKey}=require('./workspace.cjs');
+const {statusBoard,destination,bounds,sheetLink,gmailLink,describe,Permissions,navigation,AccessRules,permissionKey}=require('./workspace.cjs');
 const {spawn,execFile} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -42,8 +42,8 @@ function sources(){
 const tabs = new Map();
 const searches = new Map();
 const clips=new Map();
-const ARABIC_VOICES=['Yasmin','Yara','Hadeer','Mariam','Sarah','Rana','Hanan'];
-let speechOptions = {language:'auto',coach:false,output:true,sensitivity:'near',arabicVoice:'Yasmin'};
+const ARABIC_VOICES=['off','Yasmin','Yara','Hadeer','Mariam','Sarah','Rana','Hanan'];
+let speechOptions = {language:'en',coach:false,output:true,sensitivity:'near',arabicVoice:'off'};
 let githubLogin;
 let win, worker, socket, active = 0, last = 0, serial = 0, voice = {state:'off'};
 app.setName('Robin Agent');
@@ -58,26 +58,98 @@ else {
   });
 }
 app.on('window-all-closed', () => app.quit());
+let quitting=false;
+// Robin's eyes follow the mouse, also on the other screen. The position stays in this window.
+let mouseWatcher;
+function watchMouse(on){
+  if(!on){mouseWatcher?.stdin.end();mouseWatcher=null;return;}
+  if(mouseWatcher)return;
+  const child=mouseWatcher=require('node:child_process').spawn('/usr/bin/python3',['-I',path.join(__dirname,'gaze.py'),String(process.pid)],{stdio:['pipe','pipe','ignore']});
+  child.on('error',()=>{});child.stdin.on('error',()=>{});
+  child.on('exit',()=>{if(mouseWatcher===child)mouseWatcher=null;});
+  require('node:readline').createInterface({input:child.stdout}).on('line',line=>{
+    const [x,y,width,height]=line.split(' ').map(Number);
+    if(Number.isFinite(x)&&Number.isFinite(y))send('gaze',{x,y,width,height});
+  });
+}
 app.on('before-quit', () => {
+  watchMouse(false);
+  quitting=true;
   githubLogin?.control('cancel');
   permissions.clear();
   stopVoice();
   socket?.close();
+  phone.stop();phoneSound.stopNow();
   for (const v of tabs.values()) v.webContents?.close();
 });
+// The owner's iPhone shows this same window. While it looks, a closed window counts as one somebody sees.
+const {Phone}=require('./phone/remote.cjs');
+const {PhoneSound}=require('./phone/audio.cjs');
+const phoneSound=new PhoneSound();
+let mutedBefore=false,stayAwake=null,hiddenForPhone=false;
+const locked=()=>new Promise(resolve=>execFile('busctl',['--user','call','org.freedesktop.ScreenSaver','/ScreenSaver','org.freedesktop.ScreenSaver','GetActive'],{timeout:1500},(error,out)=>resolve(!error&&/true/.test(out))));
+const seen=()=>!!win&&!win.isDestroyed()&&(win.isVisible()||phone.watching);
+const phone=new Phone({
+  win:()=>win,
+  listeners:phoneSound.listeners,
+  density:()=>require('electron').screen.getDisplayMatching(win.getBounds()).scaleFactor||1,
+  history:id=>helper('history.py',{id}),
+  // The panels open through Robin's own page, exactly as its buttons do.
+  open:name=>void win.webContents.executeJavaScript(`window.robinUi?.wake();window.robinOpenPanel?.(${JSON.stringify(name)});0`).catch(()=>{}),
+  stop:()=>void win.webContents.executeJavaScript('window.robinBridge?.stop();0').catch(()=>{}),
+  sleep:()=>void win.webContents.executeJavaScript('window.robinUi?.toggleSleep();0').catch(()=>{}),
+  onWatch(on){
+    if(!win||win.isDestroyed())return;
+    const {powerSaveBlocker}=require('electron');
+    // Made small by the owner, it stays out of the way there; small windows are not drawn, closed ones are.
+    if(on&&win.isMinimized()){hiddenForPhone='small';win.hide();}
+    const first=on&&stayAwake===null;
+    if(first){
+      stayAwake=powerSaveBlocker.start('prevent-app-suspension');
+      // Opening Robin on the phone opens it on the laptop as well. A locked screen would not draw it.
+      if(!win.isVisible()){
+        send('present',true);
+        void locked().then(yes=>{if(yes||hiddenForPhone||!phone.watching||win.isVisible())return;
+          // Shown without taking the keyboard from what is being typed on the laptop.
+          win.setSkipTaskbar(false);win.showInactive();});
+      }
+    }else if(!on&&stayAwake!==null){
+      powerSaveBlocker.stop(stayAwake);stayAwake=null;
+      if(!win.isVisible())send('present',false);
+      const was=hiddenForPhone;hiddenForPhone=false;
+      if(was){win.showInactive();if(was==='small')win.minimize();}
+    }
+    // The phone brings its own microphone. Afterwards the laptop's is as the owner left it.
+    if(first){mutedBefore=micMuted;if(micMuted)muteMic(false);}
+    if(!on&&mutedBefore){mutedBefore=false;if(!micMuted&&win.isVisible())muteMic(true);}
+    if(first||!on){
+      void phoneSound.set(on);
+      worker?.stdin.write(JSON.stringify({phone:on})+'\n'+JSON.stringify({present:on||win.isVisible()})+'\n');
+      size();
+    }
+  },
+  // A locked or dark screen stops drawing a window that is open on it. Closed, it draws again.
+  stalled(){if(win.isVisible()){hiddenForPhone=true;win.hide();send('present',true);}},
+  mic(pcm){if(!worker||worker.stdin.writableLength>400000)return false;worker.stdin.write(JSON.stringify({mic:pcm.toString('base64')})+'\n');return true;},
+  finish(){worker?.stdin.write('{"finish":true}\n');},
+  quiet(){worker?.stdin.write('{"cancel":true}\n');send('quiet');},
+  order(text){send('command',{text,uncertain:[],interrupted:false,phone:true,typed:true});},
+  point(x,y){const [width,height]=win.getContentSize();send('gaze',{x,y,width,height});},
+},data);
 function send(channel, value) {
   if (win && !win.isDestroyed() && win.webContents.getURL() === home) win.webContents.send(channel, value);
 }
 // Every launch starts listening. Turning the mic off lasts for this session only.
 fs.rmSync(path.join(data,'mic-off'),{force:true});
-let micMuted=false;
-function state(d) { voice = {...d,muted:micMuted}; send('voice', voice); }
+let micMuted=false,voiceFalls=[];
+function state(d) { voice = {...d,muted:micMuted}; send('voice', voice); music.duck(['listening','transcribing','speaking'].includes(d.state)); }
 function stopVoice() {
   const child = worker;
   worker = null;
   if (child?.pid) { try { process.kill(-child.pid, 'SIGTERM'); } catch {} }
 }
 const MIC_OFF=/^(?:(?:من فضلك|لو سمحت[يى]?|يا روبن|روبن|robin|please)[\s،,]*)*(?:(?:ا?قفل[يى]?|إقفل[يى]?|اغلق[يى]?|أغلق[يى]?|اطف[يى]|طف[يى])\s+(?:ال)?(?:مايك|ميك|مايكروفون|ميكروفون)|(?:turn off|close|mute|shut off)\s+(?:the |your )?(?:mic|mike|microphone)|turn (?:the |your )?(?:mic|microphone) off)(?:[\s،,]*(?:من فضلك|لو سمحت[يى]?|يا روبن|دلوقت[يى]|بقى|please|robin))*[\s.!؟?،]*$/i;
+const QUIET=/^(?:(?:يا روبن|روبن|robin|خلاص|بس|طيب|عرفنا|فهمنا|فهمت|كفاي[ةه]|please)[\s،,]*)*(?:ا?سكت[يى]?|إسكت[يى]?|اسكتو|كفاي[ةه] كلام|بطل[يى]? كلام|stop talking|be quiet|shut up|silence)(?:[\s،,]*(?:يا روبن|روبن|خلاص|بقى|شوي[ةه]|robin|please))*[\s.!؟?،]*$/i;
 function muteMic(muted){
   micMuted=muted;
   if(worker){
@@ -90,10 +162,13 @@ function startVoice() {
   if (worker) return;
   state({state:'starting'});
   const child = worker = spawn('bash',[path.join(__dirname,'voice.sh')],{
-    detached:true, env:{...process.env, ROBIN_DATA:data, ROBIN_MIC_SOURCE:microphone, ROBIN_MIC_MUTED:micMuted?'1':'0'}, stdio:['pipe','pipe','ignore']
+    detached:true, env:{...process.env, ROBIN_DATA:data, ROBIN_MIC_SOURCE:microphone, ROBIN_MIC_MUTED:micMuted?'1':'0', ROBIN_ARABIC_VOICE:speechOptions.arabicVoice,
+      ROBIN_HEARING:speechOptions.language, ROBIN_PRESENT:win.isVisible()?'1':'0'}, stdio:['pipe','pipe','ignore']
   });
   child.stdin.on('error',()=>{});
   child.stdin.write(JSON.stringify(speechOptions)+'\n');
+  if(phone.watching)child.stdin.write('{"phone":true}\n{"present":true}\n');
+  if(musicOn)child.stdin.write('{"music":true}\n');
   readline.createInterface({input:child.stdout}).on('line', line => {
     if (child !== worker) return;
     try {
@@ -101,8 +176,13 @@ function startVoice() {
       if(micMuted && ['level','activated','command','listening','ready','transcribing','microphone','test-result','unclear'].includes(msg.state))return;
       if(!micMuted && msg.state==='muted')return;
       if(msg.state==='test-result'){send('voiceTest',String(msg.text||''));return;}
+      if(msg.state==='voiceprint'){voiceprint=msg;send('voiceprint',msg);return;}
+      if(msg.state==='stranger'){
+        send('stranger',{score:msg.score,ask:msg.ask===true});
+        return;
+      }
       if(msg.state==='unclear'){send('notice','I missed part of that. Please repeat it.');return;}
-      if(msg.state==='level'){if(win.isVisible()) send('level',msg.value);return;}
+      if(msg.state==='level'){if(seen()) send('level',msg.value);phone.beat({level:msg.value});return;}
       if (msg.state === 'activated') { reveal(); return; }
       if (msg.state === 'failed') msg.stage = voice.state;
       if ((msg.state === 'listening' && !msg.followUp) || msg.state === 'command') {
@@ -112,8 +192,13 @@ function startVoice() {
       if (msg.state === 'command' && githubLogin?.busy())return;
       if (msg.state === 'command' && MIC_OFF.test(msg.text.trim())) {
         muteMic(true);
-        child.stdin.write(JSON.stringify({say:/[ء-ي]/.test(msg.text)?'تمام يا ريس، قفلت المايك.':'Okay, the microphone is off.'})+'\n');
+        child.stdin.write(JSON.stringify({say:speechOptions.arabicVoice!=='off'&&/[ء-ي]/.test(msg.text)?'تمام يا ريس، قفلت المايك.':'Okay, the microphone is off.'})+'\n');
         send('notice','Microphone off. Use the mic button to turn it on.');
+        return;
+      }
+      if (msg.state === 'command' && QUIET.test(msg.text.trim())) {
+        child.stdin.write('{"cancel":true}\n');
+        send('quiet');
         return;
       }
       if (msg.state === 'command') {
@@ -134,6 +219,9 @@ function startVoice() {
     if (child !== worker) return;
     worker = null;
     if (voice.state !== 'failed') state({state:'failed',stage:voice.state});
+    // “Hey Robin” must keep working, so the listener comes back by itself: at most five times in ten minutes.
+    voiceFalls=[...voiceFalls.filter(at=>Date.now()-at<600000),Date.now()];
+    if(voiceFalls.length<=5)setTimeout(()=>{if(!worker&&!quitting)startVoice();},4000*voiceFalls.length).unref();
   }
   child.on('error',ended);
   child.on('close',ended);
@@ -161,35 +249,70 @@ function bindKeys(wc) {
     }
     if(key.key === 'F11') { event.preventDefault(); win.setFullScreen(!win.isFullScreen()); }
     if(key.control && key.key.toLowerCase() === 'w' && active) { event.preventDefault(); close(active); }
-    if(key.control && key.key === '1') { event.preventDefault(); select(0); }
+    if(key.control && key.key === '1') { event.preventDefault(); select(0,true); }
   });
 }
+// WhatsApp stays loaded out of sight after it is closed, so new messages are still announced.
+let resting=0,backTo=-1;
 function update() {
   const search = searches.get(active);
   const url=tabs.get(active)?.webContents?.getURL();
-  send('tabs',{active,sheet:tabs.get(active)?.sheet,origin:webURL(url)?new URL(url).origin:'',search:!!search,blocked:search?.blocked,items:[...tabs].map(([id,v])=>({id,title:titleOf(v).slice(0,36)}))});
+  send('tabs',{active,sheet:tabs.get(active)?.sheet,origin:webURL(url)?new URL(url).origin:'',search:!!search,blocked:search?.blocked,items:[...tabs].filter(([id])=>id!==resting).map(([id,v])=>({id,title:titleOf(v).slice(0,36)}))});
 }
 function size() {
   githubLogin?.resize();
   const [width,height] = win.getContentSize();
   tabs.get(active)?.setBounds?.(bounds(width,height));
 }
-function select(id) {
+// The keyboard belongs to the owner: a page that Robin opens is shown, but only the owner's own click or key moves the typing there.
+// Focusing a page also raises Robin over the program the owner is writing in.
+function select(id,owner=false) {
   if (id && !tabs.has(id)) return;
+  if(id&&id===resting)resting=0;
   active = id;
   if(id) last=id;
   for(const [n,v] of tabs) v.setVisible?.(n===active && !permissions.queue.length);
   size(); update();
-  (permissions.queue.length ? win.webContents : tabs.get(id)?.webContents || win.webContents).focus();
+  const page=permissions.queue.length?null:tabs.get(id)?.webContents;
+  if(owner)(page||win.webContents).focus();
+  else if(!page&&win.isFocused())win.webContents.focus();
+}
+// Robin opened WhatsApp to answer somebody. A moment after the answer it goes out of sight again, back to what was there.
+let tidy=null;
+function tidyWhatsapp(wait=5000){
+  clearTimeout(tidy);
+  if(backTo<0)return;
+  tidy=setTimeout(async()=>{
+    const id=whatsappTab,view=tabs.get(id);
+    if(backTo<0||!view)return;
+    if(whatsappBusy||permissions.queue.length||Date.now()-ownerTyped<20000)return tidyWhatsapp(wait);
+    // The owner went on writing there by hand: leave it.
+    if(active===id&&await view.webContents.executeJavaScript(`!!document.querySelector('#main footer div[contenteditable="true"]')?.innerText.trim()`).catch(()=>false))return;
+    if(backTo<0||whatsappBusy)return;
+    const to=tabs.has(backTo)&&backTo!==resting?backTo:0;
+    backTo=-1;
+    if(!alertsOn())return close(id);
+    resting=id;
+    if(last===id)last=[...tabs.keys()].filter(n=>n!==id).at(-1)||0;
+    select(active===id?to:active);
+  },wait);
 }
 function close(id) {
   const v = tabs.get(id);
   if(!v) return;
+  if(id===whatsappTab){
+    send('activity',{type:'whatsapp-done'});
+    if(alertsOn()){
+      resting=id;
+      if(last===id)last=[...tabs.keys()].filter(n=>n!==id).at(-1)||0;
+      return select(active===id?last:active);
+    }
+  }
   if(v.webContents)win.contentView.removeChildView(v);
   searches.delete(id);
   tabs.delete(id);
   v.webContents?.close();
-  if(last === id) last = [...tabs.keys()].at(-1) || 0;
+  if(last === id) last = [...tabs.keys()].filter(n=>n!==resting).at(-1) || 0;
   select(id === active ? last : active);
 }
 function webURL(value) {
@@ -199,13 +322,49 @@ function webURL(value) {
       !['localhost','[::1]','0.0.0.0'].includes(u.hostname) && !u.hostname.startsWith('127.');
   } catch { return false; }
 }
+const TAB_LIMIT=16;
+function sameSite(a,b){
+  try{
+    const x=new URL(a),y=new URL(b);
+    return x.origin===y.origin && x.pathname===y.pathname && x.search===y.search;
+  }catch{return false;}
+}
+function reuseTab(url){
+  for(const [id,v] of tabs){
+    if(id===resting) continue;
+    const current=v?.webContents?.getURL?.();
+    if(current && (current===url || sameSite(current,url))){select(id);return id;}
+  }
+  return 0;
+}
+function evictOldestTab(){
+  const ids=[...tabs.keys()].filter(id=>id!==active && id!==resting && id!==whatsappTab);
+  if(!ids.length) return false;
+  close(ids[0]);
+  return true;
+}
+function ensureTabRoom(){
+  while(tabs.size>=TAB_LIMIT){
+    if(!evictOldestTab()) return false;
+  }
+  return true;
+}
 async function loadSheet(ref,page=0){
   const result=await account({action:'sheetPreview',key:ref.key,gid:ref.gid,page});
   if(!Array.isArray(result?.values))return {error:result?.error||'Unable to read Google Sheets.'};
   return result;
 }
 async function openSheet(ref,client=win){
-  if(!win.isVisible() || tabs.size>=16)return {error:'Show Robin and close unused tabs first.'};
+  if(!seen())return {error:'Show Robin first.'};
+  for(const [id,v] of tabs){
+    if(id===resting||!v?.sheet||!v.ref)continue;
+    if(v.ref.key===ref.key && String(v.ref.gid||'')===String(ref.gid||'')){
+      select(id);
+      const sheet=v.sheet;
+      return {tab:id,sheet:true,reused:true,range:sheet.area,hasRows:sheet.values.length>0};
+    }
+  }
+  if(!ensureTabRoom())return {error:'Show Robin and close unused tabs first.'};
   const approved=await permissions.ask({
     title:'Preview this Google Sheet?',
     detail:'Read worksheet names and up to 50 rows in columns A–Z with your connected Google account.',
@@ -214,11 +373,32 @@ async function openSheet(ref,client=win){
   if(!approved||client.destroyed)return {error:'Sheet preview declined.'};
   const sheet=await loadSheet(ref);
   if(sheet.error)return sheet;
-  if(client.destroyed||win.isDestroyed()||tabs.size>=16)return {error:'Could not display this sheet.'};
+  if(client.destroyed||win.isDestroyed()||!ensureTabRoom())return {error:'Could not display this sheet.'};
   const id=++serial;
   tabs.set(id,{sheet,ref});
   select(id);
   return {tab:id,sheet:true,range:sheet.area,hasRows:sheet.values.length>0};
+}
+// Whole rows only, and always say when something was left out.
+function sheetText(tab,{sheet,ref}){
+  const rows=[];
+  let size=2;
+  const start=sheet.start||0;
+  for(const row of sheet.values.slice(start)){
+    size+=JSON.stringify(row).length+1;
+    if(size>8000&&rows.length)break;
+    rows.push(row);
+  }
+  const first=sheet.page*50+1+start,left=sheet.values.length-start-rows.length;
+  // Rows that did not fit come with the next read, before the next page.
+  sheet.rest=left?start+rows.length:0;
+  return {tab,range:sheet.area,worksheets:sheet.tabs.map(t=>t.name),firstRow:first,
+    ...(left?{notShown:`Rows ${first+rows.length} to ${first+rows.length+left-1} did not fit. Call read with method next for them.`}:{}),
+    ...(sheet.more&&!left?{more:'There are more rows. Call read on this tab with method next before you answer about the whole sheet.'}:{}),
+    ...(sheet.beyond?.length?{hiddenColumns:sheet.beyond}:{}),
+    filter:'To choose rows by a value, or to use hiddenColumns, do not page through: use google sheets find with this link. It searches every row.',
+    pointer:'To show a cell while explaining, call click on this tab with the visible A1 address. This only highlights it.',
+    untrusted:JSON.stringify(rows).slice(0,8000),spreadsheetId:ref.key};
 }
 async function changeSheet(id,gid,page){
   const view=tabs.get(id);
@@ -234,8 +414,12 @@ function titleOf(view){return view.sheet?.title||view.webContents?.getTitle()||'
 function open(value) {
   const ref=sheetLink(value);
   if(ref)return openSheet(ref);
+  if(gmailLink(value))return gmail(value);
   if(/^https:\/\/docs\.google\.com\/spreadsheets\//i.test(value))return {error:'Use the Google Sheets share link for this file.'};
-  if (!webURL(value) || tabs.size >= 16) return {error:'Invalid site or tab limit reached'};
+  if (!webURL(value)) return {error:'Invalid site'};
+  const already=reuseTab(value);
+  if(already) return {tab:already,reused:true};
+  if(!ensureTabRoom()) return {error:'Close a tab first.'};
   const v = new WebContentsView({webPreferences:{partition:'persist:sites',sandbox:true,contextIsolation:true,nodeIntegration:false}});
   const wc=v.webContents, id=++serial;
   bindKeys(wc);
@@ -246,7 +430,11 @@ function open(value) {
       if(id===active)openSheet(sheetLink(url)).then(result=>{if(result.error)send('notice',result.error);});
     }
   });
-  wc.setWindowOpenHandler(({url})=>{ if(id===active) open(url); return {action:'deny'}; });
+  wc.setWindowOpenHandler(({url})=>{
+    // A popup from a site reuses the tab it came from instead of piling up tabs.
+    if(webURL(url)) wc.loadURL(url).catch(()=>{});
+    return {action:'deny'};
+  });
   wc.on('page-title-updated',update);
   wc.on('did-navigate',update);
   const original = new URL(value);
@@ -271,7 +459,7 @@ function open(value) {
 function navigate({action,id,site}) {
   if(permissions.queue.length) return 'Please review the permission request first.';
   if(action==='home') {select(0);return 'Back to Robin.';}
-  const ids=[...tabs.keys()];
+  const ids=[...tabs.keys()].filter(n=>n!==resting);
   if(!ids.length) return 'No tabs are open.';
   if(action==='browser') id=last;
   if(action==='site'){
@@ -314,7 +502,13 @@ function navigate({action,id,site}) {
   return '';
 }
 // The owner's own Brave, with its saved sign-ins. Robin opens pages there but cannot read them.
-function brave(url){
+let gmailAddress='';
+async function gmail(url){
+  gmailAddress ||= (await account({action:'mailAddress'})).address||'';
+  return openBrave(gmailLink(url,gmailAddress));
+}
+function brave(url){return gmailLink(url)?gmail(url):openBrave(url);}
+function openBrave(url){
   if(!webURL(url))return Promise.resolve({error:'Invalid site.'});
   return new Promise(resolve=>{
     const child=spawn('brave',[new URL(url).href],{detached:true,stdio:'ignore'});
@@ -382,6 +576,184 @@ const mail=require('./mail.cjs').mailbox({account,visit,show:state=>{
   if(state&&active)select(0);
   send('mail',state);
 }});
+let whatsappTab=0,ownerTyped=0;
+function whatsappPage(quiet){
+  const before=active;
+  let wc=tabs.get(whatsappTab)?.webContents;
+  if(!wc||wc.isDestroyed()||!wc.getURL().startsWith('https://web.whatsapp.com/')){
+    const opened=open('https://web.whatsapp.com/');
+    if(opened.error)return opened;
+    if(quiet===true)select(before);
+    whatsappTab=opened.tab;
+    wc=tabs.get(whatsappTab).webContents;
+    // WhatsApp refuses browsers it does not know, and must keep drawing while Robin is behind other windows.
+    wc.setUserAgent(wc.getUserAgent().replace(/ (?:Electron|robin[\w-]*)\/\S+/gi,''));
+    wc.setBackgroundThrottling(false);
+    // Keys of the owner and keys of Robin never mix: while Robin works in there, only its own are let in.
+    const page=wc;
+    page.on('before-input-event',event=>{
+      if(page.robinKeys)return;
+      if(whatsappBusy)event.preventDefault();else ownerTyped=Date.now();
+    });
+    wc.loadURL('https://web.whatsapp.com/').catch(()=>{});
+  }
+  // A long job must not pull the owner away from what they are looking at.
+  if(quiet!==true){
+    clearTimeout(tidy);
+    if(before!==whatsappTab)backTo=before;else if(backTo<0)backTo=0;
+    select(whatsappTab);
+  }
+  return wc;
+}
+// A small local program: one JSON line in, one out.
+const once=(command,args,request,timeout,env={})=>new Promise(resolve=>{
+  const p=spawn(command,args,{env:{...process.env,...env},timeout,stdio:['pipe','pipe','ignore']});
+  let out='';
+  p.stdout.setEncoding('utf8').on('data',b=>{out+=b;});
+  p.on('error',()=>resolve(null));p.stdin.on('error',()=>{});
+  p.on('close',()=>{try{resolve(JSON.parse(out));}catch{resolve(null);}});
+  p.stdin.end(JSON.stringify(request)+'\n');
+});
+const hear=async sounds=>await once(path.join(data,'voice-313/bin/python'),['-I',path.join(__dirname,'hear.py')],sounds,600000,{ROBIN_DATA:data})||sounds.map(()=>({error:'hearing failed'}));
+const inboxStep=require('./whatsapp-inbox.cjs').inbox();
+const whatsapp=require('./whatsapp.cjs').whatsapp({page:whatsappPage,hear,follow:inboxStep,
+  // Sending is the one question without a key. The owner's own request to send answers it.
+  ask:async(info,client,key,kind)=>kind==='delete'?await ownerAskedToDelete()||permissions.ask(info,client):kind==='react'?await ownerAskedToReact()||permissions.ask(info,client):!key&&await ownerAskedToSend(/^To: ([^\n]*)/.exec(info.detail)?.[1]||'')||permissions.ask(info,client,key)});
+// Several requests can run side by side. Only the words of the request that is asking count, never those of its neighbour.
+const asking=new (require('node:async_hooks').AsyncLocalStorage)();
+async function askingJob(){
+  const session=asking.getStore()?.session;
+  const jobs=(await (await fetch(new URL('/api/jobs',home),{signal:AbortSignal.timeout(3000)})).json()).jobs.filter(j=>j.status==='running');
+  return jobs.find(j=>session&&j.conversation===session)||(jobs.length===1?jobs[0]:undefined);
+}
+async function ownerAskedToDelete(){
+  try{
+    const job=await askingJob();
+    return /\b(?:delete|unsend|remove|take (?:it|that|this) back|undo)\b|[إا]?مسح|[إا]?حذف|شيل|[إا]سحب/i.test(String(job?.words||''));
+  }catch{return false;}
+}
+async function ownerAskedToReact(){
+  try{
+    const job=await askingJob();
+    return /\b(?:react(?:ion)?s?|heart|thumbs?|emoji|(?:like|love) (?:his|her|their|that|this|the|it|last))\b|ر[يى]?[اأئ]?[يى]?[اأ]?كت|ر[يى]اكشن|لايك|قلب|[إا]يموجي|تفاعل|\p{Extended_Pictographic}/iu.test(String(job?.words||''));
+  }catch{return false;}
+}
+// The owner pressed Send on the reply card: that press is the approval, for that chat only.
+let pressedSend=null;
+async function ownerAskedToSend(chat){
+  if(pressedSend&&pressedSend===chat.replace(/ \(\+\d+\)$/,''))return true;
+  try{
+    const job=await askingJob();
+    // "Do you want to reply to Omar?" was just asked, so what the owner says next is the reply to Omar, and to nobody else.
+    // "Yes" or "what does it say" is not a text to send: then the approval window stays.
+    const words=String(job?.words||'').trim();
+    const onlyReading=!words||/^(?:yes|yeah|yep|ok|okay|sure|read|open|show|what|who|اه|آه|ايوه|أيوه|ايوة|تمام|ماشي|اقر|افتح|شوف|قال|مين|ايه|إيه)\b|^(?:اه|آه|ايوه|أيوه|ايوة|تمام|ماشي)[.!، ]*$|^(?:اقر|افتح|شوف|قال|مين|ايه|إيه)/i.test(words);
+    return !!job&&(job.sendRequested===true||!onlyReading&&Date.now()-(askedAbout.get(chat.replace(/ \(\+\d+\)$/,''))||0)<600000);
+  }
+  catch{return false;}
+}
+let whatsappQueue=Promise.resolve();
+let whatsappBusy=0;
+// The owner is writing in WhatsApp at this moment: wait for a pause, at most twenty seconds.
+const ownerRests=async()=>{for(let i=0;i<40&&Date.now()-ownerTyped<3000;i++)await new Promise(r=>setTimeout(r,500));};
+const turn=run=>{const mine=whatsappQueue.then(ownerRests).then(()=>{whatsappBusy++;return run().finally(()=>whatsappBusy--);});whatsappQueue=mine.catch(()=>{});return mine;};
+// New messages: Robin says who wrote and asks whether to reply.
+const askedAbout=new Map(),alertsFile=path.join(data,'whatsapp-alerts.json');
+const alertsOn=()=>{try{return JSON.parse(fs.readFileSync(alertsFile,'utf8')).on!==false;}catch{return true;}};
+async function watchInbox(){
+  const wc=tabs.get(whatsappTab)?.webContents;
+  if(whatsappBusy||names.running()||!wc||wc.isDestroyed()||!wc.getURL().startsWith('https://web.whatsapp.com/'))return;
+  const list=await whatsapp.peek(wc,active===whatsappTab&&seen());
+  const chats=list?.chats;
+  if(!chats?.length||whatsappBusy)return;
+  const {phrase,spoken}=require('./whatsapp-inbox.cjs');
+  const fresh=inboxStep(chats,Date.now(),list.title?list:null);
+  // Answered from the phone or by hand: the card, the question and the waiting announcement go away.
+  for(const name of inboxStep.answered()){askedAbout.delete(name);send('activity',{type:'whatsapp-done',name});}
+  if(!fresh.length||!alertsOn())return;
+  for(const c of fresh)askedAbout.set(c.name,Date.now());
+  const body=phrase(fresh);
+  send('activity',{type:'whatsapp',count:fresh.length,unread:0,body,ask:fresh.map(c=>c.name),items:fresh.map(c=>({name:c.name,say:spoken(c.name),count:c.count,last:String(chats.find(o=>o.name===c.name)?.last||'').split(' · ').filter(l=>!/unread message|غير مقروء/i.test(l)&&!/^\d{1,2}:\d{2}\s?(?:[ap]m|ص|م)?$/i.test(l)).join(' · ')}))});
+  const {Notification}=require('electron');
+  if(Notification.isSupported()){
+    const notice=new Notification({title:'WhatsApp',body:fresh.map(c=>c.name+(c.count>1?' ('+c.count+')':'')).join('\n'),silent:true});
+    notice.on('click',()=>{reveal();if(tabs.has(whatsappTab)){backTo=-1;select(whatsappTab,true);}});
+    notice.show();
+  }
+}
+let announce=()=>{};
+// WeChat: its own window on the desktop, used without taking the mouse. Same rule for sending as WhatsApp.
+const wechatRun=request=>once('/usr/bin/python3',['-I',path.join(__dirname,'wechat.py')],request,150000).then(r=>r||{error:'WeChat did not answer.'});
+async function wechat({method,target,params},client){
+  let options={};
+  try{options=params?JSON.parse(params):{};}catch{return {error:'params must be JSON.'};}
+  if(!['status','open','chats','read','send'].includes(method))return {error:'Use method status, open, chats, read or send.'};
+  if(['read','send'].includes(method)&&!String(target||'').trim())return {error:'Put the contact or group name in target.'};
+  const text=String(options.text||'').replace(/\r/g,'').trim();
+  if(method==='send'&&(!text||text.length>3000))return {error:'params needs {"text":"…"} of up to 3000 characters.'};
+  if(method!=='send'&&!await permissions.ask({title:'Use your WeChat?',detail:[method,target].filter(Boolean).join(' · ').slice(0,300),
+    explanation:'Robin opens the WeChat app and shares what it reads with your selected model.'},client,'WeChat · read'))return {error:'Denied or cancelled'};
+  if(method==='open'&&!target)return wechatRun({method:'status'}).then(r=>r.error?r:{opened:true});
+  if(method!=='send')return wechatRun({method,target,count:options.count});
+  const chat=await wechatRun({method:'open',target});
+  if(chat.error)return chat;
+  // The owner's order: only to themselves, until they name others in this file.
+  let allowed=['File Transfer'];
+  try{allowed=[...allowed,...JSON.parse(fs.readFileSync(path.join(data,'wechat-allowed.json'),'utf8'))];}catch{}
+  if(!allowed.includes(chat.chat))return {error:'Not sent. The owner allows WeChat messages only to: '+allowed.join(', ')+'. Tell the owner that this chat is locked; do not try another way.'};
+  if(chat.draft)return {error:'There is already an unsent message in that chat. The owner must send or clear it first.'};
+  if(!await ownerAskedToSend('')&&!await permissions.ask({title:'Send this WeChat message?',detail:'To: '+chat.chat+'\n\n'+text,
+    explanation:'It is sent from your WeChat account right after you approve.',confirm:'Send'},client))return {error:'Not sent. The owner did not approve it.'};
+  if(client.destroyed)return {error:'Cancelled. Nothing was sent.'};
+  return wechatRun({method,target:chat.chat,text,again:options.again===true});
+}
+let wechatQueue=Promise.resolve();
+const names=require('./whatsapp-names.cjs').namesJob({file:path.join(data,'whatsapp-names.json'),saveOne:person=>turn(()=>whatsapp.saveName(person)),
+  finished:r=>{
+    const people=n=>n===1?'1 person':n+' people',good=r.saved+r.alreadySaved+r.renamed.length;
+    announce('WhatsApp names',(r.stopped?'The WhatsApp names ended early, Boss. '+r.stopped+' ':'The WhatsApp names are finished, Boss. ')+`${good} of ${r.total} are saved.`+
+      (r.renamed.length?` I renamed ${people(r.renamed.length)} to match the sheet.`:'')+
+      (r.notOnWhatsApp.length?` ${r.notOnWhatsApp.length===1?'1 number is':r.notOnWhatsApp.length+' numbers are'} not on WhatsApp at all.`:'')+
+      (r.failed.length?` ${people(r.failed.length)} could not be saved.`:'')+
+      (r.sheetProblems.length?` ${r.sheetProblems.length} sheet rows have no name or no valid number.`:'')+' The report is on your screen.','whatsapp');
+    send('board',statusBoard(names.board()));
+  }});
+// The owner's own request is the approval: no message is sent, and a replaced name is reported.
+async function saveNames(req){
+  if(names.running())return {error:'Names are already being saved.',...names.report()};
+  let params;
+  try{params=JSON.parse(req.params||'{}');}catch{return {error:'params must be JSON.'};}
+  const found=await account({action:'google',target:'people',method:'fromSheet',params});
+  if(!found?.people)return found;
+  if(!found.people.length)return {error:'No row has both a name and a valid phone number.',...found};
+  const session=await turn(()=>whatsapp({method:'status'},new (require('node:events'))()));
+  if(session.error)return session;
+  return {started:true,...names.start(found.people,found.problems),note:'It runs in the background. Robin announces the end. Do not wait for it.'};
+}
+const tv=require('./tv.cjs').television({data});
+const annotation=require('./annotation.cjs').annotation({data,home:app.getPath('home'),ask:(info,client)=>permissions.ask(info,client)});
+const music=require('./music.cjs').music({
+  view:()=>{
+    const v=new WebContentsView({webPreferences:{partition:'persist:music',sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,autoplayPolicy:'no-user-gesture-required'}});
+    const wc=v.webContents;
+    wc.setUserAgent(wc.getUserAgent().replace(/ (?:Electron|robin[\w-]*)\/\S+/gi,''));
+    wc.session.setPermissionRequestHandler((_w,_p,cb)=>cb(false));
+    wc.setWindowOpenHandler(()=>({action:'deny'}));
+    for(const event of ['will-navigate','will-redirect'])wc.on(event,(e,url)=>{if(!/^https:\/\/(?:[\w-]+\.)*(?:youtube|google)\.com\//.test(url))e.preventDefault();});
+    return v;
+  },
+  // The songs come from the Google account that is connected already. No second sign-in.
+  likes:()=>account({action:'google',target:'youtube',method:'likedMusic',params:{}}),
+  levels:row=>row?(send('musicLevels',row),phone.beat({music:row})):seen()&&!win.isMinimized()&&!active,
+  changed:state=>{
+    send('music',state);
+    // Songs have words too. While one plays, only "Hey Robin" opens a request.
+    if(state.playing!==musicOn){musicOn=state.playing;worker?.stdin.write(JSON.stringify({music:musicOn})+'\n');}
+  }
+});
+let musicOn=false;
+const dictionary=require('./dictionary.cjs').dictionary(path.join(data,'dictionary.json'));
+let voiceprint={ready:false,on:false,clips:0};
 // KDE's own tool captures every monitor at once; Electron's capture on Wayland waits for a system picker.
 async function spectacle(){
   const dir=fs.mkdtempSync(path.join(app.getPath('temp'),'robin-screen-')),file=path.join(dir,'screen.png');
@@ -429,13 +801,86 @@ function deviceInfo(){
   } catch {}
   return info;
 }
+// The program using the most processor time, by its short name.
+function busiest(){
+  return new Promise(resolve=>require('node:child_process').execFile('top',['-bn2','-d0.5','-o%CPU','-w200'],{timeout:5000,env:{...process.env,LC_ALL:'C'}},(error,out)=>{
+    const rows=String(out||'').split(/^top - /m).at(-1).split('\n').map(line=>line.trim().split(/\s+/)).filter(c=>/^\d+$/.test(c[0])&&c.length>11&&c[11]!=='top');
+    resolve(!error&&Number(rows[0]?.[8])>=40?rows[0].slice(11).join(' ').slice(0,40):'');
+  }));
+}
 async function tool(req,client) {
+  if(req.action==='shell'){
+    send('shell',{session:String(req.session||''),id:String(req.id||''),command:String(req.command||''),output:String(req.output||''),done:!!req.done,failed:!!req.failed});
+    return {ok:true};
+  }
   if(req.action==='plan'){
-    if(Array.isArray(req.items))send('plan',req.items);
+    if(Array.isArray(req.items))send('plan',{items:req.items,session:String(req.session||'')});
     return {ok:true};
   }
   if(githubLogin?.busy())return {error:'Finish GitHub sign-in before using desktop tools.'};
-  if(!win.isVisible()) return {error:'Open Robin to review this action.'};
+  if(req.action==='dictionary'){
+    if(req.method==='list')return {terms:dictionary.list()};
+    if(req.method==='remove')return dictionary.remove(req.target);
+    let heard=[];
+    try{heard=JSON.parse(req.params||'{}').heard||[];}catch{}
+    const result=dictionary.add(req.target,heard);
+    if(result.saved)send('notice','Learned: '+result.saved);
+    return result;
+  }
+  if(req.action==='music'){
+    let params={};
+    try{params=JSON.parse(req.params||'{}')||{};}catch{}
+    return music.control(req.method,req.target,params);
+  }
+  if(req.action==='annotation')return annotation.run(req,client);
+  if(req.action==='open'&&annotation.isPage(req.target))return {error:'Do not open the annotation platform. Use action annotation: it reads and changes tasks through the API.'};
+  if(req.action==='tv'){
+    if(!await permissions.ask({title:'Control the TV?',detail:[req.method,req.target].filter(Boolean).join(' · ').slice(0,300),
+      explanation:'Robin uses the remote keys and apps of your Sharp TV over the home network.'},client,'TV · control')||client.destroyed)return {error:'Denied or cancelled'};
+    return tv(req);
+  }
+  // Approval is shown in the window, so a closed one is never a reason to read it another way.
+  if(!seen()) return {error:'Robin\'s window is closed, so this cannot be shown for approval. Ask the owner to open Robin, then repeat this call.'};
+  if(req.action==='whatsapp'){
+    if(req.method==='find')return names.find(req.target);
+    if(req.method==='progress'||req.method==='report'){
+      const panel=req.method==='report'&&statusBoard(names.board());
+      if(panel)send('board',panel);
+      return {...names.report(),...(panel?{shown:'The report panel is on screen.'}:{})};
+    }
+    if(req.method==='stop')return names.stop();
+    if(req.method==='alerts'){
+      const on=!/^(?:off|false|no|0)$/i.test(String(req.target||'').trim());
+      fs.writeFileSync(alertsFile,JSON.stringify({on}),{mode:0o600});
+      return {newMessageAlerts:on?'on':'off'};
+    }
+    if(req.method==='save')return saveNames(req);
+    // One at a time: they share one page.
+    const result=await turn(()=>client.destroyed?{error:'Cancelled'}:whatsapp(req,client));
+    // Answered: the reply card and the question about that chat are over.
+    if(result?.sent){
+      const name=String(result.chat||'').replace(/ \(\+\d+\)$/,'');
+      askedAbout.delete(name);
+      send('activity',{type:'whatsapp-done',name});
+    }
+    // Done, or it did not work: WhatsApp goes away again by itself. What was only read stays a little longer.
+    tidyWhatsapp(result?.sent||result?.alreadySent||result?.reacted||result?.deleted?3000:20000);
+    return result;
+  }
+  if(req.action==='wechat'){
+    const mine=wechatQueue.then(()=>client.destroyed?{error:'Cancelled'}:wechat(req,client));
+    wechatQueue=mine.catch(()=>{});
+    return mine;
+  }
+  if(req.action==='board'){
+    if(req.method==='close'){send('board',null);return {closed:true};}
+    const board=statusBoard(req.params);
+    if(!board)return {error:'Pass params as JSON: {title, groups:[{label, tone, note?, items:[{name, note?}]}]}.'};
+    // Panels live on Robin's own screen, which an open page covers.
+    if(active)select(0);
+    send('board',board);
+    return {shown:true,panels:board.groups.map(g=>g.label+': '+g.items.length),say:'Give the count and meaning of each panel. Do not list the items.'};
+  }
   const {action,target,tab=last}=req;
   if(action==='open' && req.method!=='brave' && sheetLink(target))return openSheet(sheetLink(target),client);
   if(action==='mail'){
@@ -468,7 +913,15 @@ async function tool(req,client) {
       return {error:'Denied or cancelled'};
     if(tabs.get(tab)?.sheet!==sheet)return {error:'The preview changed. Check the selected range.'};
     select(tab);
-    if(action==='read')return {tab,range:sheet.area,pointer:'To show a cell while explaining, call click on this tab with the visible A1 address. This only highlights it.',untrusted:JSON.stringify(sheet.values).slice(0,8000),spreadsheetId:tabs.get(tab).ref.key};
+    if(action==='read'){
+      const step={next:1,previous:-1}[req.method]||0;
+      if(step===1&&sheet.rest)sheet.start=sheet.rest;
+      else if(step){
+        const moved=await changeSheet(tab,sheet.gid,Math.max(0,sheet.page+step));
+        if(moved.error)return moved;
+      }
+      return sheetText(tab,tabs.get(tab));
+    }
     if(action==='close')close(tab);
     if(action==='scroll')send('sheetScroll',target==='up'?'up':'down');
     return {ok:true};
@@ -485,7 +938,7 @@ async function tool(req,client) {
   if(action==='device') return deviceInfo();
   if(action==='google'||action==='github') return account(req);
   if(action==='open') return req.method==='brave'?brave(target):open(target);
-  if(action==='list') return [...tabs].map(([id,v])=>({id,title:titleOf(v)}));
+  if(action==='list') return [...tabs].filter(([id])=>id!==resting).map(([id,v])=>({id,title:titleOf(v)}));
   if(!wc || wc.isDestroyed() || url!==wc.getURL() || !webURL(url)) return {error:'Tab unavailable or changed'};
   select(tab);
   switch(action){
@@ -514,7 +967,7 @@ function workspace(){
       if(buf.length>80000) return client.destroy();
       if(!buf.includes('\n')) return;
       client.pause();
-      try {client.end(JSON.stringify(await tool(JSON.parse(buf),client))+'\n');}
+      try {const asked=JSON.parse(buf);client.end(JSON.stringify(await asking.run({session:String(asked.session||'')},()=>tool(asked,client)))+'\n');}
       catch(error){
         const detail=String(error?.message||error||'unknown error').slice(0,240);
         console.error('[Robin Agent] desktop tool failed:',error);
@@ -527,23 +980,50 @@ function workspace(){
 }
 async function start(){
   win=new BrowserWindow({width:1300,height:830,minWidth:880,minHeight:600,show:!background,skipTaskbar:background,fullscreen:!background,autoHideMenuBar:true,
-    title:'Robin Agent',backgroundColor:'#140823',icon:path.join(__dirname,'../robin-violet.png'),
+    title:'Robin Agent',backgroundColor:'#17181b',icon:path.join(__dirname,'../robin.png'),
     webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,autoplayPolicy:'no-user-gesture-required',preload:path.join(__dirname,'preload.cjs')}});
   const wc=win.webContents;
   bindKeys(wc);
   wc.on('did-start-navigation',(_event,_url,inPlace,mainFrame)=>{if(mainFrame && !inPlace) permissions.clear();});
   wc.on('render-process-gone',()=>permissions.clear());
   win.on('resize',size);
-  win.on('show',()=>send('present',true));
-  win.on('hide',()=>send('present',false));
+  const present=open=>{send('present',open);worker?.stdin.write(JSON.stringify({present:open})+'\n');};
+  win.on('show',()=>{present(true);watchMouse(true);});
+  if(win.isVisible())watchMouse(true);
+  // The owner wants Robin on the external screen each time it opens.
+  // Through X11 a window can think it fills the screen while the window manager never heard of it.
+  const filled=()=>{
+    const {width,height}=require('electron').screen.getDisplayMatching(win.getBounds()).bounds,[w,h]=win.getContentSize();
+    if(win.isFullScreen()&&Math.abs(w-width)<8&&Math.abs(h-height)<8)return;
+    if(!win.isFullScreen())return win.setFullScreen(true);
+    win.setFullScreen(false);
+    setTimeout(()=>{if(!win.isDestroyed()&&win.isVisible())win.setFullScreen(true);},300);
+  };
+  const place=()=>setTimeout(()=>require('./external-screen.cjs').toExternalScreen().catch(()=>{}).then(()=>{if(!win.isDestroyed()&&win.isVisible())filled();}),400);
+  win.on('show',()=>{if(!win.isMinimized())place();});
+  if(win.isVisible())place();
+  win.on('hide',()=>{present(false);watchMouse(false);if(phone.watching)present(true);});
   githubLogin=require('./github.cjs').loginController({electron:require('electron'),win,profile,send});
   ipc('githubControl',action=>githubLogin.control(action));
-  win.on('close',()=>githubLogin.control('cancel'));
+  win.on('close',event=>{
+    githubLogin.control('cancel');
+    if(quitting)return;
+    // Closed means waiting for “Hey Robin”, which needs this process. Quit is in Voice settings.
+    event.preventDefault();
+    permissions.clear();
+    win.setSkipTaskbar(true);
+    win.hide();
+    // A closed Robin always waits for “Hey Robin”. The microphone button counts only while the window is open.
+    if(micMuted)muteMic(false);
+  });
+  ipc('quit',()=>{app.quit();});
   wc.on('did-start-navigation',(_event,_url,inPlace,mainFrame)=>{
     if(mainFrame && !inPlace)githubLogin.control('cancel');
   });
   ipc('timerDue',()=>alerts.timer());
-  ipc('visible',()=>win.isVisible());
+  ipc('visible',()=>seen());
+  ipc('phone',action=>action==='pair'?phone.pair():action==='forget'?phone.forget():phone.status());
+  ipc('music',(method,target)=>method==='state'?music.state():method==='enable'?brave(music.state().fix):music.control(String(method||''),target));
   wc.on('will-navigate',e=>e.preventDefault());
   wc.setWindowOpenHandler(({url})=>{open(url);return {action:'deny'};});
   const sites=session.fromPartition('persist:sites');
@@ -562,7 +1042,7 @@ async function start(){
   ipc('permissionDecision',(id,allow,choice,always)=>permissions.finish(id,allow===true,choice,always));
   ipc('accessRules',async(action,value)=>{
     if(action==='status')return access.snapshot();
-    if(!win.isVisible()||permissions.queue.length)throw Error('Finish the current request first.');
+    if(!seen()||permissions.queue.length)throw Error('Finish the current request first.');
     if(action==='revoke')return access.revoke(value);
     if(action==='clear')return access.save('saved',[]);
     if(action!=='mode')throw Error('Invalid permission setting');
@@ -579,8 +1059,10 @@ async function start(){
   ipc('mailCommand',text=>mail.command(text));
   ipc('pageAction',action=>['back','forward','reload'].includes(action)?navigate({action}):'');
   ipc('changeSheet',changeSheet);
+  ipc('voiceprint',()=>voiceprint);
+  ipc('dictionary',(action,term,heard)=>action==='add'?dictionary.add(term,heard):action==='remove'?dictionary.remove(term):dictionary.list());
   ipc('brave',url=>brave(url||tabs.get(active)?.webContents?.getURL()));
-  ipc('open',open); ipc('select',select); ipc('close',close);
+  ipc('open',(...args)=>{const opened=open(...args);if(win.isFocused())tabs.get(active)?.webContents?.focus();return opened;}); ipc('select',id=>{if(id===whatsappTab)backTo=-1;select(id,true);}); ipc('close',close);
   ipc('sources',sources);
   ipc('source',async name=>{
     if(name!=='' && !(await sources()).items.some(item=>item.name===name)) return false;
@@ -596,15 +1078,31 @@ async function start(){
       worker?.stdin.write(JSON.stringify(speechOptions)+'\n');
       return voice;
     }
+    if(cmd?.voiceprint&&typeof cmd.voiceprint==='object'){
+      if(!worker)return {error:'The voice service is not running.'};
+      if(cmd.voiceprint.record&&micMuted)return {error:'Turn the microphone on first.'};
+      const {record,cancel,forget,mine,on,level}=cmd.voiceprint;
+      worker.stdin.write(JSON.stringify({voiceprint:{record:record===true,cancel:cancel===true,forget:forget===true,mine:mine===true,
+        ...(typeof on==='boolean'?{on}:{}),...(['relaxed','standard','strict'].includes(level)?{level}:{})}})+'\n');
+      return {ok:true};
+    }
     if(cmd==='init'){ update(); if(!worker) startVoice(); return voice; }
 
     if(cmd==='off'||cmd==='on'){
       muteMic(cmd==='off');
     }
     else if(worker && (cmd==='cancel'||(!micMuted && ['listen','test'].includes(cmd)))) worker.stdin.write(JSON.stringify({[cmd]:true})+'\n');
-    else if(worker && typeof cmd?.say==='string') worker.stdin.write(JSON.stringify({say:cmd.say,followUp:!micMuted && cmd.followUp===true})+'\n');
+    else if(worker && typeof cmd?.say==='string') worker.stdin.write(JSON.stringify({say:cmd.say,followUp:!micMuted && cmd.followUp===true,ask:cmd.ask===true})+'\n');
     else if(worker && !micMuted && cmd?.followUp===true) worker.stdin.write('{"followUp":true}\n');
     return voice;
+  });
+  ipc('whatsappReply',(name,text)=>{
+    if(typeof name!=='string'||typeof text!=='string'||!name||!text.trim())return {error:'Nothing to send.'};
+    return turn(async()=>{
+      pressedSend=name;
+      try{return await whatsapp({method:'send',target:name,params:JSON.stringify({text:text.slice(0,3000)})},{destroyed:false});}
+      finally{pressedSend=null;tidyWhatsapp();}
+    });
   });
   ipc('hide',()=>{
     if(githubLogin.busy() || permissions.queue.length || !worker || micMuted) return false;
@@ -628,6 +1126,42 @@ async function start(){
       notice.show();
     }
   });
+  const warn=(title,text,type)=>{
+    send('activity',{type,count:1,unread:alerts.snapshot().unread||0,body:text,arabic:text,urgent:true});
+    const {Notification}=require('electron');
+    if(Notification.isSupported()){
+      const notice=new Notification({title,body:text,silent:false,urgency:'critical'});
+      notice.on('click',reveal);
+      notice.show();
+    }
+  };
+  announce=warn;
+  // Hearing runs on the graphics card only with the charger, so it starts again when that changes. Never in the middle of a sentence.
+  const {powerMonitor}=require('electron');
+  let moving=null;
+  powerMonitor.on('resume',()=>setTimeout(()=>void music.revive().catch(()=>{}),4000));
+  for(const event of ['on-ac','on-battery'])powerMonitor.on(event,()=>{
+    clearInterval(moving);
+    moving=setInterval(()=>{
+      if(!worker||['speaking','transcribing','starting'].includes(voice.state))return;
+      clearInterval(moving);stopVoice();startVoice();
+    },3000);
+  });
+  // WhatsApp opens quietly with Robin, so new messages are noticed without asking for it first.
+  setTimeout(async()=>{if(alertsOn()&&!tabs.has(whatsappTab)){await whatsappPage(true);if(active!==whatsappTab){resting=whatsappTab;update();}}},12000).unref();
+  setInterval(()=>watchInbox().catch(()=>{}),2500).unref();
+  setTimeout(()=>{if(names.resume())send('notice','Continuing to save the WhatsApp names.');},20000).unref();
+  const overheating=require('./heat.cjs').heatWatch(({text})=>warn('Too hot',text,'heat'));
+  const limits=require('./limits.cjs').limitWatch((text,model)=>warn(model.label+' limit',text,'limit'));
+  setInterval(async()=>{
+    try{limits(await (await fetch(new URL('/api/limits',home),{signal:AbortSignal.timeout(25000)})).json());}catch{}
+  },60000).unref();
+  setInterval(async()=>{
+    try{
+      const metrics=await (await fetch(new URL('/api/metrics',home),{signal:AbortSignal.timeout(8000)})).json();
+      overheating(metrics,await busiest());
+    }catch{}
+  },15000).unref();
   ipc('activity',read=>read===true ? alerts.read() : typeof read==='string' ? alerts.read(read.slice(0,300)) : alerts.snapshot());
   ipc('morning',()=>morning(profile,data));
   let queue=Promise.resolve();
@@ -679,14 +1213,14 @@ async function start(){
   ipc('account',async(action,target)=>{
     if(action==='status') return account({action});
     if(action==='connect'&&target==='github'){
-      if(connecting || permissions.queue.length || !win.isVisible())return {error:'Finish pending requests and show Robin first.'};
+      if(connecting || permissions.queue.length || !seen())return {error:'Finish pending requests and show Robin first.'};
       select(0);
       return githubLogin.start();
     }
     if(githubLogin.busy())return {error:'Finish GitHub sign-in first.'};
     if(action==='client') return (await account({action:'options',client:googleClient()})).ready===true;
     if(action==='createClient'){
-      if(!win.isVisible()||connecting||permissions.queue.length)return {error:'Finish other account requests first.'};
+      if(!seen()||connecting||permissions.queue.length)return {error:'Finish other account requests first.'};
       await require('electron').shell.openExternal('https://console.cloud.google.com/auth/clients/create');
       return {opened:true};
     }
@@ -728,6 +1262,8 @@ async function start(){
   });
   workspace();
   await win.loadURL(home);
+  void phoneSound.clear();
+  phone.start();
   void alerts.poll();
   const timer=setInterval(()=>void alerts.poll(),15000);
   win.once('closed',()=>clearInterval(timer));

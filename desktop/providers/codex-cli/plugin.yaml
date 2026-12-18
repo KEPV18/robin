@@ -1,0 +1,4 @@
+name: codex-cli-provider
+kind: model-provider
+version: 1.0.0
+description: Codex models through the installed Codex CLI and its ChatGPT login, in Robin's own sessions

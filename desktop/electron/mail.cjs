@@ -54,13 +54,18 @@ function mailbox({account,show,visit}){
       const first=list.items.find(m=>m.unread)||list.items[0];
       if(!first)return {messages:[]};
       const opened=await open(first.id);
-      return {messages:list.items.map(brief),opened,next:'It is on screen. Call method point with quotes, one exact sentence for each part that matters, then summarise briefly.'};
+      return {messages:list.items.map(brief),opened,next:'If the owner asked to open a message, choose the matching one and now call action open with method brave and target https://mail.google.com/mail/#all/ID, using its id from this list. Otherwise it is on screen: call method point with quotes, one exact sentence for each part that matters, then summarise briefly.'};
     }
     if(method==='open'){
       if(sending||state?.draft?.status==='review')return {error:'A reply is waiting for review. Ask before replacing it.'};
       return open(String(target||''));
     }
     if(method==='read'){
+      const wanted=String(target||'');
+      if(/^[0-9a-f]{12,20}$/i.test(wanted)&&wanted!==state?.message?.id){
+        if(sending||state?.draft?.status==='review')return {error:'A reply is waiting for review. Ask before replacing it.'};
+        return open(wanted);
+      }
       if(!state?.message)return {error:'No message is open.'};
       return {...seen(state.message),draft:state.draft&&{...state.draft}};
     }

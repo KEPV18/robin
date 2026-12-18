@@ -14,6 +14,11 @@ import time
 import urllib.request
 
 root = Path(os.environ.get('ROBIN_DATA', '.')) / 'models' / 'desktop'
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dictionary import Dictionary  # noqa: E402
+from voiceprint import Voiceprint  # noqa: E402
+import hearing_model  # noqa: E402
+terms = Dictionary(Path(os.environ.get('ROBIN_DATA', '.')) / 'dictionary.json')
 
 
 def emit(state, **kw):
@@ -48,6 +53,8 @@ COMMON_PHRASES=("I'm listening.", "Good morning, Boss!", "صباح النور ي
 
 def warm_speaker(speaker):
     for phrase in COMMON_PHRASES:
+        if speaker.arabic.name=='off' and re.search('[ء-ي]',phrase):
+            continue
         try:
             speaker.render(phrase)
         except Exception:
@@ -60,7 +67,7 @@ class ArabicVoice:
     def __init__(self):
         self.python=root.parent.parent/'voice-ar/venv/bin/python'
         self.installed=self.python.is_file() and (root.parent.parent/'voice-ar/VoiceTut-TTS/audio_tokenizer/model.safetensors').is_file()
-        self.name='Yasmin'
+        self.name=os.environ.get('ROBIN_ARABIC_VOICE') or 'Yasmin'
         self.child=None
 
     def answer(self):
@@ -167,30 +174,117 @@ class Speaker:
                 self.cache[key]=rendered
             return rendered
 
+    @staticmethod
+    def _script_runs(line):
+        """Split a line into Arabic and English runs so each voice reads its own script."""
+        runs = []
+        buf = ''
+        kind = None
+        pending = ''
+        for ch in line:
+            if '\u0621' <= ch <= '\u064a' or ch == '\u0640' or '\u064e' <= ch <= '\u065f':
+                letter = 'ar'
+            elif ch.isascii() and ch.isalpha():
+                letter = 'en'
+            else:
+                pending += ch
+                continue
+            if kind is None:
+                kind, buf, pending = letter, pending + ch, ''
+            elif kind == letter:
+                buf += pending + ch
+                pending = ''
+            else:
+                if pending and not pending.isspace():
+                    if kind == 'en':
+                        buf += pending
+                        runs.append((kind, buf))
+                        buf = ch
+                    else:
+                        runs.append((kind, buf))
+                        buf = pending + ch
+                else:
+                    buf += pending
+                    runs.append((kind, buf))
+                    buf = ch
+                kind, pending = letter, ''
+        buf += pending
+        if buf.strip():
+            runs.append((kind or 'en', buf))
+        merged = []
+        for k, text in runs:
+            if merged and merged[-1][0] == k:
+                merged[-1] = (k, merged[-1][1] + text)
+            else:
+                merged.append((k, text))
+        return merged
+
     def _render(self, line):
+        if re.search('[ء-ي]', line) and self.arabic.installed:
+            runs = self._script_runs(line)
+            if any(kind == 'en' and re.search('[A-Za-z]', text) for kind, text in runs):
+                return self._render_mixed(runs)
+            return self._render_arabic(line)
+        if re.search('[ء-ي]', line):
+            return self._render_espeak_arabic(line)
+        return self._render_english(line)
+
+    def _render_arabic(self, line):
+        try:
+            return self.arabic.render(line)
+        except (OSError, ValueError, RuntimeError):
+            self.arabic.close()
+            # One clean restart. A voice that cannot run is reported, not replaced by the robotic one.
+            return self.arabic.render(line)
+
+    def _render_mixed(self, runs):
+        import numpy as np
+        pieces = []
+        for kind, text in runs:
+            text = text.strip()
+            if not text:
+                continue
+            if kind == 'ar':
+                pieces.append(self._render_arabic(text))
+            elif re.search('[A-Za-z0-9]', text):
+                pieces.append(self._render_english(text))
+        if not pieces:
+            return self._render_arabic(' '.join(text for _, text in runs))
+        if len(pieces) == 1:
+            return pieces[0]
+        rate = max(r for r, _ in pieces)
+        gap = np.zeros(max(1, int(rate * .12)), dtype='f')
+        waves = []
+        for piece_rate, pcm in pieces:
+            wave = np.frombuffer(pcm, dtype='<i2').astype('f') / 32768
+            if wave.size and piece_rate != rate:
+                wave = np.interp(np.arange(0, len(wave), piece_rate / rate),
+                                 np.arange(len(wave)), wave).astype('f')
+            waves.append(wave)
+        audio = waves[0]
+        for wave in waves[1:]:
+            audio = np.concatenate((audio, gap, wave))
+        return rate, (np.clip(audio, -1, 1) * 32767).astype('<i2').tobytes()
+
+    def _render_espeak_arabic(self, line):
+        import ctypes as c
+        chunks = []
+        @c.CFUNCTYPE(c.c_int, c.c_void_p, c.c_int, c.c_void_p)
+        def collect(samples, count, events):
+            if samples and count:
+                chunks.append(c.string_at(samples, count * 2))
+            return 0
+        self.synth.espeak_SetSynthCallback(collect)
+        if self.synth.espeak_SetVoiceByName(b'ar'):
+            raise RuntimeError('Arabic voice missing')
+        raw = line.encode()
+        self.synth.espeak_Synth(raw, len(raw) + 1, 0, 1, 0, 1, None, None)
+        self.synth.espeak_SetSynthCallback(None)
+        return self.rate, b''.join(chunks)
+
+    def _render_english(self, line):
         import ctypes as c
         import numpy as np
-        if re.search('[ء-ي]', line) and self.arabic.installed:
-            try:
-                return self.arabic.render(line)
-            except (OSError,ValueError,RuntimeError):
-                self.arabic.close()
-                # One clean restart. A voice that cannot run is reported, not replaced by the robotic one.
-                return self.arabic.render(line)
-        if re.search('[ء-ي]', line):
-            chunks = []
-            @c.CFUNCTYPE(c.c_int,c.c_void_p,c.c_int,c.c_void_p)
-            def collect(samples, count, events):
-                if samples and count:
-                    chunks.append(c.string_at(samples, count*2))
-                return 0
-            self.synth.espeak_SetSynthCallback(collect)
-            if self.synth.espeak_SetVoiceByName(b'ar'):
-                raise RuntimeError('Arabic voice missing')
-            raw = line.encode()
-            self.synth.espeak_Synth(raw, len(raw)+1, 0, 1, 0, 1, None, None)
-            self.synth.espeak_SetSynthCallback(None)
-            return self.rate, b''.join(chunks)
         if self.synth.espeak_SetVoiceByName(b'en'):
             raise RuntimeError('English voice missing')
         ptr = c.c_char_p(line.encode())
@@ -215,7 +309,7 @@ class Speaker:
             cut=min((i for i,ch in enumerate(line) if ch.isspace() and i),key=lambda i:abs(i-mid),default=mid)
             if not cut:
                 raise ValueError('Unsupported speech token')
-            return 24000,self._render(line[:cut])[1]+self._render(line[cut:].strip())[1]
+            return 24000,self._render_english(line[:cut])[1]+self._render_english(line[cut:].strip())[1]
         if not ids:
             return 24000,b''
         audio = self.model.run(None, {'tokens':np.array([[0,*ids,0]],dtype='int64'),
@@ -238,10 +332,12 @@ def subtract_echo(samples, reference):
     pos=int(score.argmax())
     if score[pos]<.24:
         return samples
-    # Reject strong speaker leakage, retain novel speech mixed with the reference.
-    if score[pos]>.78:
-        return np.zeros_like(samples)
-    return samples-reference[pos:pos+length]*np.float32(corr[pos]/max(energy[pos],1e-9))
+    # Subtract the fitted playback component even when correlation is strong.
+    # Returning zeros for a strong match also erased the owner's voice speaking
+    # over Robin, so barge-in never saw the owner. A close fit leaves only the
+    # novel speech mixed on top of the reference.
+    gain=np.float32(corr[pos]/max(energy[pos],1e-9))
+    return samples-reference[pos:pos+length]*gain
 
 
 def spoken_address(text,preferences):
@@ -266,6 +362,29 @@ def address_preferences():
         return value if isinstance(value,dict) else {}
     except (OSError,ValueError):
         return {}
+
+
+# Scripts the English voice cannot read. It says "Chinese letter" for every Chinese character.
+ARABIC='\u0590-\u06ff\u0750-\u077f'
+FOREIGN='\u0370-\u058f\u0900-\u109f\u1100-\u11ff\u0e00-\u0eff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef'
+
+
+def english_only(text, arabic=False):
+    """Other languages quoted in a reply stay on the screen. ``arabic`` keeps Arabic for its own voice."""
+    script=FOREIGN if arabic else FOREIGN+ARABIC
+    if not re.search(f'[{script}]',text):
+        return text
+    kept=[]
+    for line in text.split('\n'):
+        for part in re.split(r'(?<=[.!?؟。])\s+',line):
+            if re.search(f'[{script}]',part):
+                part=re.sub(f'["“«(]?[{script}][{script}\\s،؛]*["”»)]?',' ',part)
+                part=re.sub(r'\s+([,.;:!?])',r'\1',part)
+                if len(re.findall('[A-Za-z]{2,}',part))<3 and not (arabic and re.search('[ء-ي]',part)):
+                    continue
+            kept.append(part)
+    spoken=' '.join(' '.join(kept).split())
+    return spoken if re.search(r'\w',spoken) else "It's on your screen, Boss."
 
 
 def speech_chunks(text):
@@ -313,6 +432,10 @@ def sentences(text):
             yield sentence
 
 
+# The owner's iPhone is open: Robin hears and speaks there, and the laptop does neither.
+phone_on=False
+
+
 class Playback:
     def __init__(self,speaker,text):
         self.player=None
@@ -335,7 +458,7 @@ class Playback:
             if self.cancelled.is_set():
                 return
             with subprocess.Popen(['pw-play','--latency=40ms','--raw','--rate=24000',
-                                   '--channels=1','--format=s16','-'],stdin=subprocess.PIPE) as player:
+                                   '--channels=1','--format=s16',*(['--target=robin_phone'] if phone_on else []),'-'],stdin=subprocess.PIPE) as player:
                 self.player=player
                 try:
                     tail=np.zeros(16000,dtype='f')
@@ -385,7 +508,27 @@ class Playback:
             self.player.terminate()
 
 
-WAKE = re.compile(r'^\s*(?:hey|hi|hay|ya|هاي|هي|هى|يا)[\s,،.!-]+(?:robb?[iy]ns?|rubin|روب[يى]?ن)(?!\w)[\s،,.!?؟:;-]*',re.I)
+WAKE = re.compile(r'(?:^|[.!?؟،,;]\s*)\s*(?:hey|hi|hay|hei|hello|hiya|yo|ya|ok|okay|هاي|هاى|هي|هى|يا|اهلا|أهلا)[\s,،.!-]+(?:(?:my|يا)\s+)?(?:robb?[ieya]+ns?|rub[iey]+ns?|rob\s?in|رو+[بپ][يى]?ن)(?!\w)[\s،,.!?؟:;-]*',re.I)
+# Close to the name, said short: worth a second opinion from the strong recognizer.
+ALMOST = re.compile(r"\b(?:r[aeou]+[bpv]+\w{0,4}|wr?ob\w{0,3}|r[ao]w? ?been|[ao]?robin\w*)\b|رو?[بپف]",re.I)
+
+
+# What the owner can say over a song without “Hey Robin”. Anything else said over it needs the name.
+MUSIC_ORDER = re.compile(
+    r"(?:(?:hey |ok |okay )?robin )?(?:(?:can|could) you |please |just )*(?:"
+    r"(?:stop|end|pause|resume|continue|unpause|play|start|turn (?:on|off)|shut (?:off|up)|mute)(?: (?:the|this|that|my))?(?: (?:music|songs?|it|track|playing))?|"
+    r"(?:play |go to |skip to )?(?:the |a )?(?:next|previous|last|another|different)(?: (?:song|track|one))?|"
+    r"(?:skip|change|switch)(?: (?:the|this|that))?(?: (?:song|track|music|it|one))?|"
+    r"play (?:something|anything) (?:else|new|random|different)|surprise me|"
+    r"(?:turn |make )?(?:the |it )?(?:music |volume |song )?(?:up|down|louder|quieter|lower|higher)|(?:turn|lower|raise) (?:up |down )?(?:the )?(?:music|volume|song)(?: up| down)?|"
+    r"(?:وقفي?|اقفلي?|شغلي?|غيري?|كملي?|وطي|علي)(?: (?:المزيكا|الاغنية|الأغنية|الاغاني|الأغاني|الصوت))?|(?:الاغنية|الأغنية) اللي (?:بعدها|قبلها)"
+    r")(?: (?:please|right now|now|robin|a bit|a little))*",re.I)
+
+
+def music_order(text):
+    plain=' '.join(re.sub(r"[.!?؟،,;:-]+",' ',text or '').split())
+    # A verb of its own ("play", "start") is how a lyric sounds as well.
+    return bool(MUSIC_ORDER.fullmatch(plain)) and plain.lower() not in ('play','start','continue','up','down','last','it','higher','lower')
 
 
 END_CHAT = re.compile(
@@ -396,7 +539,7 @@ END_CHAT = re.compile(
 def command(text, armed):
     if armed:
         return None if END_CHAT.fullmatch(text.strip()) else text.strip()
-    match = WAKE.match(text)
+    match = WAKE.search(text)
     return text[match.end():].strip() if match else None
 
 
@@ -436,7 +579,7 @@ def is_noise_text(text):
 # mode: (loudest syllables, ratio to room noise, share of the wake phrase's loudness)
 # 'near' sits below every command recorded from the owner's microphones and well above
 # the same voices at a distance.
-ADMIT = {'quiet':(.006,4,.12),'near':(.024,8,.28),'strict':(.045,12,.45)}
+ADMIT = {'music':(.006,4,0),'quiet':(.006,4,.12),'near':(.024,8,.28),'strict':(.045,12,.45)}
 
 
 def admits(audio, floor, reference, mode, vad):
@@ -447,12 +590,16 @@ def admits(audio, floor, reference, mode, vad):
         return False
     levels=np.sqrt(np.mean(audio.reshape(-1,512)**2,axis=1))
     scores=np.asarray(vad(audio)).reshape(-1)[:len(levels)]
-    spoken=levels[scores>.6]
+    sure=.35 if mode=='music' else .6
+    spoken=levels[scores>sure]
     # Four 32 ms frames: shorter than any word, longer than a click or a cough.
-    if len(spoken)<4 or float(np.median(scores[scores>.3]))<.6:
+    if len(spoken)<4 or float(np.median(scores[scores>.3]))<sure:
         return False
     loud=float(np.percentile(spoken,90))
     minimum,ratio,share=ADMIT.get(mode,ADMIT['near'])
+    if reference:
+        # Whoever woke Robin from across the room goes on speaking from there.
+        minimum,ratio=min(minimum,max(ADMIT['quiet'][0],reference*.6)),min(ratio,5)
     return loud>=max(minimum,floor*ratio,reference*share)
 
 
@@ -462,13 +609,12 @@ def loudness(audio):
     return float(np.percentile(levels,90)) if len(levels) else 0.
 
 
-def multilingual_model(default):
+def multilingual_model(default, card=True):
     """The strongest local recognizer present. Smaller ones guess English for Egyptian Arabic."""
-    from faster_whisper import WhisperModel
     for name in ('turbo','small'):
         if (root/name/'model.bin').is_file():
             try:
-                return WhisperModel(str(root/name),device='cpu',compute_type='int8',cpu_threads=8)
+                return hearing_model.load(root/name,8,card)
             except (RuntimeError,ValueError):
                 continue
     return default
@@ -512,6 +658,12 @@ def understand(multilingual, english, audio, armed, options):
     """Wake on the light English model; take the request itself from the strong one."""
     if not armed:
         prompt,_=decode(english,audio,False,options)
+        if prompt is None and len(audio)<112000 and multilingual is not english and ALMOST.search(decode.heard):
+            # An Arabic “هاي روبن” is often written as something else by the English model.
+            for language in ('ar','en'):
+                prompt,_=decode(multilingual,audio,False,{**options,'wake':language})
+                if prompt is not None:
+                    break
         if not prompt:
             return prompt,[]
     clean=clean_utterance(audio)
@@ -526,22 +678,23 @@ def understand(multilingual, english, audio, armed, options):
         text,unclear=decode(multilingual,clean,True,{**options,'language':language},clean=True)
     if armed:
         return text,unclear
-    return (ADDRESS.sub('',text) if text else prompt),unclear or []
+    match=WAKE.search(text) if text else None
+    return (text[match.end():] if match else ADDRESS.sub('',text) if text else prompt),unclear or []
 
 
-def english_model(default):
+def english_model(default, card=True):
     folder=root/'base.en'
     if not folder.is_dir():
         return default
-    from faster_whisper import WhisperModel
-    return WhisperModel(str(folder),device='cpu',compute_type='int8',cpu_threads=6)
+    return hearing_model.load(folder,4,card)
 
 
 def decode(whisper, audio, armed, options, clean=False):
+    decode.heard=''
     parts, _ = whisper.transcribe(audio if clean else clean_utterance(audio), beam_size=5 if clean else 2 if len(audio)<48000 else 4,
                                   temperature=0, condition_on_previous_text=False,
-                                  language=options['language'] if armed else 'en',
-                                  word_timestamps=options['coach'])
+                                  language=options['language'] if armed else options.get('wake','en'),
+                                  word_timestamps=options['coach'], hotwords=terms.hints() if clean else None)
     parts = list(parts)
     confident=[p for p in parts if p.no_speech_prob<.65 and p.avg_logprob> -1.1]
     if not confident or (armed and len(confident)!=len(parts)):
@@ -549,13 +702,16 @@ def decode(whisper, audio, armed, options, clean=False):
     # Looping text is the recognizer filling silence.
     if any(p.compression_ratio>2.4 for p in confident):
         return None,None
-    text=''.join(p.text for p in confident)
+    text=decode.heard=''.join(p.text for p in confident)
     if armed and is_noise_text(text):
         return None,None
+    if clean:
+        text = terms.correct(text)
     prompt = command(text, armed)
     uncertain = [w.word.strip() for p in parts for w in (p.words or [])
                  if w.probability < .55 and w.word.strip().lower() in (prompt or '').lower()]
     return prompt, uncertain
+decode.heard=''
 
 
 class SpeechGate:
@@ -580,18 +736,38 @@ class SpeechGate:
         self.level=float(np.median(np.sqrt(np.mean(chunks*chunks,axis=1))))
         if score < .18 and not playing:
             self.floor=.97*self.floor+.03*min(self.level,.012)
+        if mode=='music':
+            # The song is already taken out, which also thins the voice that is left.
+            return self.level>=(.0025 if continuing else .004) and (score>(.2 if continuing else .3) or self.level>.009)
         minimum={'quiet':.003,'near':.009,'strict':.018}.get(mode,.009)
         fraction={'quiet':.15,'near':.32,'strict':.52}.get(mode,.32)
+        if self.reference:
+            minimum=min(minimum,max(.003,self.reference*.5))
         threshold=max(minimum,self.floor*3.2,self.reference*fraction)
         if playing:
-            threshold=max(1.85*threshold,self.floor*5)
+            # Residual echo after linear subtraction is already much quieter than
+            # the owner's voice; demanding nearly twice the normal level made
+            # barge-in effectively impossible over laptop speakers.
+            threshold=max(1.35*threshold,self.floor*4)
         elif continuing:
             # Retain quiet syllables after a confirmed onset.
             threshold=max(minimum*.35,self.floor*2,self.reference*fraction*.4)
         elif mode=='near' and score>.88:
             # A quiet headset in a quiet room may never reach a laptop's floor.
             threshold=max(.0065,self.floor*4,self.reference*.24)
-        return self.level>=threshold and score>(.84 if playing else .55)
+        return self.level>=threshold and score>(.72 if playing else .55)
+
+
+def sounds_like(owner,frames):
+    """Could this be the owner? A loose check: too short to be sure, long enough to leave out Robin's own voice."""
+    import numpy as np
+    if not owner.on or owner.print is None:
+        return True
+    try:
+        return owner.match(owner.embed(np.concatenate(frames)))>=.1
+    except Exception:
+        # A broken check must not make it impossible to stop Robin.
+        return True
 
 
 def should_interrupt(recent):
@@ -604,6 +780,8 @@ class Segment:
         self.armed = armed
         self.frames = deque(maxlen=160)
         self.elapsed = self.quiet = self.voiced = 0
+        self.finish = False
+        self.loud = []
 
     def feed(self, samples, speech):
         self.frames.append(samples)
@@ -615,6 +793,8 @@ class Segment:
         # Short, complete utterances get a fast endpoint. Preserve pauses in longer instructions.
         # Arabic speech in real use pauses up to 1.1 s mid-sentence; 0.96 s and 1.28 s keep it whole.
         pause=6 if self.voiced<=7 else 8
+        if self.finish and self.voiced>=2:
+            return 'decode'
         if self.voiced and (self.quiet>=pause or len(self.frames)==160):
             if self.voiced >= 2:
                 return 'decode'
@@ -632,6 +812,32 @@ class Capture:
         self.child=None
         self.muted=os.environ.get('ROBIN_MIC_MUTED')=='1'
         self.source=os.environ.get('ROBIN_MIC_SOURCE','')
+        self.clean=''
+        self.phone=None
+        self.rest=b''
+
+    def use_phone(self,on):
+        """Hear the iPhone instead of any microphone of this laptop."""
+        with self.lock:
+            self.phone=queue.Queue(maxsize=200) if on else None
+            self.rest=b''
+            child,self.child=self.child,None
+        if child:
+            child.terminate()
+            try:
+                child.wait(timeout=.5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+            child.stdout.close()
+
+    def feed(self,data):
+        phone=self.phone
+        if phone and not self.muted:
+            try:
+                phone.put_nowait(data)
+            except queue.Full:
+                pass
 
     def set_muted(self,muted,source=None):
         with self.lock:
@@ -648,12 +854,43 @@ class Capture:
             if source is not None:
                 self.source=source
 
+    def use_clean(self,name):
+        """Listen to another source for now; the owner's own choice of microphone stays as it is."""
+        with self.lock:
+            if name==self.clean:
+                return
+            self.clean=name
+            child,self.child=self.child,None
+            if child:
+                child.terminate()
+                try:
+                    child.wait(timeout=.5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+                child.stdout.close()
+
     def read(self):
+        phone=self.phone
+        if phone:
+            while len(self.rest)<5120:
+                try:
+                    self.rest+=phone.get(timeout=.35)
+                except queue.Empty:
+                    # Nothing arrives: that is silence, or a sentence would stay open until the phone speaks again.
+                    if self.muted or self.phone is not phone:
+                        return None
+                    self.rest=self.rest+bytes(5120-len(self.rest))
+                if self.phone is not phone:
+                    return None
+            data,self.rest=self.rest[:5120],self.rest[5120:]
+            return None if self.muted else data
         with self.lock:
             if not self.muted and not self.child:
                 args=['pw-record','--rate=16000','--channels=1','--format=s16','--raw']
-                if self.source:
-                    args+=['--target',self.source]
+                target=self.clean or capture_source(self.source)
+                if target:
+                    args+=['--target',target]
                 self.child=subprocess.Popen([*args,'-'],stdout=subprocess.PIPE,stdin=subprocess.DEVNULL)
             child=self.child
         if child is None:
@@ -672,12 +909,87 @@ class Capture:
         return data
 
 
+def capture_source(chosen):
+    """The microphone to open. Listening through Bluetooth earphones would switch them from music
+    to the low call mode, so the laptop's own microphone is taken while no other was chosen."""
+    if chosen:
+        return chosen
+    try:
+        default=subprocess.run(['pactl','get-default-source'],capture_output=True,text=True,timeout=2).stdout.strip()
+        if not default.startswith('bluez_'):
+            return ''
+        rows=subprocess.run(['pactl','list','short','sources'],capture_output=True,text=True,timeout=2).stdout.splitlines()
+        own=[r.split('\t')[1] for r in rows if len(r.split('\t'))>1 and r.split('\t')[1].startswith('alsa_input.')]
+        return own[0] if own else ''
+    except Exception:
+        return ''
+
+
+class CleanMic:
+    """While music plays: the microphone with the sound of this computer taken out of it."""
+    NAME='robin_clean_mic'
+    def __init__(self,mic):
+        self.mic=mic
+        self.child=None
+
+    def start(self):
+        if self.child and self.child.poll() is None:
+            return
+        if self.mic.muted:
+            return
+        source=capture_source(self.mic.source)
+        capture=f'target.object = {json.dumps(source)}' if source else ''
+        conf=Path(__file__).with_name('clean-mic.conf').read_text().replace('ROBIN_CAPTURE',capture).replace('ROBIN_REFERENCE','')
+        path=Path(os.environ.get('ROBIN_DATA','.'))/'clean-mic.conf'
+        try:
+            path.write_text(conf)
+            self.child=child=subprocess.Popen(['setpriv','--pdeathsig','TERM','pipewire','-c',str(path.resolve())],
+                                              stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        except OSError:
+            self.child=None
+            return
+        threading.Thread(target=self._join,args=(child,),daemon=True).start()
+
+    def _join(self,child):
+        for _ in range(25):
+            time.sleep(.2)
+            if child is not self.child or child.poll() is not None:
+                return
+            try:
+                found=subprocess.run(['pactl','list','short','sources'],capture_output=True,text=True,timeout=3).stdout
+            except (OSError,subprocess.TimeoutExpired):
+                return
+            if self.NAME in found:
+                self.mic.use_clean(self.NAME)
+                return
+
+    @property
+    def ready(self):
+        return bool(self.mic.clean) and self.child is not None and self.child.poll() is None
+
+    def stop(self):
+        child,self.child=self.child,None
+        self.mic.use_clean('')
+        if child:
+            child.terminate()
+            try:
+                child.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+
+
 def run():
-    whisper = setup()
-    english = english_model(whisper)
-    whisper = multilingual_model(whisper)
-    testing=False
+    global phone_on
+    language=os.environ.get('ROBIN_HEARING','auto')
+    # The light English model only waits for the wake phrase; the strong one hears the request.
+    english=english_model(None) if (root/'base.en/model.bin').is_file() else None
+    whisper=multilingual_model(None) or setup()
+    english=english or whisper
+    testing=recording=False
     wake_level=0.
+    refused,refused_at=None,-1e9
+    owner=Voiceprint(root, Path(os.environ.get('ROBIN_DATA', '.')) / 'voiceprint.json')
     import numpy as np
     from faster_whisper.vad import get_vad_model
     vad = get_vad_model()
@@ -688,13 +1000,20 @@ def run():
     except Exception as exc:
         speaker = None
         emit('speaker-error',reason=type(exc).__name__)
-    options = {'language':'auto','coach':False,'output':True}
+    options = {'language':language,'coach':False,'output':True}
+    # Open window: listen without the wake phrase. Closed: only “Hey Robin” is acted on.
+    present = {'0':False,'1':True}.get(os.environ.get('ROBIN_PRESENT'))
+    always = music = False
     commands = queue.SimpleQueue()
     mic=Capture()
+    cleaner=CleanMic(mic)
 
     def control():
         for line in sys.stdin:
             cmd=json.loads(line)
+            if 'mic' in cmd:
+                mic.feed(base64.b64decode(cmd['mic']))
+                continue
             if 'muted' in cmd:
                 mic.set_muted(cmd['muted'],cmd.get('source'))
             commands.put(cmd)
@@ -708,15 +1027,30 @@ def run():
     segment = Segment()
     buffer = deque(maxlen=8)
     recent = deque(maxlen=4)
+    over = deque(maxlen=8)
     first = True
     drain = 0
     tail_player=None
     tail_frames=0
+    # What was being said when somebody spoke over it. Without headphones that is often Robin's own voice,
+    # so it is only dropped once the words turn out to be the owner's; otherwise it is said after all.
+    saying,held,calm_until=None,deque(),0.
+
+    def resume():
+        nonlocal interrupted,calm_until
+        if not interrupted:
+            return False
+        interrupted=False
+        calm_until=time.monotonic()+30
+        waiting.extend(held)
+        held.clear()
+        return True
 
     def status():
         emit('muted' if mic.muted else ('listening' if armed else 'ready'), speaker=bool(speaker),
              followUp=follow_up, conversation=conversation, englishModel='base.en' if english is not whisper else 'base',testing=testing)
 
+    emit('voiceprint',**owner.status())
     if not mic.muted:
         emit('microphone')
     try:
@@ -727,15 +1061,24 @@ def run():
                 first=False
             while not commands.empty():
                 cmd=commands.get()
+                if cmd.get('finish'):
+                    # The owner touched the orb: the sentence is complete, or a new one starts.
+                    if armed and not playing and segment.voiced>=2:
+                        segment.finish=True
+                        continue
+                    cmd={'listen':True}
                 if 'muted' in cmd:
                     # Discard captured input, including a partial utterance. Keep
                     # the current player and every queued spoken reply intact.
                     recent.clear()
                     buffer.clear()
+                    resume()
                     armed=follow_up=interrupted=False
                     segment=Segment()
                     # An open microphone with continuous conversation on needs no wake phrase.
                     conversation=armed=follow_up=not mic.muted and options.get('continuous',False)
+                    # A closed microphone is not opened for the music either.
+                    (cleaner.stop if mic.muted or not music or phone_on else cleaner.start)()
                     segment=Segment(armed)
                     tail_player=None
                     ended=mic.muted
@@ -745,15 +1088,106 @@ def run():
                     if not playing:
                         status()
                 elif cmd.get('language'):
+                    always=bool(cmd.get('continuous',always))
+                    opened=always and present and not music and not options.get('continuous')
                     options.update(cmd)
-                    # Continuous mode keeps an already-open conversation listening; the first
-                    # turn still starts from the wake phrase (or from switching the mic on).
+                    options['continuous']=always and present is not False and not music
+                    if opened and not mic.muted and not ended and not testing:
+                        conversation=True
+                        if not playing and not armed:
+                            armed=follow_up=True
+                            segment=Segment(True)
+                            status()
                     if speaker and cmd.get('arabicVoice'):
                         speaker.arabic.name=cmd['arabicVoice']
+                        if speaker.arabic.name=='off':
+                            speaker.arabic.close()
                     if not options.get('continuous',False):
                         conversation=False
+                elif 'music' in cmd:
+                    # Singing is speech as well. While a song plays, only “Hey Robin” starts a request.
+                    music=bool(cmd['music'])
+                    (cleaner.start if music and not phone_on else cleaner.stop)()
+                    options['continuous']=always and present is not False and not music
+                    if music:
+                        conversation=armed=follow_up=False
+                        segment=Segment()
+                        buffer.clear()
+                    elif options['continuous'] and not mic.muted and not testing:
+                        ended=False
+                        conversation=True
+                        if not armed and not playing:
+                            armed=follow_up=True
+                            segment=Segment(True)
+                    if not playing:
+                        status()
+                elif 'phone' in cmd:
+                    phone_on=bool(cmd['phone'])
+                    if phone_on:
+                        # The phone takes its own sound out of what it hears.
+                        cleaner.stop()
+                    mic.use_phone(phone_on)
+                    if music and not phone_on:
+                        cleaner.start()
+                    buffer.clear()
+                    recent.clear()
+                    gate=SpeechGate()
+                    segment=Segment(armed)
+                elif 'present' in cmd:
+                    present=bool(cmd['present'])
+                    options['continuous']=always and present and not music
+                    if not present:
+                        conversation=armed=follow_up=False
+                        ended=True
+                        segment=Segment()
+                        buffer.clear()
+                    elif always and not music and not mic.muted and not testing:
+                        ended=False
+                        conversation=True
+                        if not armed and not playing:
+                            armed=follow_up=True
+                            segment=Segment(True)
+                    if not playing:
+                        status()
+                elif 'voiceprint' in cmd:
+                    what=cmd['voiceprint']
+                    recording=False
+                    if what.get('forget'):
+                        owner.forget()
+                    elif what.get('mine'):
+                        # The owner pressed “That was me”: learn it, then do what was asked.
+                        sentence,refused=refused,None
+                        if sentence is not None and not mic.muted and owner.teach(sentence,vad):
+                            prompt,unclear=understand(whisper,english,sentence,True,options)
+                            named=WAKE.search(prompt or '')
+                            prompt=(prompt or '')[named.end() if named else 0:]
+                            if prompt:
+                                clip=np.clip(sentence,-1,1)
+                                emit('command',text=prompt,uncertain=unclear,interrupted=False,
+                                     pcm=base64.b64encode((clip*32767).astype('<i2').tobytes()).decode('ascii'))
+                    elif what.get('cancel'):
+                        owner.clips=[]
+                    elif what.get('record'):
+                        try:
+                            owner.fetch(download)
+                            recording=not mic.muted
+                        except Exception as exc:
+                            emit('voiceprint',reason='download',**owner.status())
+                        if recording and playing:
+                            playing.stop()
+                            playing=None
+                            drain=2
+                        waiting.clear()
+                        recent.clear()
+                        buffer.clear()
+                        segment=Segment(True)
+                    else:
+                        owner.configure(what.get('on'),what.get('level'))
+                    emit('voiceprint',recording=recording,**owner.status())
                 elif cmd.get('say') or cmd.get('followUp'):
-                    if not interrupted and not testing:
+                    if interrupted:
+                        held.append(cmd)
+                    elif not testing and not recording:
                         waiting.append(cmd)
                 else:
                     if playing:
@@ -761,6 +1195,7 @@ def run():
                         drain=2
                         playing=None
                     waiting.clear()
+                    held.clear()
                     recent.clear()
                     buffer.clear()
                     interrupted=follow_up=False
@@ -805,6 +1240,9 @@ def run():
             if not playing and waiting:
                 cmd=waiting.popleft()
                 tail_player=None
+                if cmd.get('ask') and not mic.muted:
+                    # Robin spoke first, so an answer is expected even with the window closed.
+                    ended=False
                 if cmd.get('followUp') and options.get('continuous') and not ended and not mic.muted:
                     conversation=True
                 armed=follow_up=not mic.muted and not ended and (conversation or bool(cmd.get('followUp')))
@@ -812,7 +1250,9 @@ def run():
                 buffer.clear()
                 recent.clear()
                 if cmd.get('say') and speaker:
-                    playing=Playback(speaker,cmd['say'])
+                    say,saying=cmd['say'],cmd
+                    over.clear()
+                    playing=Playback(speaker,english_only(say,speaker.arabic.name!='off'))
                     emit('speaking')
                 else:
                     status()
@@ -837,14 +1277,27 @@ def run():
             votes=vad(np.concatenate(buffer))[-5:]
             continuing=segment.voiced>=2 and segment.quiet<8
             score=float(np.sort(votes)[-2] if continuing and not playing else np.median(votes))
-            speech=gate.accepts(samples,score,playing is not None,options.get('sensitivity','near'),continuing)
+            speech=gate.accepts(samples,score,playing is not None,'music' if music and cleaner.ready and not playing else options.get('sensitivity','near') if armed or playing else 'quiet',continuing)
+            if phone_on and not playing and speech:
+                # A phone turns quiet rooms up, so voices further away would keep the sentence open.
+                # Only what is about as loud as the sentence itself belongs to it.
+                if continuing and len(segment.loud)>2 and gate.level<.22*float(np.median(segment.loud)):
+                    speech=False
+                else:
+                    segment.loud.append(gate.level)
             if options.get('meter'):
                 emit('level',value=min(1,gate.level*10))
             if playing:
                 recent.append((samples,speech))
-                if should_interrupt(recent):
+                over.append(samples)
+                if time.monotonic()>=calm_until and should_interrupt(recent) and not sounds_like(owner,over):
+                    # Robin hears itself through the loudspeaker. It goes on speaking, and listens again in a moment.
+                    calm_until=time.monotonic()+.5
+                elif time.monotonic()>=calm_until and should_interrupt(recent):
                     playing.stop()
                     playing=None
+                    held.clear()
+                    held.extend([saying,*waiting])
                     waiting.clear()
                     ended=False
                     conversation=options.get('continuous',False)
@@ -858,6 +1311,9 @@ def run():
             event=segment.feed(samples,speech)
             if not event:
                 continue
+            if event=='reset' and recording:
+                recording=False
+                emit('voiceprint',**{**owner.status(),'ok':False,'reason':'short'})
             if event=='reset':
                 # Quiet for 30 seconds. The owner wants Robin to keep listening until the
                 # microphone is turned off, so only a one-off follow-up goes back to the wake phrase.
@@ -865,16 +1321,75 @@ def run():
                     wake_level=0.
             if event=='decode':
                 heard=np.concatenate(segment.frames)
-                if not testing and not admits(heard,gate.floor,wake_level,options.get('sensitivity','near'),vad):
+                if recording:
+                    result=owner.add_clip(heard,vad)
+                    recording=False
+                    emit('voiceprint',**{**owner.status(),**result,'recording':False})
+                    segment=Segment(armed)
+                    buffer.clear()
+                    continue
+                if not testing and not admits(heard,gate.floor,wake_level,'music' if music and cleaner.ready else options.get('sensitivity','near') if armed else 'quiet',vad):
                     # Room noise or a distant voice. Stay silent and do not extend the window.
+                    resume()
                     remaining=segment.elapsed
                     segment=Segment(armed)
                     segment.elapsed=remaining
                     buffer.clear()
                     continue
+                doubt,score=False,None
+                if not testing:
+                    try:
+                        mine,score=owner.own(heard,vad)
+                    except Exception:
+                        # A broken voice check must not open the microphone to a stranger.
+                        mine,score=None,0.
+                    if mine is None and phone_on and not music and score is not None and score>=.1:
+                        # The owner's own phone, held close. Its microphone changes a voice a little, so only a clear stranger is left out.
+                        mine=heard
+                    if mine is None:
+                        owner.note(score,len(heard)/16000,'request' if armed else 'wake')
+                        # “Hey Robin” is too short to be sure who said it, so it always opens the window.
+                        # What is asked after it still needs the owner's voice.
+                        doubt=not armed and len(heard)<96000
+                    if mine is None and not doubt:
+                        # Without the wake phrase nobody was talking to Robin, so there is nothing to report.
+                        if not resume() and armed:
+                            # A television would ask all evening; the kept sentence is always the one asked about.
+                            ask=time.monotonic()-refused_at>(45 if score>=.15 else 600)
+                            if ask:
+                                refused,refused_at=heard,time.monotonic()
+                            emit('stranger',score=round(score,2),ask=ask)
+                        remaining=segment.elapsed
+                        segment=Segment(armed)
+                        segment.elapsed=remaining
+                        buffer.clear()
+                        continue
+                    heard=heard if doubt else mine
+                # Over a song, a clear music order in the owner's own voice needs no “Hey Robin”.
+                # A singer fails the voice check, so the score has to be there.
+                if music and not armed and not testing and not doubt and score is not None and len(heard)<96000:
+                    order,unclear=understand(whisper,english,heard,True,options)
+                    if music_order(order) and not mic.muted:
+                        clip=np.clip(heard,-1,1)
+                        emit('command',text=order,uncertain=[],interrupted=False,
+                             pcm=base64.b64encode((clip*32767).astype('<i2').tobytes()).decode('ascii'))
+                        segment=Segment()
+                        buffer.clear()
+                        status()
+                        continue
                 if armed:
                     emit('transcribing')
-                prompt,unclear=understand(whisper,english,heard,armed,options)
+                try:
+                    prompt,unclear=understand(whisper,english,heard,armed,options)
+                except RuntimeError:
+                    # The graphics card went away or is full. Go on without it, and hear this sentence again.
+                    if not hearing_model.on_card(whisper) and not hearing_model.on_card(english):
+                        raise
+                    whisper=multilingual_model(whisper,False)
+                    english=english_model(whisper,False)
+                    prompt,unclear=understand(whisper,english,heard,armed,options)
+                if not armed and prompt is None and score is not None and len(heard)<48000:
+                    owner.note(score,len(heard)/16000,'no-wake-phrase')
                 if mic.muted:
                     continue
                 if testing:
@@ -890,10 +1405,12 @@ def run():
                     segment=Segment(True)
                     segment.elapsed=remaining
                     buffer.clear()
-                    emit('unclear')
+                    if not resume():
+                        emit('unclear')
                     status()
                     continue
                 if armed and prompt is None:
+                    held.clear()
                     conversation=False
                     ended=True
                     waiting.clear()
@@ -903,15 +1420,19 @@ def run():
                     gate.calibrate(heard)
                     wake_level=min(.15,loudness(heard))
                     emit('activated')
+                    if doubt and prompt:
+                        refused,refused_at=heard,time.monotonic()
+                        emit('stranger',score=round(score,2),ask=True)
+                        prompt=''
                 if prompt=='' and not armed:
                     armed=True
                     segment=Segment(True)
-                    if options['output'] and speaker:
-                        waiting.append({'say':"I'm listening." if options['language']!='ar' else 'أنا معاك','followUp':True})
-                    else:
-                        status()
+                    # Listen at once. A spoken reply here would make the owner wait for it to finish.
+                    buffer.clear()
+                    status()
                     continue
                 if prompt:
+                    held.clear()
                     clip=np.clip(np.concatenate(segment.frames),-1,1)
                     emit('command',text=prompt,uncertain=unclear,interrupted=interrupted,
                          pcm=base64.b64encode((clip*32767).astype('<i2').tobytes()).decode('ascii'))
@@ -920,7 +1441,7 @@ def run():
                 testing=False
             was_armed=armed
             armed=follow_up=conversation and not mic.muted
-            interrupted=False
+            resume()
             segment=Segment(armed)
             buffer.clear()
             if was_armed or armed:
@@ -930,6 +1451,7 @@ def run():
             playing.stop()
         if speaker:
             speaker.arabic.close()
+        cleaner.stop()
         mic.set_muted(True)
 
 if __name__ == '__main__':

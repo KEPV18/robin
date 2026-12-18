@@ -2,6 +2,7 @@
 // ROBIN — local agent console.
 // Zero dependencies. Node 20+ (uses global fetch). Everything runs on this machine.
 import {sampleMetrics,cachedMetrics} from './lib/metrics.mjs';
+import { sendRequested } from './lib/send-request.mjs';
 import http from 'node:http';
 import fsp from 'node:fs/promises';
 import fs from 'node:fs';
@@ -19,11 +20,13 @@ import { sttStatus, transcribe, ttsStatus, speak, ensureVoice, ackAudio, VOICES 
 import { recall, recentJobs, recordJob, formatFacts, formatJobs, memorySnapshot } from './lib/memory.mjs';
 import { skillsIndex, ensureSkills, listSkills, SKILLS_DIR } from './lib/skills.mjs';
 import { loadSettings, saveSettings } from './lib/settings.mjs';
+import { WORKER, askInstinct, needsPlan, ownWords, plan, withPlan } from './lib/team.mjs';
 import { agentStatus, startRun, streamRun, approve as agentApprove, stopRun } from './lib/agent.mjs';
 import {
   AGENT_HOME, agentText, gatewayFailure, providerSettings,
   restartGateway, saveProvider, startGateway, stopGateway,
 } from './lib/agent-runtime.mjs';
+import { limitsReader } from './lib/limits.mjs';
 import { loadJobs, saveJobs } from './lib/job-store.mjs';
 
 
@@ -39,6 +42,7 @@ const CFG = {
   workRoot: process.env.ROBIN_ROOT || os.homedir(),
 };
 
+const readLimits = limitsReader(AGENT_HOME);
 const PERSONA_FILE = path.join(ROOT, 'SOUL.md');   // her tone lives here; persona.md is the older fallback
 const FALLBACK_PERSONA = 'You are ROBIN: calm, competent, dry. Report outcomes, not process. One line before acting, then act. Never flatter, never use exclamation marks. Say plainly when you do not know or cannot do something, and never invent a result. Ask once, in one sentence, before anything risky. Do not repeat back what the user said. If a job will take a while, say so once and then stay quiet.';
 
@@ -77,11 +81,11 @@ const jobs = new Map();          // id -> job record, newest last
 const MAX_JOBS = 40;
 const readMetrics = cachedMetrics(sampleMetrics, 1500);
 
-function createJob({ prompt, lang, conversationId }) {
+function createJob({ prompt, lang, conversationId, worker }) {
   const id = crypto.randomUUID().slice(0, 8);
   const job = {
     id,
-    title: String(prompt).replace(/\s+/g, ' ').slice(0, 70),
+    title: ownWords(prompt).replace(/\s+/g, ' ').slice(0, 70),
     prompt,
     lang: lang === 'ar' ? 'ar' : 'en',
     status: 'queued',            // queued | running | waiting | done | failed | stopped
@@ -91,6 +95,7 @@ function createJob({ prompt, lang, conversationId }) {
     answer: '',
     subscribers: new Set(),
     conversationId,
+    worker: ['helper', 'instinct'].includes(worker) ? worker : '',
     agentRunId: null,
     pendingApproval: null,
     session: getSession(`job-${id}`),
@@ -130,10 +135,12 @@ function publicJob(job, full = false) {
     title: job.title,
     status: job.status,
     createdAt: job.createdAt,
+    conversation: job.conversationId,
+    ...(job.status === 'running' ? { sendRequested: sendRequested(job, jobs.values()), words: String(job.prompt).replace(/\n\[[\s\S]*$/, '').slice(0, 300) } : {}),
     steps: job.steps.map((st) => ({ id: st.id, name: st.name, status: st.status })),
     answer: agentText(job.answer).slice(-400),
   };
-  if (full) base.events = job.events;
+  if (full) Object.assign(base, { events: job.events, answer: agentText(job.answer), words: String(job.prompt || '').replace(/\n\[[\s\S]*$/, '') });
   return base;
 }
 
@@ -201,7 +208,16 @@ async function runJob(job) {
 
 async function runRobinJob(job) {
   const signal = job.session.controller.signal;
+  if (job.worker === 'instinct') {
+    emitTo(job, 'context', {});
+    const text = agentText(await askInstinct(ownWords(job.prompt), { home: AGENT_HOME, signal }));
+    emitTo(job, 'answer', { text });
+    emitTo(job, 'done', { aborted: signal.aborted });
+    return;
+  }
   const selected = await providerSettings();
+  // With Codex in charge, the helpers work on Claude. Any other choice of the owner counts for everyone.
+  const worker = job.worker === 'helper' && selected.provider === 'codex-cli' ? WORKER : null;
   const instructions = (await fsp.readFile(path.join(AGENT_HOME, 'SOUL.md'), 'utf8').catch(() => '')).trim()
     || await loadPersona();
   const deadline = Date.now() + 20000;
@@ -216,14 +232,17 @@ async function runRobinJob(job) {
   if (!status.up) throw new Error(gatewayFailure() || status.error || 'Robin Agent gateway is unavailable.');
 
   // Carry local memory and verified tool proof from earlier turns into this request.
-  const ctx = await buildContext(job.prompt, job.conversationId);
+  const [ctx, steps] = await Promise.all([buildContext(job.prompt, job.conversationId),
+    worker && needsPlan(ownWords(job.prompt)) ? plan(ownWords(job.prompt), { home: AGENT_HOME, signal }).catch(() => '') : '']);
+  if (signal.aborted) return;
   job.context = ctx.meta;
   emitTo(job, 'context', ctx.meta);
   const scopedInstructions = ctx.text
     ? `${instructions}\n\n--- what you already know (local memory) ---\n${ctx.text}`
     : instructions;
   // Keep the admission request alive during cancellation so we can stop any run it created.
-  const id = await startRun(job.input || job.prompt, {
+  const id = await startRun(withPlan(job.input || job.prompt, steps), {
+    worker,
     sessionId: job.conversationId, instructions: scopedInstructions, signal: AbortSignal.timeout(10000),
   });
   job.agentRunId = id;
@@ -242,7 +261,7 @@ async function runRobinJob(job) {
         const expected = ['ollama', 'openai-api', 'custom'].includes(selected.provider) ? 'custom' : selected.provider;
         const served = event.runtime.provider?.split(':')[0];
         // Engine v1 can leave both names empty. That is missing information, not a different model.
-        if ((served || event.runtime.model) && (served !== expected || event.runtime.model !== selected.model)) {
+        if (!worker && (served || event.runtime.model) && (served !== expected || event.runtime.model !== selected.model)) {
           throw new Error('The gateway reported a provider or model different from the saved selection.');
         }
       }
@@ -305,12 +324,14 @@ function stopWake() {
   return { ok: true };
 }
 
+// Different conversations run side by side; requests of one conversation keep their order.
+const MAX_PARALLEL = 5;
 const queue = [];
-let pumping = false;
+const lanes = new Set();
 let configuring = false;
 
 function hasActiveJobs() {
-  if (pumping || configuring || queue.length) return true;
+  if (lanes.size || configuring || queue.length) return true;
   for (const job of jobs.values()) {
     if (!job.ended && ['queued', 'running', 'waiting'].includes(job.status)) return true;
   }
@@ -337,28 +358,29 @@ async function finishJob(job) {
   }
 }
 
-async function pumpQueue() {
-  if (pumping || configuring) return;
-  pumping = true;
-  try {
-    while (queue.length) {
-      const job = queue.shift();
-      if (job.status === 'stopped') continue;
-      job.status = 'running';
-      try {
-        if (CFG.mock) await runJob(job);
-        else await runRobinJob(job);
-        if (job.session.aborted && job.status !== 'stopped') emitTo(job, 'done', { aborted: true });
-        if (job.status === 'running' || job.status === 'waiting') throw new Error('The run ended without a completion event.');
-      } catch (err) {
-        if (job.session.aborted) emitTo(job, 'done', { aborted: true });
-        else emitTo(job, 'error', { message: agentText(err.message),retryAt:err.retryAt });
-      }
-      await finishJob(job).catch((err) => console.error(`[Robin Agent] ${agentText(err.message)}`));
-    }
-  } finally {
-    pumping = false;
+function pumpQueue() {
+  while (!configuring && lanes.size < MAX_PARALLEL) {
+    const index = queue.findIndex((job) => !lanes.has(job.conversationId || job.id));
+    if (index < 0) return;
+    const [job] = queue.splice(index, 1), lane = job.conversationId || job.id;
+    if (job.status === 'stopped') continue;
+    lanes.add(lane);
+    void runLane(job).finally(() => { lanes.delete(lane); pumpQueue(); });
   }
+}
+
+async function runLane(job) {
+  job.status = 'running';
+  try {
+    if (CFG.mock) await runJob(job);
+    else await runRobinJob(job);
+    if (job.session.aborted && job.status !== 'stopped') emitTo(job, 'done', { aborted: true });
+    if (job.status === 'running' || job.status === 'waiting') throw new Error('The run ended without a completion event.');
+  } catch (err) {
+    if (job.session.aborted) emitTo(job, 'done', { aborted: true });
+    else emitTo(job, 'error', { message: agentText(err.message),retryAt:err.retryAt });
+  }
+  await finishJob(job).catch((err) => console.error(`[Robin Agent] ${agentText(err.message)}`));
 }
 
 for (const stored of await loadJobs()) {
@@ -541,6 +563,8 @@ export async function handleRequest(req, res) {
       });
     }
 
+    if (url.pathname === '/api/limits') return json(res, 200, CFG.mock ? { active: null, models: [] } : await readLimits());
+
     if (url.pathname === '/api/settings') {
       if (req.method === 'POST') {
         const body = await readBody(req);
@@ -698,7 +722,7 @@ export async function handleRequest(req, res) {
       const body = await readBody(req);
       const prompt = String(body.prompt || '').trim();
       if (!prompt) return json(res, 400, { error: 'Empty request.' });
-      const job = createJob({ prompt, lang: body.lang, conversationId: conversationKey(body.sessionId) });
+      const job = createJob({ prompt, lang: body.lang, conversationId: conversationKey(body.sessionId), worker: body.worker });
       await persistJobs();
       queue.push(job);
       void pumpQueue();

@@ -38,6 +38,16 @@ def save(path, creds):
     temp.replace(path)
 
 
+def request_body(description, params):
+    """Put fields that belong in the request body there. Models often pass them beside it."""
+    if 'request' not in description or 'body' in params:
+        return params
+    known = {name.replace('.', '_') for name in description.get('parameters', {})} | {'fields', 'alt', 'quotaUser', 'prettyPrint'}
+    known |= set(description.get('parameters', {}))
+    body = {name: value for name, value in params.items() if name not in known}
+    return {**{name: value for name, value in params.items() if name in known}, 'body': body} if body else params
+
+
 def poll_inbox(client,since):
     messages=client.users().messages()
     refs=[]
@@ -162,6 +172,32 @@ def connect(client, selected):
     return {'message':'Connected to '+', '.join(selected)}
 
 
+def excel_preview(key,gid,page):
+    """An Excel file that was uploaded to Drive and is only displayed by Google Sheets."""
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+    path=grant('drive')
+    if not path.exists():
+        return {'error':'This is an Excel file on Google Drive. Connect Google Drive in Robin to open it.'}
+    sys.path.insert(0,str(Path(__file__).parent))
+    import excel
+    files=build('drive','v3',credentials=Credentials.from_authorized_user_file(path),static_discovery=True).files()
+    info=files.get(fileId=key,fields='name,mimeType,size',supportsAllDrives=True).execute()
+    if info.get('mimeType')!=excel.TYPE:
+        return {'error':'Robin can preview Google Sheets and .xlsx files. This file is another type; open it in Brave.'}
+    if int(info.get('size') or 0)>excel.LIMIT:
+        return {'error':'This Excel file is too large to preview. Open it in Brave.'}
+    try:
+        tabs,tab,start,values,more=excel.preview(files.get_media(fileId=key,supportsAllDrives=True).execute(),gid,page)
+    except Exception:
+        return {'error':'This Excel file could not be read. Open it in Brave.'}
+    if not values and page:
+        return {'error':'No more rows on this worksheet.'}
+    name=tab[1].replace("'","''")
+    return dict(title=info['name'],tabs=[dict(id=i,name=n) for i,n in tabs],gid=tab[0],page=page,more=more,
+                area=f"'{name}'!A{start}:Z{start+max(len(values),1)-1}",values=values)
+
+
 def sheet_preview(data):
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
@@ -189,6 +225,9 @@ def sheet_preview(data):
             return {'error':'No more rows on this worksheet.'}
         title=tab['title'].replace("'","''")
         area=f"'{title}'!A{start}:Z{end}"
+        beyond=[]
+        if grid.get('columnCount',26)>26:
+            beyond=(api.values().get(spreadsheetId=key,range=f"'{title}'!AA1:AZ1").execute().get('values') or [[]])[0]
         result=api.values().get(spreadsheetId=key,range=area,valueRenderOption='FORMATTED_VALUE').execute()
         if not path.exists():
             return {'error':'Sheets access was disconnected.'}
@@ -196,10 +235,15 @@ def sheet_preview(data):
             save(path,creds)
         values=result.get('values',[])
         return dict(title=book['properties']['title'],tabs=[dict(id=t['sheetId'],name=t['title']) for t in sheets],
-                    gid=tab['sheetId'],area=area,page=page,more=end<grid.get('rowCount',end),
+                    gid=tab['sheetId'],area=area,beyond=[str(c)[:80] for c in beyond if c],page=page,more=end<grid.get('rowCount',end),
                     values=[[str(cell)[:300] for cell in row[:26]] for row in values[:50]])
     except Exception as exc:
         status=getattr(getattr(exc,'resp',None),'status',None)
+        if status==400:
+            try:
+                return excel_preview(key,gid,page)
+            except Exception as failure:
+                status=getattr(getattr(failure,'resp',None),'status',None)
         return {'error':{401:'Google sign-in expired. Reconnect Sheets.',
                          403:'Google refused access. Check file sharing and the Sheets API in Google Cloud.',
                          404:'Sheet not found or not shared with the connected Google account.',
@@ -336,6 +380,8 @@ def mail(data, client=None):
         h=headers(item)
         return dict(id=item['id'],**{'from':h.get('from','')[:200]},subject=h.get('subject','')[:300] or 'No subject',
                     date=int(item.get('internalDate',0)),unread='UNREAD' in item.get('labelIds',[]))
+    if action=='mailAddress':
+        return {'address':client.users().getProfile(userId='me',fields='emailAddress').execute()['emailAddress']}
     if action=='mailList':
         query=str(data.get('target') or '')[:200] or 'in:inbox -category:promotions -category:social'
         page=messages.list(userId='me',q=query,maxResults=8).execute()
@@ -378,8 +424,14 @@ def mail(data, client=None):
     return {'sent':bool(messages.send(userId='me',body=body).execute().get('id'))}
 
 
+def unknown_method(service, method, resource, easy):
+    """Say what exists, so the next call is right."""
+    names = [*easy.COMMANDS.get(service, ()), *resource._resourceDesc.get("resources", {}), *resource._resourceDesc.get("methods", {})]
+    return {"error": f"Nothing was sent. {service} has no method {str(method)[:60]}. Available here: {', '.join(names)[:400]}."}
+
+
 def run(data):
-    if data['action'] in ('mailList','mailOpen','mailSend'):
+    if data['action'] in ('mailAddress','mailList','mailOpen','mailSend'):
         return mail(data)
     if data['action']=='sheetPreview':
         return sheet_preview(data)
@@ -459,15 +511,24 @@ def run(data):
     from googleapiclient.discovery import build
     creds = Credentials.from_authorized_user_file(path)
     resource = build(service, version, credentials=creds, static_discovery=True)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import google_easy
+    if method in google_easy.COMMANDS.get(service, ()):
+        result = google_easy.run(service, method, params, resource, lambda: build(
+            'sheets', 'v4', credentials=Credentials.from_authorized_user_file(grant('sheets')), static_discovery=True))
+        save(path, creds)
+        text = json.dumps(result, ensure_ascii=False)
+        return result if len(text) <= 10000 or method in ('fromSheet', 'likedMusic') else {'result': text[:10000], 'truncated': True}
     parts = method.split(".")
     for part in parts[:-1]:
         if part not in resource._resourceDesc.get("resources", {}):
-            raise ValueError()
+            return unknown_method(service, method, resource, google_easy)
         resource = getattr(resource, part)()
     if parts[-1] not in resource._resourceDesc.get("methods", {}):
-        raise ValueError()
+        return unknown_method(service, method, resource, google_easy)
     if any(k in params for k in ("media_body", "media_mime_type", "access_token", "oauth_token", "key")):
         raise ValueError()
+    params = request_body(resource._resourceDesc['methods'][parts[-1]], params)
     response = getattr(resource, parts[-1])(**params).execute()
     if not path.exists():
         return {'error':'Service disconnected.'}
@@ -484,6 +545,11 @@ if __name__ == "__main__":
     except Exception as error:
         reason=type(error).__name__
         result={'error':f'Account operation failed ({reason}). Check permissions and request details.'}
+        if isinstance(error,TypeError) and re.match(r'(?:Got an unexpected keyword argument|Missing required parameter|Parameter) ',str(error)):
+            # The request was malformed and never left this computer.
+            result={'error':'Nothing was sent. '+str(error)[:200]+'. Writes need every path and query parameter plus body.'}
+        if request.get('target')=='sheets' and getattr(getattr(error,'resp',None),'status',None)==400:
+            result={'error':'The Sheets API refused this. If it is an Excel file on Drive, call action open with its docs.google.com link, then action read on that tab.'}
     if request.get('action')=='connect':
         # Never record the callback, account, authorization URL or exception message.
         log_stage(result.get('error','connected'))
