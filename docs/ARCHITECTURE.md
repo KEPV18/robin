@@ -12,7 +12,7 @@ Robin تطبيق سطح مكتب لمساعد صوتي (Electron). كل شيء �
 systemd (app-robin@autostart.service, Restart=on-failure)
   └─ ~/.local/bin/robin               ← المُشغِّل: يفتح السيرفر إن لم يكن يعمل ثم يفتح النافذة
        ├─ node server.mjs              ← سيرفر محلي 127.0.0.1:17170  (الواجهة + طابور المهام + SSE)
-       │    └─ Hermes v1.0.4 "gateway run"  ← المحرّك (العقل)  127.0.0.1:8643
+       │    └─ Robin Agent "gateway run"  ← المحرّك (العقل)  127.0.0.1:8643
        │         ├─ plugins/model-providers/{claude-cli,codex-cli,opencode-cli,instinct}
        │         └─ plugins/robin_workspace  ← أداة Robin الوحيدة للسطح المكتب + hooks
        └─ Electron (desktop/electron/main.cjs)
@@ -49,7 +49,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
    - `buildContext`: ذاكرة محلية (`memory.json`) + آخر المهام + «دليل» الأدوات التي نجحت في نفس المحادثة + فهرس المهارات.
    - لو المزوّد Codex والمهمة لمساعد وكبيرة (`needsPlan`) → Codex يكتب خطة كلامية فقط (`team.plan`، كل أدواته مقفولة، 25 ث حد أقصى)، وتُلصق بالطلب (`withPlan`). المساعد نفسه يعمل على Claude Sonnet (`WORKER`).
    - `startRun` → المحرّك.
-7. **المحرّك (Hermes)** يدير حلقة النموذج والأدوات. hooks من `robin_workspace`:
+7. **المحرّك (Robin Agent)** يدير حلقة النموذج والأدوات. hooks من `robin_workspace`:
    - `pre_llm_call / begin`: لو الطلب فيه أكثر من جزء → يفرض `todo_list` أولاً.
    - `pre_tool_call / guard`: يرفض أي أداة قبل الخطة (مرتين حد أقصى حتى لا يعلق)، ويعرض الأمر في التيرمنال على الشاشة، ويطلب موافقة على كل شيء لو المزوّد Instinct.
    - `post_tool_call / plan + terminal`: يرسل الخطة وناتج الأوامر (بعد إخفاء الأسرار) للواجهة.
@@ -74,7 +74,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
   - `opencode-cli/client.py` — OpenCode؛ يلتقط أول `tools.<name>({...})` من sandbox الـ `execute` ويوقف العملية.
   - `instinct/` — بوت تيليجرام، نص فقط.
 - **الحدود**: كل عميل يكتب `agent/limits/<provider>.json`؛ `lib/limits.mjs` يجمعها لشريط الحدود (`/api/limits`)، و`desktop/electron/limits.cjs` ينبّه قبل النفاد.
-- `tools/runtime-entry.py` = نقطة دخول المحرّك: يقتل المحرّك لو مات السيرفر، يخفي الأسرار وكلمة "hermes" من السجلات، يمنع تأجيل `robin_workspace` خلف tool search، يفك قفل `unknown_execution` بعد إعادة التشغيل.
+- `tools/runtime-entry.py` = نقطة دخول المحرّك: يقتل المحرّك لو مات السيرفر، يخفي الأسرار واسم المحرّك الأصلي من السجلات، يمنع تأجيل `robin_workspace` خلف tool search، يفك قفل `unknown_execution` بعد إعادة التشغيل.
 
 ---
 

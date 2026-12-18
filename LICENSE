@@ -1,21 +1,47 @@
-MIT License
+Robin Personal Use License
+Version 1.0
 
-Copyright (c) 2026 Ahmed Khaled
+Copyright (c) 2026 Ahmed Khaled. All rights reserved except as granted below.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Who may use it
+   A natural person (an individual) may use, copy, run, study and change this
+   software, and share copies or changed copies, for their own personal,
+   non-commercial purposes, free of charge, under the conditions below.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+2. What is not allowed without a written licence
+   The following need a separate written licence from the copyright holder:
+   a. any use by, for, or on behalf of a company, business, firm, government
+      body or any other organisation, whether or not it is for profit;
+   b. any commercial use, including selling the software, offering it as a
+      service, using it to provide paid work, or building it into a product;
+   c. using the software, or a changed copy, inside an organisation's systems
+      or for its employees or customers.
+   Using the software in any of these ways without a written licence is a
+   breach of this licence and of the copyright holder's rights, and may lead
+   to legal action.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+3. Conditions
+   a. Every copy, and every changed copy, must keep this licence text and the
+      copyright line above.
+   b. A changed copy must say plainly that it was changed, and is shared under
+      this same licence only.
+   c. You may not remove or hide the copyright holder's name from the software
+      or its documentation.
+
+4. Parts made by others
+   Some files are derived from, or depend on, other people's work and stay
+   under their own licences. These are listed in NOTICE and in docs/licenses.
+   Nothing in this licence limits the rights those licences give you for
+   those parts.
+
+5. Asking for a licence
+   For a company or commercial licence, contact the copyright holder through
+   https://github.com/KEPV18.
+
+6. No warranty
+   The software is provided "as is", without any warranty of any kind. The
+   copyright holder is not liable for any claim, damage or other liability
+   arising from the software or its use.
+
+7. Ending
+   If you break this licence, your rights under it end automatically.
