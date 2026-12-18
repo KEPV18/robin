@@ -64,12 +64,38 @@ if sys.argv[1:] == ["--robin-catalog"]:
         ))
     print(json.dumps({"providers": catalog}))
 else:
+    # Robin's server reads config.yaml as JSON, which is also valid YAML. The engine writes plain YAML when
+    # the owner picks "Always allow", and every later request failed on it.
+    from hermes_cli import config as settings
+    write_settings = settings.save_config
+
+    def save_config(*args, **kwargs):
+        import json
+        from hermes_yaml import safe_load
+        result = write_settings(*args, **kwargs)
+        path = Path(settings.get_config_path())
+        fresh = path.with_name(path.name + ".robin")
+        try:
+            text = json.dumps(safe_load(path.read_text("utf-8")), ensure_ascii=False) + "\n"
+            with open(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+                file.write(text)
+            os.replace(fresh, path)
+        except (OSError, TypeError, ValueError):
+            fresh.unlink(missing_ok=True)
+        return result
+
+    settings.save_config = save_config
     from hermes_cli.main import main
     if sys.argv[1:3] == ["gateway", "run"]:
         # Robin shows one answer per request. A helper's late result would be saved but never shown,
         # so helpers finish inside the request that started them.
         from gateway import session_context
         session_context.session_history_delivery_supported = lambda: False
+        # Robin's own desktop tool is used all day. Behind the engine's tool search it costs two more
+        # steps, and small models get lost in them.
+        from tools import deferral
+        deferrable = deferral.is_deferrable_tool_name
+        deferral.is_deferrable_tool_name = lambda name, *rest: name != "robin_workspace" and deferrable(name, *rest)
         # Robin already tells the owner when a restart cut a request off, and it has no "discard" button.
         # Without this the whole conversation stays locked with "unknown_execution".
         from gateway import session_unattended_unknown as lost

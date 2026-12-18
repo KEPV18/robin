@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import workspace from '../desktop/electron/workspace.cjs';
-const {destination,bounds,navigation,Permissions,describe}=workspace;
+const {destination,bounds,navigation,Permissions,describe,statusBoard}=workspace;
 test('spoken controls are local and never interpret consent as a navigation action',()=>{
   for(const [text,expected] of [
     ['Go back to Robin.','home'],['Show browser','browser'],['Switch to the next tab','next'],
@@ -134,4 +134,24 @@ test('Google Sheets viewer uses the exact secure origin, document ID and workshe
   assert.deepEqual(sheetLink('https://docs.google.com/spreadsheets/u/1/d/'+key+'/edit?gid=0'),{key,gid:'0'});
   for(const prefix of ['http://docs.google.com','https://docs.google.com.fake.test','https://user@docs.google.com'])
     assert.equal(sheetLink(prefix+'/spreadsheets/d/'+key+'/edit'),null);
+});
+
+test('a Gmail link opens the message itself on the connected account',()=>{
+  const {gmailLink}=workspace;
+  const id='1a27d320821a49f7';
+  assert.equal(gmailLink('https://mail.google.com/mail/u/0/#inbox/'+id,'me@example.com'),'https://mail.google.com/mail/?authuser=me%40example.com#all/'+id);
+  assert.equal(gmailLink('https://mail.google.com/mail/u/1/#inbox/'+id),'https://mail.google.com/mail/u/1/#all/'+id);
+  assert.equal(gmailLink('https://mail.google.com'),'https://mail.google.com/mail/');
+  for(const other of ['https://mail.google.com.evil.test/','http://mail.google.com/','https://workspace.google.com/gmail/','nope'])assert.equal(gmailLink(other),null);
+});
+test('status panels accept only plain, limited text',()=>{
+  const board=statusBoard(JSON.stringify({title:'Tasks',groups:[
+    {label:'Accepted',tone:'done',items:['a1',{name:'b2',note:'x'.repeat(200)},{note:'nameless'},null]},
+    {label:'Odd',tone:'url(x)',items:Array(90).fill('n')},{items:['no label']}]}));
+  assert.equal(board.groups.length,2);
+  assert.deepEqual(board.groups[0].items.map(i=>i.name),['a1','b2']);
+  assert.equal(board.groups[0].items[1].note.length,80);
+  assert.equal(board.groups[1].tone,'neutral');
+  assert.equal(board.groups[1].items.length,60);
+  for(const bad of ['{','[]','{"groups":[]}',undefined])assert.equal(statusBoard(bad),null);
 });

@@ -1,0 +1,15 @@
+Robin Agent
+
+This product includes software derived from Cindy
+(https://github.com/makecindy/cindy), Copyright 2026 XD Inc.,
+licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0).
+
+Changed and ported to Python for Robin:
+- desktop/electron/voiceprint.py, from packages/voice-input-core
+  (SpeakerGate.ts, speakerEnrollment.ts, speaker-onnx/kaldiFbank.ts)
+- desktop/electron/dictionary.py, from packages/voice-input-core
+  (asrHints.ts, dictionaryFuzzyMatch.ts)
+
+The voice model 3D-Speaker CAM++ is downloaded on first use from the
+k2-fsa/sherpa-onnx project and is not part of this repository.

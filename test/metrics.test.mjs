@@ -24,3 +24,17 @@ test('metrics cache coalesces concurrent polls, reuses fresh samples and recover
   assert.deepEqual(await flaky(),{sampledAt:7});
   assert.equal(failures,2);
 });
+
+test('heat is announced once, then only when it climbs or lasts',async()=>{
+  const {heatWatch}=(await import('../desktop/electron/heat.cjs')).default;
+  const said=[];
+  const watch=heatWatch(m=>said.push(m.text));
+  const at=(gpu,now,cpu=60)=>watch({gpu:{temp:gpu},cpuTemp:cpu,thermalLimit:{gpu:82,cpu:85}},'brave',now);
+  at(95,0);assert.equal(said.length,0);
+  at(95,1000);assert.match(said[0],/GPU 1 is at 95 degrees, Boss\. brave/);
+  at(95,2000);at(96,3000);assert.equal(said.length,1);
+  at(95,700000);assert.equal(said.length,2);
+  at(60,710000);at(84,720000);at(84,730000);assert.equal(said.length,3);
+  at(null,740000,90);at(null,750000,90);assert.equal(said.length,3);
+  at(null,760000,96);at(null,770000,96);assert.match(said[3],/processor is at 96/);
+});

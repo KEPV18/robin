@@ -93,6 +93,79 @@
     return 'google';
   }
   function googleSetup(text){return Boolean(accountIntent(text));}
+  // Words that only make sense together with what is being done now: a yes, a no, a correction, a short remark.
+  function followsUp(text){
+    const v=text.trim().toLowerCase().replace(/^(?:(?:hey|hi|يا)[, ]+)?(?:robin|روبن)[,،.! ]+/,'');
+    return /^(?:yes|yeah|yep|no|nope|ok|okay|sure|wait|hold on|actually|instead|i mean|i said|i meant|not|never ?mind|cancel|stop|continue|go on|go ahead|do it|do that|that'?s|the (?:first|second|other|last) one)\b|^(?:اه|آه|ايوه|أيوه|ايوة|لا|لأ|استن[ىي]|قصدي|أقصد|بدل|مش|كمل|كملي|خلاص|تمام|ماشي|الغي|وقف)(?=[\s.,،!؟]|$)/.test(v)
+      ||v.split(/\s+/).length<3;
+  }
+  const polite=/^(?:(?:so|well|okay|ok|and|now|then|hey|hi|please|also|يا|طيب|طب)[, ]+|(?:robin|روبن)[,،. ]+|(?:can|could|would|will) you (?:please |just )?|i(?:'d| would)? (?:just )?(?:like|want|need|wanted|ask(?:ed)?)(?: for)? you to |i(?:'d| would)? (?:just )?ask you to |ممكن |عايزك |عاوزك |لو سمحت )+/i;
+  // A job with something to do or look up goes to a helper. Talk, quick questions and opening things stay with Robin.
+  function isWork(text){
+    const v=text.trim().replace(/[\n\r]+/g,' ').replace(polite,'').toLowerCase();
+    return /^(?:delete|remove|uninstall|install|download|update|upgrade|clean|empty|move|copy|rename|organi[sz]e|create|make|build|write|draft|reply|respond|send|message|text|inform|check|find|search|look (?:up|for|into)|research|compare|summari[sz]e|review|read|analy[sz]e|audit|run|schedule|fix|repair|save|add|change|edit|assign|reassign|fill|get|fetch|collect|prepare|convert|export|upload|translate|test|scan|monitor|finish|handle|do|go (?:to|through)|tell (?!me\b|us\b)\w+)\b/.test(v)
+      ||/^(?:[إا]?مسح|[إا]?حذف|شيل|ثبت|نزل|حدث|نضف|فضي|انقل|[إا]نسخ|رتب|[إا]عمل|[إا]كتب|رد|[إا]بعت|بلغ|شوف|راجع|دور|[إا]بحث|قارن|لخص|[إا]قر|حلل|جدول|صلح|[إا]حفظ|ضيف|غير|عدل|جهز|حول|ترجم|جرب|كمل|هات|جيب|[إا]جمع)/.test(v);
+  }
+  // Short orders about one message, song or page. Robin does these without a helper whenever nothing else is going on.
+  function ownHands(text){
+    const v=text.trim().replace(/[\n\r]+/g,' ').replace(polite,'').toLowerCase();
+    if(v.split(/\s+/).length>60||/\b(?:everyone|everybody|all of them|each of|spreadsheet|sheet|list of|e-?mails?|gmail)\b|كلهم|لكل |الشيت|ميل/.test(v))return false;
+    return /^(?:send|message|text|tell (?!me\b|us\b)\w+|reply|respond|react|write (?:to|back)|let \w+ know|ask \w+)\b|whats ?app|^(?:[إا]?بعت|[إا]رسل|رد |بلغ|قول ل|كلم )|واتس/.test(v);
+  }
+  // "Send it", "and tell her too": short words about what was just talked about.
+  function refersBack(text){
+    const words=text.trim().replace(polite,'').split(/\s+/);
+    // A longer job names its own people: "reply to Sara and tell her …" is a job of its own.
+    return words.length<=(isWork(text)?5:9)&&/\b(?:it|that|this|them|him|her|those|these|same|again|too|also)\b|(?:^|\s)(?:ده|دي|دول|تاني|كمان|برضه|نفس)(?=\s|$)/i.test(text);
+  }
+  // Instinct works on its own computer. Only its name sends something there.
+  function instinctOrder(text){
+    const v=text.trim().replace(/^(?:(?:hey|so|okay|ok|please),? )*(?:robin,? )?(?:(?:can|could|would) you |please )*/i,'').replace(/^(?:يا )?روبن[،, ]+/,'');
+    const m=/^(?:ask|tell|let|have|get|make|give|send)(?: this| that| it)?(?: to)? (?:instinct|instnict|instincts)\b[,: ]*(?:to )?([\s\S]+)$/i.exec(v)
+      ||/^(?:خلي|خل|قول|قولي|اطلب من|اسال|اسأل|ابعت|ادي|كلم)\s+(?:ل|لـ)?\s*(?:انستكت|انستينكت|انستنكت|instinct)[،,: ]+([\s\S]+)$/i.exec(v);
+    return m&&m[1].trim().length>2?m[1].trim():null;
+  }
+  // Questions to the manager about the helpers.
+  function teamIntent(text,names){
+    const v=text.trim().toLowerCase().replace(/[.!?؟،,]+/g,' ').replace(/\s+/g,' ').trim().replace(/^(?:hey |so )?robin /,'');
+    const name=names.find(n=>new RegExp('\\b'+n+'\\b','i').test(v));
+    if(/^(?:stop|cancel|end|وقف|الغي)\b/.test(v)&&(name||/\b(?:all|everyone|everything|the team)\b/.test(v)))return {kind:'stop',name};
+    if(/^(?:what|how|where|is|any|give me|tell me)\b/.test(v)&&(name&&v.split(' ').length<=9||/\b(?:team|helpers|everyone|your agents|the agents)\b/.test(v))||/^(?:how(?: is|'s) it going|any (?:news|updates?)|status(?: report)?|report|وصلتوا لفين|وصلت لفين|الاخبار ايه|الفريق (?:عامل|بيعمل) ايه)$/.test(v))return {kind:'status',name};
+    return name?{kind:'tell',name}:null;
+  }
+  // Simple music orders are answered at once, without a model.
+  // playing: a song is on now, so short words such as "pause" or "change it" are about it.
+  // People call, repeat and correct themselves: "Robin, hi. Just change the track, change the music, please."
+  // Every part must be the same music order; one part about anything else makes it a normal request.
+  function musicIntent(text,playing=false){
+    const whole=musicOrder(text,playing);
+    if(whole)return whole;
+    const parts=text.split(/[.!?؟،,]+/).map(p=>p.trim()).filter(p=>p&&!/^(?:(?:hey|hi|hello|okay|ok|so|yes|yeah|no|please|well|now|يا|طيب|ايوه)? ?(?:robin|روبن)?)$/i.test(p));
+    const found=parts.map(p=>musicOrder(p,playing)),first=found[0];
+    return first&&found.every(f=>f&&JSON.stringify(f)===JSON.stringify(first))?first:null;
+  }
+  function musicOrder(text,playing=false){
+    const v=text.trim().toLowerCase().replace(/[.!?؟،,]+/g,' ').replace(/\s+/g,' ').trim()
+      .replace(/^(?:(?:so|okay|ok|and|يا) )?(?:(?:hey|hi|يا) )?(?:robin|روبن) /,'').replace(/^(?:(?:can|could|would) you |please |just |so |now |i (?:just )?want (?:you )?to |i was telling you to |ممكن )+/,'').replace(/(?: (?:please|for me|right now|now|robin|لو سمحت|دلوقتي|يا روبن))+$/,'').replace(/ now (?=on )/,' ');
+    let m;
+    if(playing){
+      if(/^(?:pause|stop|end|mute|shut off|وقفي?|اقفلي?)(?: (?:it|that|this|playing))?$/.test(v))return {method:'pause'};
+      if(/^(?:skip|next|change|switch)(?: (?:it|this|that|one|this one|that one))?$|^غيري?(?:ها)?$/.test(v))return {method:'next'};
+      if(/^previous(?: one)?$/.test(v))return {method:'previous'};
+    }
+    if(/^(?:change|switch|skip) (?:the |this |that )?(?:song|track|music)$|^(?:play )?(?:another|a different) (?:song|track|one)$|^play something else$|^غيري? (?:الاغنية|الأغنية|المزيكا)$/.test(v))return {method:'next'};
+    if(/^(?:play|resume|unpause|start) (?:it|the song|the music) again$|^(?:turn|put) (?:the )?music (?:back )?on$/.test(v))return {method:'resume'};
+    if(/^(?:turn (?:the )?music off)$/.test(v))return {method:'stop'};
+    if((m=/^(?:turn |make )?(?:(?:the )?(music|volume|song)|(it))? ?(up|down|louder|quieter|lower)(?: a (?:bit|little))?$/.exec(v)||/^(?:turn )()()(up|down) (?:the )?(?:music|volume|song)$/.exec(v)||/^()()(lower|raise) (?:the )?(?:music|volume|song)$/.exec(v)||/^()()(وطي|علي) (?:الصوت|المزيكا|الاغنية|الأغنية)$/.exec(v))&&(playing||m[1]))return {method:'volume',step:/^(?:up|louder|raise|علي)$/.test(m[3])?20:-20};
+    if(/^(?:play|start|put on|turn on|شغلي?|شغللي|شغليلي) (?:me )?(?:some |the |my |any )*(?:music|songs?|liked songs|liked music|favou?rite songs|songs (?:that )?i like[d]?|music (?:that )?i like[d]?|مزيكا|اغاني|أغاني|موسيقى|موسيقي|المزيكا|الاغاني|الأغاني)(?: (?:(?:that )?i (?:already )?liked?|from (?:my )?(?:youtube music|likes)|on youtube music|اللي (?:انا )?(?:عاملها|عاملهم) لايك|من يوتيوب ميوزك))*$/.test(v))return {method:'liked'};
+    if(/^(?:surprise me(?: with (?:a |some )?(?:song|music|songs))?|(?:play|start) (?:me )?(?:something|anything|a song|some songs|music) (?:random|new|different|i (?:don't|do not|haven't) (?:know|like|liked|heard))|(?:play|start) (?:me )?(?:a |some )?(?:random|new|different) (?:song|songs|music)|شغلي? (?:حاجة|اغنية|أغنية|اغاني|أغاني|مزيكا) (?:عشوائي|عشوائية|جديدة|جديده|مختلفة|جديد))$/.test(v))return {method:'surprise'};
+    if(/^(?:pause|stop|end|close|finish|turn off|وقفي?|اقفلي?|سكتي?) (?:the |this )?(?:music|song|المزيكا|الاغنية|الأغنية|الاغاني|الموسيقى)$/.test(v))return {method:/^(?:turn off|end|close|finish|اقفل)/.test(v)?'stop':'pause'};
+    if(/^(?:resume|continue|unpause|كملي?) (?:the |playing )?(?:music|song|المزيكا|الاغنية|الأغنية|الاغاني)$/.test(v))return {method:'resume'};
+    if(/^(?:(?:play |go to )?(?:the )?next (?:song|track|one)|play (?:the )?next|skip(?: (?:this|the))? (?:song|track)|(?:الاغنية |الأغنية )(?:اللي بعدها|الجاية|التالية))$/.test(v))return {method:'next'};
+    if(/^(?:(?:play |go to )?(?:the )?(?:previous|last) (?:song|track)|(?:الاغنية |الأغنية )(?:اللي قبلها|السابقة))$/.test(v))return {method:'previous'};
+    if(m=/^(?:set )?(?:the )?music (?:volume )?(?:to|at) (\d{1,3})(?: percent| %|%)?$/.exec(v))return +m[1]<=100?{method:'volume',target:+m[1]}:null;
+    return null;
+  }
   function chatIntent(text){
     const v=text.toLowerCase().trim().replace(/[.!?؟،]+$/,'').replace(/^(?:please |can you |could you |ممكن )/,'');
     if(/^(?:(?:open|start|create) (?:a )?)?new (?:chat|session|conversation)$|^(?:(?:ابد[أاي]|افتح|اعمل)ي? )?(?:شات جديد|سيشن جديد[هة]?|محادثة جديدة|جلسة جديدة)$/.test(v))return 'new';
@@ -119,5 +192,5 @@
       return now.toLocaleDateString(arabic?'ar-EG':'en-US',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
     return null;
   }
-  root.robinAssistant={instant,chatIntent,accountIntent,googleSetup,duration,requestKind,greeting,followup,checklist};
+  root.robinAssistant={instant,followsUp,isWork,ownHands,refersBack,teamIntent,instinctOrder,musicIntent,chatIntent,accountIntent,googleSetup,duration,requestKind,greeting,followup,checklist};
 })(globalThis);

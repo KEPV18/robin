@@ -45,6 +45,8 @@ mkdir -p "$profile/plugins/robin_workspace"
 cp -p "$app"/desktop/robin_workspace/{__init__.py,plugin.yaml} "$profile/plugins/robin_workspace/"
 mkdir -p "$profile/plugins/model-providers/claude-cli"
 cp -p "$app"/desktop/providers/claude-cli/{__init__.py,client.py,plugin.yaml} "$profile/plugins/model-providers/claude-cli/"
+mkdir -p "$profile/plugins/model-providers/codex-cli"
+cp -p "$app"/desktop/providers/codex-cli/{__init__.py,client.py,base.py,plugin.yaml} "$profile/plugins/model-providers/codex-cli/"
 mkdir -p "$profile/plugins/model-providers/opencode-cli"
 cp -p "$app"/desktop/providers/opencode-cli/{__init__.py,client.py,plugin.yaml} "$profile/plugins/model-providers/opencode-cli/"
 node --input-type=module - "$profile" "$engine/run" "$app/SOUL.md" <<'JS'
@@ -60,6 +62,7 @@ for (const [name, value] of [
     fallback_providers: [],
     gateway: { multiplex_profiles: false, platforms: { api_server: { enabled: true } } },
     agent: { max_turns: 60 },
+    compression: { threshold_tokens: 90000 },
     delegation: { fallback_providers: [] },
     memory: { memory_enabled: true, user_profile_enabled: true },
     approvals: { mode: 'manual' },

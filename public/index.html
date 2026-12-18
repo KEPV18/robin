@@ -3,245 +3,188 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>R.O.B.I.N. // Singularity V3</title>
-  <link rel="icon" href="data:," />
+  <title>Robin</title>
+  <link rel="icon" href="/robin.svg" type="image/svg+xml" />
   
   <style>
-
-
-    :root {
-      --bg-void: #030108;
-    }
-
-    * {
-      box-sizing: border-box;
-      user-select: none;
-    }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      background-color: var(--bg-void);
-      color: #e9d5ff;
-      font-family: 'Inter', sans-serif;
-      overflow: hidden;
-    }
-
-    .font-mono-precision {
-      font-family: 'JetBrains Mono', monospace;
-    }
-
-    .void-backdrop {
-      position: fixed;
-      inset: 0;
-      background:
-        radial-gradient(circle at 50% 46%, rgba(126, 34, 206, 0.14) 0%, rgba(59, 7, 100, 0.06) 38%, rgba(3, 1, 8, 1) 76%);
-      pointer-events: none;
-      z-index: 0;
-      transition: opacity 0.6s ease;
-    }
-
-    body.eclipse-active .void-backdrop {
-      opacity: 0.25;
-    }
-
-    .micro-weave {
-      position: fixed;
-      inset: 0;
-      background-image:
-        radial-gradient(rgba(216, 180, 254, 0.03) 1px, transparent 0);
-      background-size: 24px 24px;
-      pointer-events: none;
-      z-index: 1;
-      opacity: 0.65;
-    }
-
-    #orbCanvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-      cursor: pointer;
-      position: relative;
-      z-index: 2;
-    }
-
-    /* Subtle Top Micro-Alert, Wake Word Badge & Eclipse Toggle */
-    .hud-top-bar {
-      position: fixed;
-      top: 18px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 10;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 8px;
-      pointer-events: none;
-      width: min(94vw, 520px);
-    }
-
-    .top-pills-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      pointer-events: auto;
-    }
-
-    .wake-badge {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 4px 12px;
-      border-radius: 999px;
-      background: rgba(12, 6, 24, 0.45);
-      border: 1px solid rgba(192, 132, 252, 0.18);
-      backdrop-filter: blur(8px);
-      transition: opacity 0.5s ease;
-    }
-
-    body.eclipse-active .wake-badge {
-      opacity: 0.35;
-    }
-
-    .eclipse-btn {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      padding: 4px 11px;
-      border-radius: 999px;
-      background: rgba(12, 6, 24, 0.5);
-      border: 1px solid rgba(192, 132, 252, 0.22);
-      color: rgba(233, 213, 255, 0.78);
-      backdrop-filter: blur(8px);
-      cursor: pointer;
-      transition: all 0.3s ease;
-    }
-
-    .eclipse-btn:hover {
-      border-color: rgba(232, 121, 249, 0.55);
-      color: #ffffff;
-    }
-
-    .eclipse-btn.active {
-      background: rgba(88, 28, 135, 0.35);
-      border-color: rgba(216, 180, 254, 0.5);
-      color: #f5d0fe;
-    }
-
-    .micro-alert {
-      padding: 5px 14px;
-      border-radius: 999px;
-      background: rgba(24, 10, 28, 0.72);
-      border: 1px solid rgba(251, 146, 60, 0.42);
-      color: #fed7aa;
-      backdrop-filter: blur(10px);
-      box-shadow: 0 0 18px rgba(251, 146, 60, 0.18);
-      opacity: 0;
-      transform: translateY(-6px);
-      transition: opacity 0.4s ease, transform 0.4s ease;
-    }
-
-    .micro-alert.visible {
-      opacity: 1;
-      transform: translateY(0);
-    }
-
-    .hud-whisper-wrap {
-      position: fixed;
-      bottom: 22px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 10;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-      width: min(92vw, 560px);
-      pointer-events: none;
-      transition: opacity 0.5s ease;
-    }
-
-    body.eclipse-active .hud-whisper-wrap {
-      opacity: 0.35;
-    }
-    /* Singularity: only the core, two original pills and status stay visible. */
-    :root{--ink:#f1e8ff;--muted:#a899bd;--edge:rgba(198,162,255,.26);--accent:#c8a5ff}
-    body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#030108;color:var(--ink)}
-    .void-backdrop{background:radial-gradient(ellipse at 50% 44%,#160a28 0%,#080410 38%,#030108 76%)}
-    .micro-weave{opacity:.28;background-size:28px 28px}
-    .hud-top-bar{top:22px;width:min(96vw,620px)}
-    .hud-top-bar,.hud-whisper-wrap{font:10px ui-monospace,'Cascadia Mono',Consolas,monospace;letter-spacing:1.5px;text-align:center}
-    .top-pills-row{gap:10px}.wake-badge,.eclipse-btn{font:inherit;letter-spacing:1.3px;padding:7px 13px;color:#cdbddd;background:#0b0615b0;border:1px solid #aa83eb33;border-radius:99px;cursor:pointer}
-    .wake-badge span:first-child{display:block;width:5px;height:5px;border-radius:50%;background:#9b84c4;box-shadow:0 0 8px #bb8aff77}.wake-badge:hover,.eclipse-btn:hover{color:#fff;border-color:#c5a0ff88}.wake-badge:focus-visible,.eclipse-btn:focus-visible,#orbCanvas:focus-visible{outline:1px solid #cba9ff;outline-offset:4px}
-    .micro-alert{font:inherit;letter-spacing:1px}.hud-whisper-wrap{bottom:26px;gap:9px;width:min(94vw,720px)}
-    #statusWhisper{color:#d9c8ec;line-height:1.5;max-width:100%;overflow-wrap:anywhere}.status-track{display:flex;align-items:center;gap:9px;color:#8f7ca9;font-size:9px;letter-spacing:2px}.status-track::before,.status-track::after{content:'';width:30px;height:1px;background:linear-gradient(90deg,transparent,#9f7bc45e)}.status-track::after{transform:rotate(180deg)}
-    #transcript{font:13px system-ui,sans-serif;color:#e5d8f6;max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.5;user-select:text}#transcript:empty{display:none}
-    #hologram{position:fixed;z-index:20;top:50%;right:24px;width:min(318px,calc(100vw - 32px));max-height:78vh;overflow:auto;transform:translateY(-50%);background:linear-gradient(135deg,rgba(26,14,44,.97),rgba(8,5,17,.97) 72%);border:1px solid var(--edge);border-top-color:#c3a0ff80;border-radius:3px 16px 3px 16px;padding:19px;box-shadow:0 22px 75px #0009,0 0 30px #7131c71c,inset 0 1px 14px #b186ff09;backdrop-filter:blur(20px);font:13px system-ui,sans-serif;animation:materialize .28s cubic-bezier(.2,.8,.2,1);user-select:text;scrollbar-width:thin;scrollbar-color:#76549e #11091e}
-    @keyframes materialize{from{opacity:0;transform:translateY(-50%) translateX(-16px) scale(.97);clip-path:inset(0 65% 0 0)}to{opacity:1;transform:translateY(-50%);clip-path:inset(0)}}
-    #hologram[data-side=left]{right:auto;left:24px}#hologram:before{content:'';position:absolute;left:0;top:0;width:50px;height:2px;background:#d2b3ff;box-shadow:0 0 12px #c79fff}
-    #hologram header{display:flex;align-items:flex-start;gap:8px;margin-bottom:16px;padding-bottom:15px;border-bottom:1px solid #bca0f329}#hologram header>div{flex:1;min-width:0}.eyebrow{font:9px ui-monospace,monospace;letter-spacing:1.7px;color:#ac91d0;margin-bottom:7px}#panelTitle{display:block;font-size:19px;letter-spacing:.3px;font-weight:500;line-height:1.2;color:#f1e5ff}#panelContent{display:grid;gap:7px}#panelNotice{margin-top:14px;color:#a999bd;font-size:11px;line-height:1.55;overflow-wrap:anywhere}#panelNotice:empty{display:none}
-    #hologram .result.unread{border-left:2px solid #f0abfc}#hologram .result.unread>summary{color:#fff;font-weight:600}#hologram .result.unread>summary::before{content:'● ';color:#f0abfc}
-    #hologram button,#hologram select,#hologram a.action{font:inherit;color:#eee5fc;background:#ad83ed0b;border:1px solid #b18ce327;border-radius:5px;padding:10px 11px;cursor:pointer;text-decoration:none;text-align:left;transition:background .15s,border-color .15s;line-height:1.35}#hologram button:hover,#hologram button:focus-visible,#hologram a.action:hover{border-color:#c09aff9c;background:#ab83eb20;outline:none}#hologram button.primary{background:#ac7deb24;border-color:#c59bff7d}#hologram button.danger{color:#ffc8ce;border-color:#ff8e9c55}#hologram button.module{display:flex;align-items:center;justify-content:space-between;gap:12px}#hologram button.module::after{content:'›';color:#b899de;font-size:17px;line-height:1}#hologram button:disabled{opacity:.4;cursor:default}#hologram #closePanel,#hologram #backPanel{padding:4px 9px;font-size:18px;line-height:1;border:0;background:transparent;color:#c7b5e1}#hologram p{margin:0;color:#c9bbd8;font-size:12px;line-height:1.6}#hologram label{font-size:12px;line-height:1.5;color:#cbbcdc}#hologram select{width:100%;margin:4px 0;background:#170e26}#hologram input{accent-color:#ba94f2}#hologram input[type=range]{width:100%}.setting{padding:8px 0;border-bottom:1px solid #aa8bd51b}.check{display:flex;align-items:flex-start;gap:8px}.check input{margin-top:3px;flex-shrink:0}.metricrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}.metricbox{border:1px solid #b99be72b;padding:12px 10px;border-radius:5px;background:#b78de909}.metricbox small{display:block;font:9px monospace;letter-spacing:1px;color:#b6a2d1}.metricbox strong{display:block;font:26px ui-monospace,monospace;color:#e3caff;margin-top:7px;letter-spacing:-1px}.graph{width:100%;height:88px;display:block;margin-top:8px}.tagline{font:9px ui-monospace,monospace;color:#b9a2db;letter-spacing:1.2px}.timeline{padding:9px 0 9px 12px;border-left:1px solid #aa7ce17a;color:#d0c3df;font-size:12px;line-height:1.5}.timeline small{display:block;color:#9987b2;font:9px monospace;margin-bottom:3px}.result{white-space:pre-wrap;overflow-wrap:anywhere;color:#e1d1f5;font:12px/1.65 system-ui,sans-serif;border-left:2px solid #ba94f2;padding:8px 10px;background:#c08bff08}.two{display:flex;gap:7px}.two>*{flex:1}#hologram progress{width:100%;height:6px;accent-color:#b68ce9}#hologram .state-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:9px;background:var(--dot);box-shadow:0 0 8px var(--dot)}[hidden]{display:none!important}
-    @media(max-width:950px){#hologram,#hologram[data-side=left]{top:auto;bottom:72px;left:50%;right:auto;transform:translateX(-50%);max-height:58vh;width:min(350px,calc(100vw - 24px));animation:none}.hud-whisper-wrap{bottom:16px}.hud-top-bar{top:14px}}
-    @media(max-width:450px){.top-pills-row{gap:6px}.wake-badge,.eclipse-btn{font-size:8px;letter-spacing:.8px;padding:7px 9px}.hud-whisper-wrap{font-size:9px}.status-track{font-size:8px;letter-spacing:1px}}
-    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+    #hologram{position:fixed;z-index:20;top:50%;right:24px;width:min(318px,calc(100vw - 32px));max-height:78vh;overflow:auto;transform:translateY(-50%);background:linear-gradient(135deg,rgba(29, 29, 30,.97),rgba(18, 18, 18,.97) 72%);border:1px solid var(--edge);border-top-color:#d9dce180;border-radius:3px 16px 3px 16px;padding:19px;box-shadow:0 22px 75px #0009,0 0 30px #57585a1c,inset 0 1px 14px #cdcfd409;backdrop-filter:blur(20px);font:13px system-ui,sans-serif;animation:materialize .28s cubic-bezier(.2,.8,.2,1);user-select:text;scrollbar-width:thin;scrollbar-color:#757679 #1b1c1c}
+    #hologram[data-side=left]{right:auto;left:24px}#hologram:before{content:'';position:absolute;left:0;top:0;width:50px;height:2px;background:#e2e4ea;box-shadow:0 0 12px #d8dbe0}
+    #hologram header{display:flex;align-items:flex-start;gap:8px;margin-bottom:16px;padding-bottom:15px;border-bottom:1px solid #d4d6db29}#hologram header>div{flex:1;min-width:0}.eyebrow{font:9px ui-monospace,monospace;letter-spacing:1.7px;color:#abadb2;margin-bottom:7px}#panelTitle{display:block;font-size:19px;letter-spacing:.3px;font-weight:500;line-height:1.2;color:#eaecf2}#panelContent{display:grid;gap:7px}#panelNotice{margin-top:14px;color:#a7a9ad;font-size:11px;line-height:1.55;overflow-wrap:anywhere}#panelNotice:empty{display:none}
+    #hologram .result.unread{border-left:2px solid #d8dbe0}#hologram .result.unread>summary{color:#fff;font-weight:600}#hologram .result.unread>summary::before{content:'● ';color:#d8dbe0}
+    #hologram button,#hologram select,#hologram a.action{font:inherit;color:#eaecf2;background:#c2c4c90b;border:1px solid #c1c3c727;border-radius:5px;padding:10px 11px;cursor:pointer;text-decoration:none;text-align:left;transition:background .15s,border-color .15s;line-height:1.35}#hologram button:hover,#hologram button:focus-visible,#hologram a.action:hover{border-color:#d6d8de9c;background:#c1c3c820;outline:none}#hologram button.primary{background:#bdbfc424;border-color:#d6d9de7d}#hologram button.danger{color:#ffc8ce;border-color:#ff8e9c55}#hologram button.module{display:flex;align-items:center;justify-content:space-between;gap:12px}#hologram button.module::after{content:'›';color:#c4c6cb;font-size:17px;line-height:1}#hologram button:disabled{opacity:.4;cursor:default}#hologram #closePanel,#hologram #backPanel{padding:4px 9px;font-size:18px;line-height:1;border:0;background:transparent;color:#c6c8cd}#hologram p{margin:0;color:#c5c7cc;font-size:12px;line-height:1.6}#hologram label{font-size:12px;line-height:1.5;color:#c7c9ce}#hologram select{width:100%;margin:4px 0;background:#212122}#hologram input{accent-color:#ccced3}#hologram input[type=range]{width:100%}.setting{padding:8px 0;border-bottom:1px solid #abadb11b}.check{display:flex;align-items:flex-start;gap:8px}.check input{margin-top:3px;flex-shrink:0}.metricrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}.metricbox{border:1px solid #cbcdd22b;padding:12px 10px;border-radius:5px;background:#c3c5ca09}.metricbox small{display:block;font:9px monospace;letter-spacing:1px;color:#b4b6bb}.metricbox strong{display:block;font:26px ui-monospace,monospace;color:#eaecf2;margin-top:7px;letter-spacing:-1px}.graph{width:100%;height:88px;display:block;margin-top:8px}.tagline{font:9px ui-monospace,monospace;color:#b9bbc0;letter-spacing:1.2px}.timeline{padding:9px 0 9px 12px;border-left:1px solid #b7b9be7a;color:#ccced3;font-size:12px;line-height:1.5}.timeline small{display:block;color:#989a9d;font:9px monospace;margin-bottom:3px}.result{white-space:pre-wrap;overflow-wrap:anywhere;color:#eaecf2;font:12px/1.65 system-ui,sans-serif;border-left:2px solid #ccced3;padding:8px 10px;background:#cdcfd408}.two{display:flex;gap:7px}.two>*{flex:1}#hologram progress{width:100%;height:6px;accent-color:#c3c5ca}#hologram .state-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:9px;background:var(--dot);box-shadow:0 0 8px var(--dot)}[hidden]{display:none!important}
   </style>
   <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="/canvas.css">
+  <link rel="stylesheet" href="/companion.css">
 </head>
-<body>
-  <div class="void-backdrop"></div>
-  <div class="micro-weave"></div>
+<body data-mode="idle">
+  <div class="desktop" id="desktop">
+    <canvas id="orbCanvas" tabindex="-1" aria-hidden="true"></canvas>
 
-  <!-- Top Wake-Word, Eclipse Toggle & Smart Micro-Alert -->
-  <div class="hud-top-bar">
-    <div class="top-pills-row">
-      <button type="button" id="micToggle" class="eclipse-btn" hidden aria-label="Toggle microphone">MIC</button>
-      <button type="button" id="wakeBadge" class="wake-badge" title="Voice settings">
-        <span></span>
-        <span role="status">Starting</span>
-      </button>
-      <button type="button" id="moreButton" class="eclipse-btn" aria-label="Menu" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu" title="Menu">⋯</button>
+    <!-- What Robin does, as it happens. Blurred until it is wanted. -->
+    <div class="bg-editor" id="activityLog" aria-label="Live activity">
+      <div class="bg-editor-bar"><span class="dot-r"></span><span class="dot-y"></span><span class="dot-g"></span><span>robin — live activity</span></div>
+      <div class="bg-editor-body"><div class="bg-sidebar" id="recentTasks"></div><div class="bg-code" id="logLines"></div></div>
     </div>
-    <div id="moreMenu" hidden>
-      <div id="sessionDock" hidden>
-        <button type="button" id="newChatButton" title="Ctrl+Shift+O">+ New chat</button>
-        <button type="button" id="sessionsButton" title="Ctrl+Shift+H">Sessions <small id="currentChatName" dir="auto">New chat</small></button>
+
+    <svg class="connector-layer" aria-hidden="true">
+      <defs>
+        <linearGradient id="connGradIdle"><stop offset="0%" stop-color="#e2e4ea" stop-opacity=".72"/><stop offset="100%" stop-color="#a2a3a8" stop-opacity=".5"/></linearGradient>
+        <linearGradient id="connGradActive"><stop offset="0%" stop-color="#e2e4ea"/><stop offset="100%" stop-color="#afb0b5" stop-opacity=".95"/></linearGradient>
+      </defs>
+      <g id="connectorPaths"></g>
+    </svg>
+
+    <header class="topbar">
+      <div class="topbar-group">
+        <span class="brand-mark"><span class="brand-dot"></span>Robin</span>
+        <button type="button" id="modelBadge" class="status-pill model-badge" data-state="offline" title="Active model" aria-label="Active model"><span class="status-dot model-dot"></span><span class="model-name">Model · connecting</span></button>
+        <button type="button" class="top-btn" id="clearBackdrop" aria-pressed="false">Clear Backdrop</button>
+        <button type="button" class="top-btn" id="resetBoard">Reset Board</button>
+        <button type="button" id="moreButton" class="top-btn" aria-label="Menu" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu">Menu</button>
+        <div id="moreMenu" hidden>
+          <div id="sessionDock" hidden>
+            <button type="button" id="newChatButton" title="Ctrl+Shift+O">+ New chat</button>
+            <button type="button" id="sessionsButton" title="Ctrl+Shift+H">Sessions <small id="currentChatName" dir="auto">New chat</small></button>
+          </div>
+          <button type="button" id="quickButton" hidden title="Ctrl+K">Quick actions</button>
+          <button type="button" id="activityButton" hidden>Notifications</button>
+          <button type="button" id="googleButton" hidden title="Connected accounts and permissions">Google · GitHub</button>
+          <button type="button" id="capabilitiesButton" hidden title="What Robin can do on this computer">Capabilities</button>
+          <button type="button" id="eclipseToggle" title="Toggle Eclipse night mode"><span>☾</span> <span id="eclipseLabel">Eclipse</span></button>
+        </div>
       </div>
-      <button type="button" id="quickButton" hidden title="Ctrl+K">Quick actions</button>
-      <button type="button" id="activityButton" hidden>Notifications</button>
-      <button type="button" id="googleButton" hidden title="Connected accounts and permissions">Google · GitHub</button>
-      <button type="button" id="capabilitiesButton" hidden title="What Robin can do on this computer">Capabilities</button>
-      <button type="button" id="eclipseToggle" title="Toggle Eclipse night mode"><span>☾</span> <span id="eclipseLabel">Eclipse</span></button>
+      <div class="topbar-group">
+        <button type="button" id="limitBar" class="limit-bar" hidden aria-label="Model limits"></button>
+        <button type="button" id="micToggle" class="top-btn" hidden aria-label="Microphone">Mic</button>
+        <button type="button" id="soundToggle" class="top-btn">Sound: On</button>
+        <button type="button" id="musicButton" class="top-btn" hidden>Music</button>
+        <button type="button" id="settingsButton" class="top-btn" hidden>Settings</button>
+        <span id="clock"></span>
+      </div>
+    </header>
+
+    <aside class="mood-bar" aria-label="Robin's state">
+      <button type="button" class="mood-btn" data-mood="idle" title="Stop talking and wait">Idle · Attentive</button>
+      <button type="button" class="mood-btn" data-mood="listening" title="Listen to me now">Listening</button>
+      <button type="button" class="mood-btn" data-mood="thinking" title="Show what is being worked on">Thinking</button>
+      <button type="button" class="mood-btn" data-mood="happy" title="Show what was finished">Happy · Done</button>
+      <button type="button" class="mood-btn" data-mood="sleep" title="Sleep. “Hey Robin” or a click wakes me">Sleep</button>
+    </aside>
+
+    <section class="board-card" id="card-system" data-card="system" aria-label="System check">
+      <div class="card-header"><div class="card-title-wrap"><span class="icon-badge icon-cyan"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9zM9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg></span><span>System Check</span></div><button type="button" class="card-close" aria-label="Hide card">×</button></div>
+      <div class="card-body">
+        <div id="meters"></div>
+        <div class="card-meta card-foot"><span class="badge" id="systemBadge">Checking…</span><button type="button" class="btn btn-ghost btn-small" id="runCheck">Run Check</button></div>
+      </div>
+    </section>
+
+    <section class="board-card is-hidden" id="card-error" data-card="error" aria-label="Alerts">
+      <div class="card-header"><div class="card-title-wrap"><span class="icon-badge icon-amber"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></span><span>Alerts</span></div><button type="button" class="card-close" aria-label="Hide card">×</button></div>
+      <div class="card-body"><div class="card-meta"><span class="badge badge-warn" id="issueBadge"></span><span class="mono" id="issueCount"></span></div><p id="issueText" dir="auto"></p></div>
+      <div class="card-actions"><button type="button" class="btn btn-ghost" id="issueNext">Next</button><button type="button" class="btn btn-primary" id="issueFix">Auto-Fix Issue</button></div>
+    </section>
+
+    <section class="board-card is-hidden" id="card-email" data-card="email" aria-label="Email draft">
+      <div class="card-header"><div class="card-title-wrap"><span class="icon-badge icon-indigo"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span><span>Email Draft</span></div><button type="button" class="card-close" aria-label="Hide card">×</button></div>
+      <div class="card-body"><div id="emailDraft"></div><div id="emailIdle"><p>No draft is open.</p><div class="card-actions inline"><button type="button" class="btn btn-ghost" id="checkMail">Check my mail</button><button type="button" class="btn btn-primary" id="writeMail">Write an email</button></div></div></div>
+    </section>
+
+    <section class="board-card is-hidden" id="card-reply" data-card="reply" aria-label="Reply draft">
+      <div class="card-header"><div class="card-title-wrap"><span class="icon-badge icon-teal"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span>Reply Draft</span></div><button type="button" class="card-close" aria-label="Hide card">×</button></div>
+      <div class="card-body">
+        <div id="replyOpen" hidden>
+          <div class="card-meta"><span class="badge badge-teal">WhatsApp</span><select id="replyTo" aria-label="Chat" dir="auto"></select></div>
+          <p id="replyPreview" dir="auto"></p>
+          <textarea class="draft-input" id="replyText" rows="3" dir="auto" aria-label="Your reply" placeholder="Write a reply, say it, or let Robin suggest one…"></textarea>
+        </div>
+        <div id="replyIdle"><p>No new messages.</p></div>
+      </div>
+      <div class="card-actions"><button type="button" class="btn btn-ghost" id="replySuggest">Suggest</button><button type="button" class="btn btn-primary" id="replySend">Send Reply</button></div>
+    </section>
+
+    <section class="board-card is-hidden" id="card-music" data-card="music" aria-label="Music">
+      <div class="card-header"><div class="card-title-wrap"><span class="icon-badge icon-cyan"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span><span>Music</span></div><button type="button" class="card-close" aria-label="Hide card">×</button></div>
+      <div class="card-body">
+        <div class="music-stage" id="musicStage" data-view="cover">
+          <img id="musicCover" alt="" hidden>
+          <div id="musicWords" tabindex="0" aria-label="Lyrics"></div>
+          <div id="musicList"></div>
+          <div class="music-empty" id="musicEmpty">♪</div>
+        </div>
+        <div class="music-tabs" role="group" aria-label="What to show">
+          <button type="button" data-show="words">Lyrics</button><button type="button" data-show="cover">Cover</button><button type="button" data-show="list">Songs</button>
+        </div>
+        <div class="music-now"><b id="musicTitle" dir="auto"></b><small id="musicArtist" dir="auto"></small></div>
+        <div class="music-track"><i id="musicLine"></i></div>
+        <div class="music-keys">
+          <button type="button" class="btn btn-ghost" id="musicPrevious" aria-label="Previous song">◀◀</button>
+          <button type="button" class="btn btn-primary" id="musicPlay" aria-label="Play">▶</button>
+          <button type="button" class="btn btn-ghost" id="musicNext" aria-label="Next song">▶▶</button>
+          <input type="range" id="musicVolume" min="0" max="100" aria-label="Music volume">
+          <span class="mono" id="musicTime"></span>
+        </div>
+        <p id="musicError" hidden></p>
+        <button type="button" class="btn btn-primary btn-small" id="musicEnable" hidden>Open Google and press Enable</button>
+        <form id="musicSearch"><input id="musicQuery" type="text" dir="auto" autocomplete="off" aria-label="Find a song" placeholder="Find a song or singer…"></form>
+      </div>
+      <div class="card-actions"><button type="button" class="btn btn-ghost" id="musicStop">Stop</button><button type="button" class="btn btn-ghost" id="musicSurprise" title="New songs of your taste that are not in your likes">Surprise me</button><button type="button" class="btn btn-primary" id="musicLiked">My likes</button></div>
+    </section>
+
+    <section class="board-card" id="taskList" data-card="task" hidden aria-label="Current task">
+      <div class="card-header"><div class="card-title-wrap"><span class="icon-badge icon-indigo"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg></span><span>Plan</span></div><button type="button" class="card-close" aria-label="Hide card">×</button></div>
+      <div class="card-body"><ol></ol></div>
+    </section>
+
+    <section class="board-card is-hidden" id="card-answer" data-card="answer" aria-label="Conversation">
+      <div class="card-header"><div class="card-title-wrap"><span class="icon-badge icon-cyan"><svg viewBox="0 0 24 24"><path d="M12 3v18M7 8v8M17 8v8M2 11v2M22 11v2"/></svg></span><span>Robin</span></div><button type="button" class="card-close" aria-label="Hide card">×</button></div>
+      <div class="card-body">
+        <div id="heard" hidden><small>YOU</small><span dir="auto"></span></div>
+        <div id="transcript" aria-live="polite" dir="auto"></div>
+      </div>
+    </section>
+
+    <canvas id="musicWaves" aria-hidden="true"></canvas>
+    <svg id="teamLines" aria-hidden="true"></svg>
+    <section id="team" aria-label="Robin's helpers"></section>
+    <div class="orb-anchor" id="orb" data-mood="idle" data-blink="false" title="Click for the menu. Drag me anywhere.">
+      <div class="orb-float">
+        <div class="orb-halo"></div>
+        <svg class="orb-ring-svg" viewBox="0 0 236 236" aria-hidden="true">
+          <defs><linearGradient id="ringGradMain" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#e2e4ea"/><stop offset="50%" stop-color="#afb0b5"/><stop offset="100%" stop-color="#a2a3a8"/></linearGradient></defs>
+          <ellipse class="ring-stroke-sub ring-spinner-2" cx="118" cy="118" rx="108" ry="108" stroke-dasharray="180 480" stroke-linecap="round"/>
+          <ellipse class="ring-glow ring-spinner-1" cx="118" cy="118" rx="99" ry="99" stroke-dasharray="450 175" stroke-linecap="round"/>
+          <ellipse class="ring-stroke-main ring-spinner-1" cx="118" cy="118" rx="99" ry="99" stroke-dasharray="450 175" stroke-linecap="round"/>
+        </svg>
+        <button type="button" class="orb-sphere" id="orbFace" aria-label="Robin. Opens the menu." aria-haspopup="true"><span class="eyes-wrap" id="orbEyes"><span class="eye"></span><span class="eye"></span></span></button>
+        <div class="orb-wave" aria-hidden="true"><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span><span class="wave-bar"></span></div>
+        <button type="button" id="wakeBadge" class="orb-status-pill" title="Voice settings"><span class="status-dot"></span><span role="status">Starting</span></button>
+      </div>
     </div>
-    <div id="microAlert" class="micro-alert font-mono-precision text-[10px] tracking-[0.14em] uppercase">
-      
+    <div id="orbMenu" role="menu" aria-label="Robin's menu" hidden></div>
+
+    <div class="bottom-cluster">
+      <form id="answerBox" hidden>
+        <label for="answerValue" id="answerQuestion"></label>
+        <input id="answerValue" autocomplete="off" dir="auto" required>
+        <button type="submit">Send</button>
+        <button type="button" id="cancelAnswer" aria-label="Cancel">×</button>
+      </form>
+      <div class="quick-chips" id="quickChips"></div>
+      <form class="command-bar" id="commandBar">
+        <button type="button" class="mic-btn" id="micButton" title="Talk to Robin (Space)" aria-label="Talk to Robin"><svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/><path class="mic-slash" d="M3 3l18 18"/></svg></button>
+        <input class="cmd-input" id="commandInput" type="text" autocomplete="off" dir="auto" aria-label="Ask Robin" placeholder="Ask Robin… or press Space to speak">
+        <button type="button" id="quietNow" class="btn btn-ghost round" hidden>■ SILENCE</button>
+        <button type="submit" class="btn btn-primary round">Run</button>
+      </form>
     </div>
+    <div id="microAlert" class="toast" role="status"></div>
+    <div id="statusWhisper" class="sr-only" aria-live="off"></div>
   </div>
 
-  <canvas id="orbCanvas" tabindex="0" aria-label="R.O.B.I.N. core. Enter opens menu. Keys 1 to 8 select modules. Escape stops. I opens help."></canvas>
-
-  <!-- Minimal Status Whisper -->
-  <div class="hud-whisper-wrap">
-    <div id="statusWhisper" role="status" aria-live="polite" class="font-mono-precision text-[11px] tracking-[0.2em] text-purple-200/80 uppercase text-center">
-      R.O.B.I.N. // STANDBY — TAP CORE FOR AGENT MENU
-    </div>
-    <div id="heard" hidden><small>YOU</small><span dir="auto"></span></div>
-    <div id="transcript" aria-live="polite" dir="auto"></div>
-    <form id="answerBox" hidden>
-      <label for="answerValue" id="answerQuestion"></label>
-      <input id="answerValue" autocomplete="off" dir="auto" required>
-      <button type="submit">Send</button>
-      <button type="button" id="cancelAnswer" aria-label="Cancel">×</button>
-    </form>
-    <div class="status-track">SINGULARITY V3 · SENSORS · LOADING</div>
-  </div>
-
-  <aside id="taskList" hidden aria-label="Current task"><small>ROBIN / PLAN</small><ol></ol></aside>
-  <aside id="hologram" hidden role="region" aria-label="Orbital hologram">
-    <header><button id="backPanel" aria-label="Back" hidden>‹</button><div><div class="eyebrow" id="panelCode">ORBITAL LINK / 01</div><strong id="panelTitle"></strong></div><button id="closePanel" aria-label="Close hologram">×</button></header>
+  <aside id="hologram" hidden role="region" aria-label="Panel">
+    <header><button id="backPanel" aria-label="Back" hidden>‹</button><div><div class="eyebrow" id="panelCode"></div><strong id="panelTitle"></strong></div><button id="closePanel" aria-label="Close panel">×</button></header>
     <div id="panelContent"></div><div id="panelNotice" role="status"></div>
   </aside>
   <input type="file" id="filePicker" accept=".txt,.md,.csv,.json,.log,.html,.js,.py,.xml,text/*" hidden>
@@ -255,16 +198,16 @@
       const eclipseLabel = document.getElementById('eclipseLabel');
 
       const PALETTES = {
-        idle:      { primary: [192, 132, 252], secondary: [126, 34, 206],  accent: [232, 121, 249] },
-        listening: { primary: [52, 227, 180], secondary: [5, 150, 105],   accent: [167, 250, 220] },
-        thinking:  { primary: [96, 165, 250],  secondary: [37, 99, 235],   accent: [191, 219, 254] },
-        speaking:  { primary: [244, 114, 182], secondary: [190, 24, 93],   accent: [251, 207, 232] },
-        executing: {primary:[96,165,250],secondary:[37,99,235],accent:[191,219,254]},
-        scanning: {primary:[96,165,250],secondary:[37,99,235],accent:[191,219,254]},
+        idle: {primary:[226,228,234],secondary:[107,108,111],accent:[234,236,242]},
+        listening: {primary:[204,206,212],secondary:[146,148,151],accent:[234,236,242]},
+        thinking: {primary:[196,198,203],secondary:[94,95,97],accent:[234,236,242]},
+        speaking: {primary:[175,176,181],secondary:[107,108,111],accent:[234,236,242]},
+        executing: {primary:[162,163,168],secondary:[80,80,82],accent:[234,236,242]},
+        scanning: {primary:[202,204,209],secondary:[145,146,150],accent:[234,236,242]},
         permission: {primary:[251,191,36],secondary:[180,83,9],accent:[254,243,199]},
-        success: {primary:[216,180,254],secondary:[147,51,234],accent:[243,232,255]},
+        success: {primary:[52,211,153],secondary:[5,150,105],accent:[209,250,229]},
         error: {primary:[248,113,113],secondary:[185,28,28],accent:[254,202,202]},
-        alert:     { primary: [251, 146, 60],  secondary: [190, 24, 93],   accent: [253, 186, 116] }
+        alert: {primary:[251,146,60],secondary:[154,52,18],accent:[253,186,116]}
       };
 
       const state = {
@@ -291,6 +234,10 @@
         speakEnergy: 0,
         listenEnergy: 0,
         thinkEnergy: 0,
+        orbScale: 1,
+        cx: innerWidth / 2,
+        cy: innerHeight * 0.46,
+        free: 0,
         time: 0,
         lastFrame: performance.now(),
         ringAngleOffset: 0,
@@ -304,34 +251,12 @@
         curAccent: [...PALETTES.idle.accent]
       };
 
-      const stars = Array.from({ length: 205 }, () => ({
-        x: Math.random(),
-        y: Math.random(),
-        size: Math.random() < 0.90 ? (0.35 + Math.random() * 0.65) : (1.1 + Math.random() * 0.55),
-        alpha: 0.2 + Math.random() * 0.65,
-        depth: -1.1 + Math.random() * 0.7,
-        tint: Math.random() < 0.3 ? '#e9d5ff' : Math.random() < 0.5 ? '#c084fc' : '#ffffff',
-        twinkleOffset: Math.random() * Math.PI * 2
-      }));
-
-      // Soft Nebula Mist Clouds behind the orb
-      const nebulaClouds = [
-        { ox: -0.22, oy: -0.14, rScale: 1.55, depth: -0.85, color: [107, 33, 168], alpha: 0.14 },
-        { ox:  0.26, oy:  0.16, rScale: 1.4,  depth: -0.75, color: [134, 25, 143], alpha: 0.11 },
-        { ox:  0.04, oy: -0.24, rScale: 1.25, depth: -0.95, color: [67, 56, 202],  alpha: 0.10 }
-      ];
-
       const telemetryNodes = [
         { id: 'cpu',  symbol: '◈', label: 'CPU',     angle: -Math.PI * 0.76, usage: null, temp: null, detail: 'Processor Core' },
         { id: 'ram',  symbol: '◇', label: 'RAM',     angle: -Math.PI * 0.24, usage: null, temp: null, detail: 'Memory Matrix' },
         { id: 'gpu1', symbol: '⟁', label: 'GPU 1',   angle:  Math.PI * 0.08, usage: null, temp: null, detail: 'Discrete Graphics' },
         { id: 'gpu2', symbol: '⌖', label: 'GPU 2',   angle:  Math.PI * 0.34, usage: null, temp: null, detail: 'Integrated Graphics' },
         { id: 'disk', symbol: '◎', label: 'STORAGE', angle:  Math.PI * 0.74, usage: null, temp: null, detail: 'NVMe Array' }
-      ];
-
-      const orbitNodes = [
-        { name: 'ORBITAL-ALPHA', offset: 0, radius: 5.5 },
-        { name: 'ORBITAL-BETA', offset: Math.PI, radius: 4.2 }
       ];
 
       const radialMenuItems = [
@@ -345,12 +270,12 @@
       const $=id=>document.getElementById(id);
       const motionReduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const panel=$('hologram'), content=$('panelContent'), notice=$('panelNotice');
-      const baseStatus=()=>sleep?'R.O.B.I.N. // DEEP SLEEP — CLICK CORE TO WAKE':state.eclipseMode?'R.O.B.I.N. // ECLIPSE STEALTH MODE':'R.O.B.I.N. // STANDBY — TAP CORE FOR AGENT MENU';
+      const baseStatus=()=>sleep?'Sleeping':state.eclipseMode?'Night mode':'Ready';
       const log=(t)=>{history.unshift({time:new Date().toLocaleTimeString(),text:String(t)});history=history.slice(0,60);window.dispatchEvent(new CustomEvent('robin:log',{detail:{text:String(t)}}));};
       telemetryNodes.forEach(n=>n.samples=[]);
-      const titles={usage:'Token usage',quick:'Quick actions',activity:'Notifications',sessions:'Conversations',voice:'Voice interface',apps:'Files & applications',web:'Web research',script:'Script console',system:'System control',optimize:'System optimization',notes:'Document synthesis',mute:'Voice output',guardian:'System guardian',memory:'Cognitive satellite',history:'Session history',security:'Accounts and permissions',capabilities:'Capabilities',sleep:'Power & sleep',about:'Singularity',models:'Local model bridge',tasks:'Task monitor',metric:'Deep telemetry',file:'Local file',search:'Search preview',permission:'Authorization',help:'Orbital controls'};
+      const titles={settings:'Settings',usage:'Token usage',quick:'Quick actions',activity:'Notifications',sessions:'Conversations',voice:'Voice interface',apps:'Files & applications',web:'Web research',script:'Script console',system:'System control',optimize:'System optimization',notes:'Document synthesis',mute:'Voice output',guardian:'System guardian',memory:'Cognitive satellite',history:'Session history',security:'Accounts and permissions',capabilities:'Capabilities',sleep:'Power & sleep',about:'Singularity',models:'Local model bridge',tasks:'Task monitor',metric:'Deep telemetry',file:'Local file',search:'Search preview',permission:'Authorization',help:'Help'};
       const groups={apps:['Find files','Launch application','Organize files','Recent documents'],web:['Quick search','Deep research','Compare sources','Summarize website'],script:['Python','Terminal','Saved scripts'],system:['Display & audio','Power profile','Connectivity','Running processes'],optimize:['Resource analysis','Thermal monitor','Storage analysis','Battery optimization'],notes:['Document','Clipboard','Current screen','Selected file']};
-      const colors={idle:'#c084fc',listening:'#f0abfc',thinking:'#67e8f9',speaking:'#e9d5ff',executing:'#60a5fa',scanning:'#2dd4bf',permission:'#fbbf24',success:'#34d399',error:'#f87171',alert:'#fb923c'};
+      const colors={idle:'#abadb1',listening:'#cfd1d6',thinking:'#e2e4ea',speaking:'#e8ebf1',executing:'#afb0b5',scanning:'#caccd1',permission:'#fbbf24',success:'#34d399',error:'#f87171',alert:'#fb923c'};
       function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e;}
       function p(text){content.append(el('p',text));}
       function button(label,fn,cls='module',parent=content){const b=el('button',label,cls);b.type='button';b.addEventListener('click',fn);parent.append(b);return b;}
@@ -365,9 +290,9 @@
       }
       function renderPanel(){
         const key=panelKey,item=metricItem;content.replaceChildren();notice.textContent='';
-        $('panelCode').textContent=['metric','guardian'].includes(key)?'SENSORS / '+(window.robinSensorState||'Loading'):key==='memory'?'ORBITAL-BETA / 02':'SINGULARITY / '+(key||'LINK').toUpperCase();
+        $('panelCode').textContent=['metric','guardian'].includes(key)?'SENSORS / '+(window.robinSensorState||'Loading'):key==='memory'?'ROBIN / MEMORY':'ROBIN / '+(key||'LINK').toUpperCase();
         $('panelTitle').textContent=key==='metric'?(item.label+' / '+item.detail):titles[key]||'Orbital link';
-        if(window.robinDesktop&&['voice','mute','security','sessions','activity','quick','usage'].includes(key)){/* Desktop controls are populated by bridge.js. */}else if(key==='voice'||key==='mute'){
+        if(window.robinDesktop&&['voice','mute','security','sessions','activity','quick','settings','usage'].includes(key)){/* Desktop controls are populated by bridge.js. */}else if(key==='voice'||key==='mute'){
           p('Voice-only interaction. Browser speech is optional and may use online services. No always-on microphone.');
           button(state.voiceEnabled?'Voice output · ON':'Voice output · OFF',()=>{state.voiceEnabled=!state.voiceEnabled;radialMenuItems[7].label=state.voiceEnabled?'VOICE: ON':'VOICE: OFF';if(!state.voiceEnabled){voiceEpoch++;if(window.speechSynthesis)speechSynthesis.cancel();if(state.mode==='speaking')setMode('idle',baseStatus());}renderPanel();});
           const l=el('label','Recognition language','setting');const s=el('select');[['en-US','English (US)'],['ar-EG','Arabic (Egypt)']].forEach(([v,t])=>{const o=el('option',t);o.value=v;s.append(o)});s.value=language;s.onchange=()=>{language=s.value;speechVoice='';renderPanel();};l.append(s);content.append(l);
@@ -412,7 +337,7 @@
         }else if(key==='search'){
           p('Spoken search query:');content.append(el('div',lastTranscript||'No query','result'));if(lastTranscript){const a=el('a','Open search in browser','action');a.href='https://www.google.com/search?q='+encodeURIComponent(lastTranscript);a.target='_blank';a.rel='noopener noreferrer';content.append(a);}button('Speak another query',()=>{searchIntent=true;startVoiceCommand(true);});notice.textContent='Opening search sends the query to the search provider.';
         }else if(key==='help'||key==='about'){
-          p('R.O.B.I.N. / SINGULARITY · V3');p('Click core: agent modules. Long press or right-click core: this command hub. Click a moon or sensor for details.');p('Ctrl + Space: listen · Esc: stop · E: Eclipse · M: radial menu · H: history · D: Deep Sleep · 1–9: select open radial item.');button('Session history',()=>route(window.robinDesktop?'sessions':'history'));button('Power & sleep',()=>route('sleep'));button('Privacy & permissions',()=>route('security'));button('Task monitor',()=>route('tasks'));button('Local model bridge',()=>route('models'));button('Emergency stop',()=>stop(),'danger');
+          p('Say “Hey Robin” at any time, also when the window is closed. Click Robin for the menu. Drag Robin or any card by its top; the place is kept. Reset Board puts everything back.');p('Space: talk · Esc: stop · M: menu · H: history · D: sleep · E: night mode · ?: this help.');button('Session history',()=>route(window.robinDesktop?'sessions':'history'));button('Power & sleep',()=>route('sleep'));button('Privacy & permissions',()=>route('security'));button('Task monitor',()=>route('tasks'));button('Local model bridge',()=>route('models'));button('Emergency stop',()=>stop(),'danger');
         }else if(groups[key]){
           p(key==='web'?'Use a spoken query, then explicitly open the search. Other research functions need a local model.':'Choose an action.');
           if(key==='apps'||key==='notes')button('Choose local text file / preview',chooseFile,'primary');
@@ -434,7 +359,7 @@
         notice.textContent = handled ? 'Sent to the local agent.' : name + ' needs the local backend, which did not answer.';
         window.dispatchEvent(new CustomEvent('robin:request',{detail:{action:name,preview:!handled}}));
       }
-      function drawMetricGraph(c,item){const x=c.getContext('2d'),w=c.width,h=c.height;for(let i=1;i<5;i++){x.strokeStyle='#b491df25';x.beginPath();x.moveTo(0,i*h/5);x.lineTo(w,i*h/5);x.stroke();}const a=item.samples;if(!a.length)return;let points=a.map((v,i)=>[a.length===1?w/2:i*w/(a.length-1),h-10-v*(h-20)/100]);if(points.length===1)points=[[0,points[0][1]],[w,points[0][1]]];x.beginPath();points.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py));x.lineTo(w,h);x.lineTo(0,h);x.closePath();const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#b88bf240');g.addColorStop(1,'#b88bf200');x.fillStyle=g;x.fill();x.beginPath();points.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py));x.strokeStyle='#d9baff';x.lineWidth=2;x.stroke();}
+      function drawMetricGraph(c,item){const x=c.getContext('2d'),w=c.width,h=c.height;for(let i=1;i<5;i++){x.strokeStyle='#adafb325';x.beginPath();x.moveTo(0,i*h/5);x.lineTo(w,i*h/5);x.stroke();}const a=item.samples;if(!a.length)return;let points=a.map((v,i)=>[a.length===1?w/2:i*w/(a.length-1),h-10-v*(h-20)/100]);if(points.length===1)points=[[0,points[0][1]],[w,points[0][1]]];x.beginPath();points.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py));x.lineTo(w,h);x.lineTo(0,h);x.closePath();const g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,'#acaeb240');g.addColorStop(1,'#acaeb200');x.fillStyle=g;x.fill();x.beginPath();points.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py));x.strokeStyle='#d3d5da';x.lineWidth=2;x.stroke();}
       // What Robin heard stays above the answer, so a wrong transcription is easy to spot.
       function setHeard(t){
         const box=$('heard');
@@ -464,11 +389,8 @@
       // Native host integration surface. No automatic connections or privileged actions.
       window.RobinUI=Object.freeze({receive(message){if(!message||typeof message!=='object')return false;if(message.type==='state'&&Object.hasOwn(PALETTES,message.mode)){setMode(message.mode,String(message.label||('HOST // '+message.mode)).slice(0,180));return true;}if(message.type==='transcript'){setTranscript(String(message.text||''));return true;}return false;}});
       // ROBIN BRIDGE: the primitives the local backend drives.
-      window.robinSpeak=triggerResponse;window.robinSetMode=setMode;window.robinOpenPanel=openPanel;window.robinSetTranscript=setTranscript;window.robinSetHeard=setHeard;window.robinSetEnergy=v=>{const x=Math.max(0,Math.min(1,Number(v)||0));state.speakEnergy=Math.max(x,state.speakEnergy*0.82);};
-      log('Singularity V3 initialized · standalone preview');
-      let orbitNodeScreenPos = [];
-      let telemetryHitBoxes = [];
-      let menuHitBoxes = [];
+      window.robinSpeak=triggerResponse;window.robinSetMode=setMode;window.robinOpenPanel=openPanel;window.robinSetTranscript=setTranscript;window.robinSetHeard=setHeard;window.robinSetEnergy=v=>{const x=Math.max(0,Math.min(1,Number(v)||0));state.voiceLevel=x;state.voiceAt=performance.now();window.robinCompanion?.level(x);state.speakEnergy=Math.max(x,state.speakEnergy*0.82);};
+      log('Robin is ready');
       let alertTimeout = null;
 
       function toggleEclipse() {
@@ -493,21 +415,6 @@
           state.alertActive = false;
         }, duration);
       }
-
-      const noiseCanvas = document.createElement('canvas');
-      noiseCanvas.width = 160;
-      noiseCanvas.height = 160;
-      const nCtx = noiseCanvas.getContext('2d');
-      const imgData = nCtx.createImageData(160, 160);
-      for (let i = 0; i < imgData.data.length; i += 4) {
-        const v = Math.random() * 255;
-        imgData.data[i] = 216;
-        imgData.data[i + 1] = 180;
-        imgData.data[i + 2] = 254;
-        imgData.data[i + 3] = v > 180 ? 14 : 0;
-      }
-      nCtx.putImageData(imgData, 0, 0);
-      const noisePattern = ctx.createPattern(noiseCanvas, 'repeat');
 
       function resize() {
         state.dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -538,64 +445,6 @@
         }
       });
 
-      function getBaseRadius() {
-        return Math.max(36,Math.min(state.height*.218,state.width*(state.width<640?.155:.215), (state.height-110)*.29));
-      }
-
-      function updatePointer(clientX, clientY) {
-        const cx = state.width / 2;
-        const cy = state.height * 0.46;
-        const baseR = getBaseRadius();
-        const dx = clientX - cx;
-        const dy = clientY - cy;
-        const dist = Math.hypot(dx, dy);
-
-        state.targetMouseX = Math.max(-1, Math.min(1, dx / (state.width * 0.42)));
-        state.targetMouseY = Math.max(-1, Math.min(1, dy / (state.height * 0.42)));
-        state.pointerAngle = Math.atan2(dy, dx);
-        state.isHoveringOrb = dist < baseR * 1.45;
-
-        state.hoveredMenuIndex = -1;
-        if (state.menuOpen) {
-          menuHitBoxes.forEach((box, idx) => {
-            if (Math.hypot(clientX - box.x, clientY - box.y) <= box.r) {
-              state.hoveredMenuIndex = idx;
-            }
-          });
-          state.hoveredNodeIndex = -1;
-          state.hoveredTelemetryIndex = -1;
-          return;
-        }
-
-        state.hoveredNodeIndex = -1;
-        orbitNodeScreenPos.forEach((pos, idx) => {
-          if (Math.hypot(clientX - pos.x, clientY - pos.y) < 17 && (pos.z>=0 || Math.hypot(pos.x-cx,pos.y-cy)>baseR*1.08)) {
-            state.hoveredNodeIndex = idx;
-          }
-        });
-
-        state.hoveredTelemetryIndex = -1;
-        telemetryHitBoxes.forEach((box, idx) => {
-          if (clientX >= box.x1 && clientX <= box.x2 && clientY >= box.y1 && clientY <= box.y2) {
-            state.hoveredTelemetryIndex = idx;
-          }
-        });
-      }
-
-      window.addEventListener('mousemove', e => updatePointer(e.clientX, e.clientY));
-      window.addEventListener('touchmove', e => {
-        if (e.touches[0]) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
-      }, { passive: true });
-
-      window.addEventListener('mouseleave', () => {
-        state.targetMouseX = 0;
-        state.targetMouseY = 0;
-        state.isHoveringOrb = false;
-        state.hoveredNodeIndex = -1;
-        state.hoveredTelemetryIndex = -1;
-        state.hoveredMenuIndex = -1;
-      });
-
       function clearFlowTimer() {
         if (state.flowTimer) {
           clearTimeout(state.flowTimer);
@@ -606,6 +455,7 @@
       function setMode(newMode, whisperText) {
         state.mode = newMode;statusWhisper.textContent = whisperText;
         document.body.dataset.mode=newMode;
+        window.robinCompanion?.mode(newMode);
       }
       function runThinkingThenSpeak(replyText, thinkingMs = 700) {
         clearFlowTimer();setMode('thinking','R.O.B.I.N. // THINKING');state.flowTimer=setTimeout(()=>triggerResponse(replyText),thinkingMs);
@@ -633,22 +483,8 @@
           r.onend=()=>{if(recognition===r){recognition=null;if(state.mode==='listening')setMode('idle',baseStatus());}};r.start();
         }catch(e){recognition=null;setMode('error','VOICE START FAILED');}
       }
-      function toggleMenu(){if(sleep){wake();return;}if(!panel.hidden)closePanel(false);state.menuOpen=!state.menuOpen;statusWhisper.textContent=state.menuOpen?'ORBITAL COMMAND // SELECT A MODULE':baseStatus();}
+      function toggleMenu(){if(sleep){wake();return;}if(!panel.hidden)closePanel(false);window.robinCompanion?.menu();}
       window.addEventListener('keydown',e=>{if(e.repeat||document.querySelector('dialog[open]'))return;if(e.key==='Escape'){e.preventDefault();stop();return;}if(e.ctrlKey&&e.code==='Space'){e.preventDefault();startVoiceCommand();return;}if(/INPUT|SELECT|TEXTAREA|BUTTON|A/.test(e.target.tagName)&&e.target!==canvas)return;if(e.key.toLowerCase()==='e'){if(sleep){wake();return;}toggleEclipse();}if(e.key.toLowerCase()==='m'||(e.target===canvas&&['Enter',' '].includes(e.key))){e.preventDefault();toggleMenu();}if(e.key.toLowerCase()==='h')openPanel('history');if(e.key.toLowerCase()==='d')toggleSleep();if(e.key==='?'||e.key.toLowerCase()==='i')openPanel('help');if(state.menuOpen&&/^[1-9]$/.test(e.key)){state.menuOpen=false;radialMenuItems[+e.key-1].action();}});
-      let pressStart=null,pressTimer=null,suppressClick=false;
-      function coreHit(x,y){return Math.hypot(x-state.width/2,y-state.height*.46)<getBaseRadius()*.86;}
-      canvas.addEventListener('pointerdown',e=>{suppressClick=false;if(e.button!==0||!coreHit(e.clientX,e.clientY)||sleep)return;pressStart=[e.clientX,e.clientY];pressTimer=setTimeout(()=>{if(pressStart){suppressClick=true;panelAnchor={x:e.clientX,y:e.clientY};openPanel('help');}},650);});
-      canvas.addEventListener('pointermove',e=>{if(pressStart&&Math.hypot(e.clientX-pressStart[0],e.clientY-pressStart[1])>12){clearTimeout(pressTimer);pressStart=null;}});
-      ['pointerup','pointercancel','pointerleave'].forEach(k=>canvas.addEventListener(k,()=>{clearTimeout(pressTimer);pressStart=null;}));
-      canvas.addEventListener('contextmenu',e=>{if(coreHit(e.clientX,e.clientY)){e.preventDefault();panelAnchor={x:e.clientX,y:e.clientY};openPanel('help');}});
-      canvas.addEventListener('click',e=>{
-        if(suppressClick){suppressClick=false;return;}if(sleep){wake();return;}updatePointer(e.clientX,e.clientY);panelAnchor={x:e.clientX,y:e.clientY};
-        if(!panel.hidden){closePanel(false);return;}
-        if(state.menuOpen){if(state.hoveredMenuIndex!==-1){const chosen=radialMenuItems[state.hoveredMenuIndex];state.menuOpen=false;state.orbitRipple=.9;chosen.action();return;}toggleMenu();return;}
-        if(!state.eclipseMode&&state.hoveredNodeIndex!==-1){state.orbitRipple=1;openPanel(state.hoveredNodeIndex===0?'guardian':'memory');return;}
-        if(!state.eclipseMode&&state.hoveredTelemetryIndex!==-1){state.orbitRipple=.75;openPanel('metric',telemetryNodes[state.hoveredTelemetryIndex]);return;}
-        if(coreHit(e.clientX,e.clientY)){toggleMenu();}
-      });
       document.addEventListener('visibilitychange',()=>{if(document.hidden&& (recognition||micStream))stop(false);});
 
       function lerpRGB(cur, target, factor) {
@@ -657,725 +493,35 @@
         cur[2] += (target[2] - cur[2]) * factor;
       }
 
-      function rgbStr(c, a = 1) {
-        return `rgba(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])}, ${a})`;
-      }
-
-      function drawPrecisionTicks(cx, cy, radius, count, majorEvery, lenMinor, lenMajor, color, alpha) {
-        if (alpha <= 0.01) return;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.strokeStyle = color;
-        for (let i = 0; i < count; i++) {
-          const angle = (i / count) * Math.PI * 2;
-          const isMajor = i % majorEvery === 0;
-          const len = isMajor ? lenMajor : lenMinor;
-          ctx.globalAlpha = isMajor ? alpha : alpha * 0.45;
-          ctx.lineWidth = isMajor ? 1.25 : 0.75;
-          ctx.beginPath();
-          ctx.moveTo(Math.cos(angle) * (radius - len), Math.sin(angle) * (radius - len));
-          ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      function getOrbitPoint(cx, cy, rx, ry, tilt, angle) {
-        const lx = Math.cos(angle) * rx;
-        const ly = Math.sin(angle) * ry;
-        const cosT = Math.cos(tilt);
-        const sinT = Math.sin(tilt);
-        return {
-          x: cx + lx * cosT - ly * sinT,
-          y: cy + lx * sinT + ly * cosT,
-          z: Math.sin(angle)
-        };
-      }
-
-      function drawOrbitHalf(cx, cy, rx, ry, tilt, isFront, ripple, visibility, colorArr) {
-        if (visibility <= 0.01) return;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(tilt);
-        ctx.beginPath();
-        if (isFront) {
-          ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
-        } else {
-          ctx.ellipse(0, 0, rx, ry, 0, Math.PI, Math.PI * 2);
-        }
-        const baseAlpha = isFront ? 0.34 : 0.14;
-        ctx.strokeStyle = rgbStr(colorArr, (baseAlpha + ripple * 0.35 + state.hoverStrength * 0.12) * visibility);
-        ctx.lineWidth = isFront ? (1.4 + ripple * 1.2) : 0.9;
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Glass Refraction specular arc helper
-      function drawGlassRefraction(cx, cy, radius, angle, span, alpha) {
-        if (alpha <= 0.01) return;
-        ctx.save();
-        const grad = ctx.createRadialGradient(
-          cx + Math.cos(angle) * radius,
-          cy + Math.sin(angle) * radius,
-          2,
-          cx + Math.cos(angle) * radius,
-          cy + Math.sin(angle) * radius,
-          radius * 0.7
-        );
-        grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
-        grad.addColorStop(0.5, rgbStr(state.curAccent, alpha * 0.5));
-        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius, angle - span, angle + span);
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Optical additions use Canvas only, preserving the original orbital layers.
-      function arcStroke(x,y,r,a,b,color,width=1){ctx.beginPath();ctx.arc(x,y,r,a,b);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();}
-      function drawLensAssembly(x,y,r,dim){
-        ctx.save();ctx.translate(x,y);const p=state.pointerAngle;
-        const g=ctx.createRadialGradient(-r*.17,-r*.22,r*.16,0,0,r*1.06);g.addColorStop(0,rgbStr(state.curSecondary,.055*dim));g.addColorStop(.67,'rgba(6,3,15,.35)');g.addColorStop(.89,rgbStr(state.curSecondary,.09*dim));g.addColorStop(.965,rgbStr(state.curPrimary,.16*dim));g.addColorStop(1,'rgba(3,1,8,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r*1.06,0,Math.PI*2);ctx.fill();
-        const edge=ctx.createLinearGradient(-r,-r,r,r);edge.addColorStop(0,'rgba(255,244,255,.45)');edge.addColorStop(.26,rgbStr(state.curPrimary,.11));edge.addColorStop(.64,rgbStr(state.curPrimary,.06));edge.addColorStop(1,rgbStr(state.curAccent,.35));ctx.globalAlpha=dim;
-        arcStroke(0,0,r*1.035,0,Math.PI*2,edge,.8);arcStroke(0,0,r*1.014,0,Math.PI*2,rgbStr(state.curPrimary,.15),.6);
-        // Two fixed, bevelled highlights and an adaptive optical reflection.
-        arcStroke(0,0,r*1.032,-2.83,-1.87,rgbStr(state.curAccent,.39),1.3);arcStroke(0,0,r*1.028,.33,1.12,rgbStr(state.curPrimary,.35),1.2);
-        for(let i=0;i<12;i++){const a=i*Math.PI/6;arcStroke(0,0,r*1.065,a-.03,a+.03,rgbStr(state.curPrimary,.20),1);}
-        const reflection=ctx.createLinearGradient(Math.cos(p)*r,Math.sin(p)*r,-Math.cos(p)*r,-Math.sin(p)*r);reflection.addColorStop(0,'rgba(255,245,255,.29)');reflection.addColorStop(.32,rgbStr(state.curAccent,.08));reflection.addColorStop(.62,'rgba(0,0,0,0)');ctx.beginPath();ctx.arc(0,0,r*.985,p-.42,p+.42);ctx.strokeStyle=reflection;ctx.lineWidth=3;ctx.stroke();ctx.restore();
-      }
-      function drawCoreOptics(x,y,r,dim){
-        ctx.save();ctx.translate(x,y);ctx.globalAlpha=dim;const a=state.pointerAngle;
-        const volume=ctx.createRadialGradient(-r*.28,-r*.35,r*.035,0,0,r);volume.addColorStop(0,rgbStr(state.curAccent,.22));volume.addColorStop(.30,rgbStr(state.curPrimary,.08));volume.addColorStop(.68,'rgba(9,4,24,.18)');volume.addColorStop(.89,'rgba(5,2,13,.55)');volume.addColorStop(.97,rgbStr(state.curAccent,.22));volume.addColorStop(1,'rgba(3,1,8,0)');ctx.fillStyle=volume;ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();
-        ctx.save();ctx.beginPath();ctx.arc(0,0,r*.94,0,Math.PI*2);ctx.clip();const flare=ctx.createLinearGradient(-r,-r,r,r);flare.addColorStop(0,'rgba(255,247,255,.10)');flare.addColorStop(.28,'rgba(255,247,255,.025)');flare.addColorStop(.51,'rgba(255,247,255,0)');ctx.beginPath();ctx.ellipse(-r*.18,-r*.23,r*.84,r*.34,-.6,0,Math.PI*2);ctx.fillStyle=flare;ctx.fill();ctx.restore();
-        arcStroke(0,0,r*.98,0,Math.PI*2,rgbStr(state.curPrimary,.24),.65);arcStroke(0,0,r*.94,-2.78,-1.60,'rgba(255,243,255,.38)',1);arcStroke(0,0,r*.94,.37,1.13,rgbStr(state.curAccent,.26),.9);
-        const neural=state.thinkEnergy; if(neural>.02){ctx.save();ctx.beginPath();ctx.arc(0,0,r*.83,0,Math.PI*2);ctx.clip();for(let k=0;k<13;k++){const phi=k*Math.PI*2/13;const t=state.time;const p0=phi+t*.18,p1=phi+.95+Math.sin(t*1.3+k)*.35;ctx.beginPath();ctx.moveTo(Math.cos(p0)*r*.28,Math.sin(p0)*r*.28);ctx.bezierCurveTo(Math.cos(p1)*r*.65,Math.sin(p1)*r*.65,Math.cos(phi-.65)*r*.82,Math.sin(phi-.65)*r*.82,Math.cos(phi)*r*.91,Math.sin(phi)*r*.91);ctx.strokeStyle=rgbStr(state.curAccent,(.12+.13*Math.sin(t*2+k)**2)*neural);ctx.lineWidth=.7;ctx.stroke();const u=(t*.45+k*.13)%1,rr=r*(.26+.6*u),aa=phi+Math.sin(u*Math.PI)*.45;ctx.beginPath();ctx.arc(Math.cos(aa)*rr,Math.sin(aa)*rr,1.3,0,Math.PI*2);ctx.fillStyle=rgbStr(state.curAccent,neural*.8*(1-u));ctx.fill();}ctx.restore();}
-        ctx.restore();
-      }
-      function drawStateDetails(x,y,r,dim){ctx.save();ctx.globalAlpha=dim;const t=state.time;
-        if(state.mode==='scanning'){ctx.save();ctx.translate(x,y);ctx.rotate(t*1.5);const g=ctx.createConicGradient(-.55,0,0);g.addColorStop(0,rgbStr(state.curAccent,0));g.addColorStop(.08,rgbStr(state.curAccent,.13));g.addColorStop(.09,rgbStr(state.curAccent,0));g.addColorStop(1,rgbStr(state.curAccent,0));ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r*.93,0,Math.PI*2);ctx.fill();ctx.restore();}
-        // Listening draws sound in. Speaking sends it out. Thinking circles. Waiting for the owner breathes slowly.
-        const ring=(u,fade)=>arcStroke(x,y,r*(1.08+.62*u),0,Math.PI*2,rgbStr(state.curPrimary,fade),1.8);
-        for(let i=0;i<3;i++){
-          const u=(t*.55+i/3)%1;
-          if(state.listenEnergy>.02)ring(1-u,.6*u*(1-u)*2*state.listenEnergy);
-          if(state.speakEnergy>.02&&state.mode!=='listening')ring(u,.75*(1-u)*Math.min(1,u*6)*Math.min(1,state.speakEnergy));
-          if(state.thinkEnergy>.02)for(let k=0;k<7;k++){
-            const a=t*1.7+i*Math.PI*2/3-k*.085;
-            ctx.beginPath();ctx.arc(x+Math.cos(a)*r*1.3,y+Math.sin(a)*r*1.3,3.4-k*.4,0,Math.PI*2);
-            ctx.fillStyle=rgbStr(state.curAccent,(.9-k*.12)*state.thinkEnergy);ctx.fill();
-          }
-        }
-        if(state.mode==='permission'){
-          const b=.5+.5*Math.sin(t*2.2);
-          for(let i=0;i<4;i++)arcStroke(x,y,r*(1.11+.05*b),i*Math.PI/2+.14,i*Math.PI/2+1.43,rgbStr(state.curPrimary,.45+.5*b),4);
-        }
-        if(state.mode==='executing'){arcStroke(x,y,r*1.10,-Math.PI/2,-Math.PI/2+Math.PI*2*(taskProgress||30)/100,rgbStr(state.curAccent,.72),2);}
-        if(state.mode==='success'||state.mode==='error'){const f=.46+.2*Math.sin(t*4);arcStroke(x,y,r*1.08,0,Math.PI*2,rgbStr(state.curAccent,f),1.8);}
-        ctx.restore();}
-      const iconPaths=[['M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3','M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3 M8 22h8'],['M3 7h7l2 2h9v11H3Z','M3 7V4h7l2 3'],['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18','M3 12h18 M12 3C7 8 7 16 12 21 M12 3c5 5 5 13 0 18'],['M4 5h16v14H4Z','M7 9l4 3-4 3 M13 15h4'],['M4 5h16v12H4Z','M8 21h8 M12 17v4 M7 9h10 M7 12h6'],['M13 2L5 14h6l-1 8 9-13h-7Z'],['M6 3h8l4 4v14H6Z','M14 3v5h4 M9 12h6 M9 16h6'],['M3 9h4l5-4v14l-5-4H3Z','M15 9q4 3 0 6 M18 6q7 6 0 12'],['M2 6h20v13H2Z','M5 10h1m3 0h1m3 0h1m3 0h1M7 15h10']];
-      function drawMenuIcon(i,x,y,size,active){ctx.save();ctx.translate(x-size/2,y-size/2);ctx.scale(size/24,size/24);ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=1.5;ctx.strokeStyle=active?'#fff':rgbStr(state.curAccent,.92);const paths=i===7&&!state.voiceEnabled?['M3 9h4l5-4v14l-5-4H3Z','M16 9l5 6 M21 9l-5 6']:iconPaths[i];paths.forEach(d=>ctx.stroke(new Path2D(d)));ctx.restore();}
-      function drawPanelLink(x,y,r){if(panel.hidden||state.width<=950)return;const rect=panel.getBoundingClientRect(),right=panel.dataset.side!=='left';const end=right?rect.left:rect.right;const yy=Math.max(rect.top+30,Math.min(rect.bottom-30,panelAnchor?panelAnchor.y:y));const ax=x+(right?1:-1)*r*1.43,ay=y+(yy-y)*.22;const middle=end+(right?-1:1)*20;if((right&&middle<ax)||(!right&&middle>ax))return;ctx.save();ctx.strokeStyle=rgbStr(state.curPrimary,.32);ctx.lineWidth=.8;ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(middle,yy);ctx.lineTo(end,yy);ctx.stroke();ctx.beginPath();ctx.arc(ax,ay,2.2,0,Math.PI*2);ctx.fillStyle=rgbStr(state.curAccent,.7);ctx.fill();ctx.restore();}
-
+      // The sky only. Robin and the cards are ordinary elements above it (companion.js).
       function render(now) {
-        if (document.hidden || now-state.lastFrame < (sleep ? 190 : state.eclipseMode ? 62 : state.mode==='idle' ? 30 : 15)) { requestAnimationFrame(render); return; }
-        const dt = Math.min((now - state.lastFrame) / 1000, 0.2);
-        state.lastFrame = now;
-        if (state.mode !== 'idle' && !motionReduced) state.time += dt;
-        if(analyser&&micData){analyser.getByteTimeDomainData(micData);let sum=0;for(const v of micData)sum+=((v-128)/128)**2;micLevel=micLevel*.7+Math.min(1,Math.sqrt(sum/micData.length)*5)*.3;}
-
-        state.mouseX += (state.targetMouseX - state.mouseX) * 0.08;
-        state.mouseY += (state.targetMouseY - state.mouseY) * 0.08;
-        state.hoverStrength += ((state.isHoveringOrb ? 1 : 0) - state.hoverStrength) * 0.08;
-        state.menuFocus += ((state.menuOpen ? 1 : 0) - state.menuFocus) * 0.12;
-        state.eclipseLevel += ((state.eclipseMode ? 1 : 0) - state.eclipseLevel) * 0.06;
-
-        state.listenEnergy += ((state.mode === 'listening' ? 1 : 0) - state.listenEnergy) * 0.08;
-        state.thinkEnergy += ((['thinking','executing','scanning'].includes(state.mode) ? 1 : 0) - state.thinkEnergy) * 0.1;
-        state.speakEnergy += ((state.mode === 'speaking' ? 1 : 0) - state.speakEnergy) * 0.1;
-        state.orbitRipple = Math.max(0, state.orbitRipple - dt * 1.4);
-
-        const targetPalKey = state.alertActive && state.mode === 'idle'
-          ? 'alert'
-          : PALETTES[state.mode] ? state.mode : 'idle';
-        const targetPal = PALETTES[targetPalKey];
-        lerpRGB(state.curPrimary, targetPal.primary, 0.07);
-        lerpRGB(state.curSecondary, targetPal.secondary, 0.07);
-        lerpRGB(state.curAccent, targetPal.accent, 0.07);
-
-        // Eclipse mode dims outer telemetry & rings smoothly unless menu is open
-        const eclipseDim = 1 - state.eclipseLevel * 0.88;
-        const bgVisibility = (1 - state.menuFocus) * eclipseDim * (panel.hidden?1:.64);
-
-        const orbitSpeed = 0.28 + state.hoverStrength * 0.18 + state.listenEnergy * 0.35 + state.thinkEnergy * 0.75 + state.orbitRipple * 0.6;
-        if(!sleep&&!motionReduced)state.orbitPhase += dt * orbitSpeed;
-
-        if (!motionReduced && ['thinking','scanning','executing'].includes(state.mode)) {
-          state.ringAngleOffset += dt * 1.15;
-        } else if (state.mode === 'listening') {
-          state.ringAngleOffset += dt * 0.35;
-        } else if (state.mode === 'speaking') {
-          state.ringAngleOffset += dt * 0.22;
-        }
-
-        const w = state.width;
-        const h = state.height;
-        ctx.clearRect(0, 0, w, h);
-
-        const baseCx = w / 2;
-        const baseCy = h * 0.46;
-        const R = getBaseRadius();
-
-        const px = (depth) => baseCx + state.mouseX * depth * 22;
-        const py = (depth) => baseCy + state.mouseY * depth * 22;
-
-        // LAYER -1: NEBULA MIST (Soft deep-space clouds)
-        const nebulaVis = (1 - state.eclipseLevel * 0.75) * (1 - state.menuFocus * 0.4);
-        if (nebulaVis > 0.02) {
-          nebulaClouds.forEach(cloud => {
-            const nx = px(cloud.depth) + cloud.ox * R * 2.2;
-            const ny = py(cloud.depth) + cloud.oy * R * 2.2;
-            const nr = R * cloud.rScale;
-            const ng = ctx.createRadialGradient(nx, ny, 4, nx, ny, nr);
-            ng.addColorStop(0, `rgba(${cloud.color[0]}, ${cloud.color[1]}, ${cloud.color[2]}, ${cloud.alpha * nebulaVis})`);
-            ng.addColorStop(0.55, `rgba(${cloud.color[0]}, ${cloud.color[1]}, ${cloud.color[2]}, ${cloud.alpha * 0.35 * nebulaVis})`);
-            ng.addColorStop(1, 'rgba(3, 1, 8, 0)');
-            ctx.fillStyle = ng;
-            ctx.beginPath();
-            ctx.arc(nx, ny, nr, 0, Math.PI * 2);
-            ctx.fill();
-          });
-        }
-
-        // LAYER 0: STARFIELD
-        const starDim = (1 - state.menuFocus * 0.55) * (1 - state.eclipseLevel * 0.45);
-        stars.forEach(s => {
-          let sx = s.x * w + state.mouseX * s.depth * 18;
-          let sy = s.y * h + state.mouseY * s.depth * 18;
-          const dx=sx-baseCx,dy=sy-baseCy,dd=Math.hypot(dx,dy);if(dd>R*.8&&dd<R*1.6){const lens=R*.055*Math.exp(-Math.pow((dd-R*1.15)/(R*.22),2));sx+=dx/dd*lens;sy+=dy/dd*lens;}
-          const twinkle = state.mode === 'idle' ? 0.92 : 0.85 + 0.15 * Math.sin(state.time * 0.8 + s.twinkleOffset);
-          ctx.globalAlpha = s.alpha * twinkle * starDim;
-          ctx.fillStyle = s.tint;
-          ctx.beginPath();
-          ctx.arc(sx, sy, s.size, 0, Math.PI * 2);
-          ctx.fill();
-        });
-        ctx.globalAlpha = 1;
-
-        const breath = state.mode === 'idle' ? 0.5 : Math.sin(state.time * 0.9) * 0.5 + 0.5;
-        const thinkPulse = state.thinkEnergy * (Math.sin(state.time * 4.5) * 0.5 + 0.5);
-        const speakPulse = state.speakEnergy * (Math.sin(state.time * 14) * 0.5 + Math.cos(state.time * 9.5) * 0.5) * 0.12;
-
-        const orbitCx = px(0.1);
-        const orbitCy = py(0.1);
-        const orbitRx = R * 1.65;
-        const orbitRy = R * (0.41 + state.mouseY * 0.12);
-        const orbitTilt = -0.32 + state.mouseX * 0.12;
-
-        orbitNodeScreenPos = orbitNodes.map(node => {
-          const angle = state.orbitPhase + node.offset;
-          return {
-            ...getOrbitPoint(orbitCx, orbitCy, orbitRx, orbitRy, orbitTilt, angle),
-            node
-          };
-        });
-
-        // LAYER 1: ADAPTIVE OUTER HALO (Eclipse dims halo into a quiet lunar rim)
-        const hX = px(-0.6);
-        const hY = py(-0.6);
-        const haloR = R * (1.9 + state.hoverStrength * 0.08 + state.listenEnergy * 0.1 + thinkPulse * 0.12 + state.menuFocus * 0.18);
-        const haloStrength = 1 - state.eclipseLevel * 0.62;
-        const haloGrad = ctx.createRadialGradient(hX, hY, R * 0.25, hX, hY, haloR);
-        haloGrad.addColorStop(0, rgbStr(state.curPrimary, (0.24 + state.hoverStrength * 0.08 + breath * 0.03 + thinkPulse * 0.1) * haloStrength));
-        haloGrad.addColorStop(0.45, rgbStr(state.curSecondary, (0.14 + state.listenEnergy * 0.06) * haloStrength));
-        haloGrad.addColorStop(0.75, rgbStr(state.curSecondary, 0.04 * haloStrength));
-        haloGrad.addColorStop(1, 'rgba(3, 1, 8, 0)');
-        ctx.fillStyle = haloGrad;
-        ctx.beginPath();
-        ctx.arc(hX, hY, haloR, 0, Math.PI * 2);
-        ctx.fill();
-
-        // BACK HALF OF PLANETARY ORBIT
-        drawOrbitHalf(orbitCx, orbitCy, orbitRx, orbitRy, orbitTilt, false, state.orbitRipple, bgVisibility, state.curPrimary);
-        if (bgVisibility > 0.02) {
-          orbitNodeScreenPos.forEach((pos, idx) => {
-            if (pos.z < 0) {
-              const isHov = state.hoveredNodeIndex === idx;
-              ctx.save();
-              ctx.beginPath();
-              ctx.arc(pos.x, pos.y, pos.node.radius * (isHov ? 1.35 : 0.85), 0, Math.PI * 2);
-              ctx.fillStyle = rgbStr(state.curAccent, 1);
-              ctx.globalAlpha = (isHov ? 0.95 : 0.55) * bgVisibility;
-              ctx.fill();
-              ctx.restore();
-            }
-          });
-        }
-
-        // LAYER 2: OUTER CALIBRATION RING + BATTERY/WI-FI ARCS + HARDWARE TELEMETRY
-        const oX = px(-0.25);
-        const oY = py(-0.25);
-        const outerR = R * (1.22 + state.menuFocus * 0.14);
-        const ringEclipseAlpha = 1 - state.eclipseLevel * 0.72;
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(oX, oY, outerR, 0, Math.PI * 2);
-        ctx.strokeStyle = rgbStr(state.curPrimary, (0.14 + state.hoverStrength * 0.1 + state.menuFocus * 0.12) * ringEclipseAlpha);
-        ctx.lineWidth = state.menuFocus > 0.1 ? (10 - state.menuFocus * 7) : 10;
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(oX, oY, outerR + 5, 0, Math.PI * 2);
-        ctx.strokeStyle = rgbStr(state.curPrimary, (0.22 + state.hoverStrength * 0.15) * ringEclipseAlpha);
-        ctx.lineWidth = 0.8;
-        ctx.stroke();
-
-        // Glass Refraction Glint on outer ring
-        drawGlassRefraction(oX, oY, outerR + 5, state.pointerAngle + 0.4, 0.55, (0.28 + state.hoverStrength * 0.3) * ringEclipseAlpha);
-
-        drawPrecisionTicks(oX, oY, outerR + 4, 120, 10, 4, 9, rgbStr(state.curPrimary, 1), (0.48 + state.hoverStrength * 0.25) * (0.25 + 0.75 * bgVisibility));
-
-        if (bgVisibility > 0.04) {
-          ctx.save();
-          ctx.globalAlpha = bgVisibility;
-
-          // TOP MICRO-ARC: LAPTOP BATTERY
-          const batSpan = 0.56;
-          const batStart = -Math.PI / 2 - batSpan / 2;
-          const batEnd = -Math.PI / 2 + batSpan / 2;
-          const batArcR = outerR + 14;
-
-          ctx.beginPath();
-          ctx.arc(oX, oY, batArcR, batStart, batEnd);
-          ctx.strokeStyle = rgbStr(state.curPrimary, 0.18);
-          ctx.lineWidth = 2.2;
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(oX, oY, batArcR, batStart, batStart + batSpan * ((state.batteryPct || 0) / 100));
-          ctx.strokeStyle = rgbStr(state.curAccent, 0.82);
-          ctx.lineWidth = 2.2;
-          ctx.stroke();
-
-          ctx.font = '400 9px "Cascadia Mono", Consolas, monospace';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'bottom';
-          ctx.fillStyle = rgbStr(state.curPrimary, 0.72);
-          ctx.fillText(state.batteryPct == null ? 'BAT —' : `BAT ${state.batteryPct}%`, oX, oY - batArcR - 6);
-
-          // BOTTOM MICRO-ARC: WI-FI SIGNAL
-          const netSpan = 0.56;
-          const netStart = Math.PI / 2 - netSpan / 2;
-          const netEnd = Math.PI / 2 + netSpan / 2;
-          const netArcR = outerR + 14;
-
-          ctx.beginPath();
-          ctx.arc(oX, oY, netArcR, netStart, netEnd);
-          ctx.strokeStyle = rgbStr(state.curPrimary, 0.18);
-          ctx.lineWidth = 2.2;
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(oX, oY, netArcR, netStart, netStart + netSpan * ((state.wifiPct || 0) / 100));
-          ctx.strokeStyle = rgbStr(state.curPrimary, 0.82);
-          ctx.lineWidth = 2.2;
-          ctx.stroke();
-
-          ctx.textBaseline = 'top';
-          ctx.fillStyle = rgbStr(state.curPrimary, 0.72);
-          ctx.fillText(state.wifiPct == null ? 'WI-FI —' : `WI-FI ${state.wifiPct}%`, oX, oY + netArcR + 6);
-
-          // HARDWARE TELEMETRY NODES
-          telemetryHitBoxes = [];
-          const isCompact = w < 640;
-          const leaderLen = isCompact ? 18 : 30;
-          const shelfLen = isCompact ? 14 : 26;
-
-          telemetryNodes.forEach((node, idx) => {
-            const isHov = state.hoveredTelemetryIndex === idx;
-            const cosA = Math.cos(node.angle);
-            const sinA = Math.sin(node.angle);
-            const isRight = cosA >= 0;
-
-            const ax = oX + cosA * (outerR + 6);
-            const ay = oY + sinA * (outerR + 6);
-            const ex = oX + cosA * (outerR + leaderLen);
-            const ey = oY + sinA * (outerR + leaderLen);
-            const tx = ex + (isRight ? shelfLen : -shelfLen);
-            const ty = ey;
-
-            ctx.font = isHov ? '500 13px "Cascadia Mono", Consolas, monospace' : '400 11px "Cascadia Mono", Consolas, monospace';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillStyle = isHov ? '#ffffff' : rgbStr(state.curPrimary, 0.82);
-            ctx.fillText(node.symbol, ax + cosA * 7, ay + sinA * 7);
-
-            ctx.beginPath();
-            ctx.moveTo(ax + cosA * 12, ay + sinA * 12);
-            ctx.lineTo(ex, ey);
-            ctx.lineTo(tx, ty);
-            ctx.strokeStyle = isHov ? rgbStr(state.curAccent, 0.9) : rgbStr(state.curPrimary, 0.34);
-            ctx.lineWidth = isHov ? 1.2 : 0.8;
-            ctx.stroke();
-
-            const textX = tx + (isRight ? 6 : -6);
-            ctx.textAlign = isRight ? 'left' : 'right';
-
-            ctx.font = `500 ${isCompact ? 9.5 : 10.5}px "Cascadia Mono", Consolas, monospace`;
-            ctx.fillStyle = isHov ? '#ffffff' : 'rgba(233, 213, 255, 0.9)';
-            ctx.fillText(`${node.label} ${node.usage == null ? '—' : node.usage + '%'}`, textX, ty - 6);
-
-            ctx.font = `400 ${isCompact ? 8.5 : 9.5}px "Cascadia Mono", Consolas, monospace`;
-            const limit = window.robinGpuLimit || 64;
-            const tempColor = node.temp != null && node.temp >= limit ? 'rgba(251, 146, 60, 0.95)' : rgbStr(state.curPrimary, 0.72);
-            ctx.fillStyle = isHov ? rgbStr(state.curAccent, 1) : tempColor;
-            ctx.fillText(node.temp == null ? '—' : `${node.temp}°C`, textX, ty + 6);
-
-            const barW = isCompact ? 38 : 48;
-            const barX = isRight ? textX : textX - barW;
-            const barY = ty + 13;
-            ctx.fillStyle = rgbStr(state.curPrimary, 0.16);
-            ctx.fillRect(barX, barY, barW, 2);
-            ctx.fillStyle = isHov ? rgbStr(state.curAccent, 1) : rgbStr(state.curPrimary, 0.68);
-            ctx.fillRect(barX, barY, barW * ((node.usage || 0) / 100), 2);
-
-            telemetryHitBoxes.push({
-              x1: Math.min(ax, isRight ? textX : textX - 80) - 8,
-              x2: Math.max(ax, isRight ? textX + 80 : textX) + 8,
-              y1: ty - 18,
-              y2: ty + 22
-            });
-          });
-          ctx.restore();
-        } else {
-          telemetryHitBoxes = [];
-        }
-
-        ctx.beginPath();
-        ctx.arc(oX, oY, outerR + 5, state.pointerAngle - 0.28, state.pointerAngle + 0.28);
-        ctx.strokeStyle = rgbStr(state.curAccent, (0.25 + state.hoverStrength * 0.55) * bgVisibility);
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.restore();
-
-        drawLensAssembly(px(.07),py(.07),R,ringEclipseAlpha);
-        // LAYER 3: MID SEGMENTED GLASS RING + GLASS REFRACTION
-        const mX = px(0.2);
-        const mY = py(0.2);
-        const midR = R * 0.95;
-
-        ctx.save();
-        ctx.translate(mX, mY);
-        ctx.rotate(state.ringAngleOffset * 0.8 + state.mouseX * 0.12);
-
-        ctx.beginPath();
-        ctx.arc(0, 0, midR, 0, Math.PI * 2);
-        ctx.strokeStyle = rgbStr(state.curSecondary, 0.2 * (0.35 + 0.65 * bgVisibility));
-        ctx.lineWidth = 14;
-        ctx.stroke();
-
-        const segments = [
-          { start: 0.15, end: 1.35, alpha: 0.45, width: 2.2 },
-          { start: 1.75, end: 2.9, alpha: 0.28, width: 1.4 },
-          { start: 3.3, end: 4.55, alpha: 0.45, width: 2.2 },
-          { start: 4.95, end: 5.95, alpha: 0.28, width: 1.4 }
-        ];
-        segments.forEach(seg => {
-          ctx.beginPath();
-          ctx.arc(0, 0, midR, seg.start, seg.end);
-          ctx.strokeStyle = rgbStr(state.curPrimary, (seg.alpha + state.hoverStrength * 0.2 + state.thinkEnergy * 0.25) * (0.3 + 0.7 * bgVisibility));
-          ctx.lineWidth = seg.width;
-          ctx.stroke();
-        });
-
-        drawPrecisionTicks(0, 0, midR - 6, 72, 6, 3, 6, rgbStr(state.curPrimary, 1), 0.35 * (0.3 + 0.7 * bgVisibility));
-        ctx.restore();
-
-        // Glass Refraction opposite specular highlight on mid ring
-        drawGlassRefraction(mX, mY, midR + 7, state.pointerAngle - Math.PI * 0.85, 0.48, (0.24 + state.hoverStrength * 0.28) * ringEclipseAlpha);
-
-        // LAYER 4: INNER APERTURE RING, THINKING ARCS & AUDIO WAVEFORM
-        const iX = px(0.55);
-        const iY = py(0.55);
-        const innerR = R * 0.71;
-
-        ctx.save();
-        ctx.translate(iX, iY);
-        ctx.beginPath();
-        ctx.arc(0, 0, innerR, 0, Math.PI * 2);
-        ctx.strokeStyle = rgbStr(state.curAccent, (0.24 + state.listenEnergy * 0.25 + state.thinkEnergy * 0.2) * (0.4 + 0.6 * ringEclipseAlpha));
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        if (state.thinkEnergy > 0.02) {
-          const sweepA = state.time * 2.8;
-          ctx.beginPath();
-          ctx.arc(0, 0, innerR + 6, sweepA, sweepA + 1.4);
-          ctx.strokeStyle = rgbStr(state.curAccent, 0.88 * state.thinkEnergy);
-          ctx.lineWidth = 2.4;
-          ctx.stroke();
-
-          const sweepB = -state.time * 2.1;
-          ctx.beginPath();
-          ctx.arc(0, 0, innerR - 6, sweepB, sweepB + 1.1);
-          ctx.strokeStyle = rgbStr(state.curPrimary, 0.75 * state.thinkEnergy);
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-
-          for (let k = 0; k < 3; k++) {
-            const sa = sweepA + (k * Math.PI * 2) / 3;
-            ctx.beginPath();
-            ctx.arc(Math.cos(sa) * (innerR + 6), Math.sin(sa) * (innerR + 6), 2.5, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(255, 255, 255, ${state.thinkEnergy})`;
-            ctx.fill();
-          }
-        }
-
-        const activeWave = Math.max(state.listenEnergy, state.speakEnergy);
-        if (activeWave > 0.02) {
-          ctx.beginPath();
-          const pts = 96;
-          for (let j = 0; j <= pts; j++) {
-            const a = (j / pts) * Math.PI * 2;
-            const wave =
-              Math.sin(a * 6 + state.time * 6) * (analyser ? 1 + micLevel*12 : 4) * state.listenEnergy +
-              Math.cos(a * 10 - state.time * 11) * 7 * state.speakEnergy;
-            const rWave = innerR + wave;
-            const x = Math.cos(a) * rWave;
-            const y = Math.sin(a) * rWave;
-            if (j === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          }
-          ctx.closePath();
-          ctx.strokeStyle = rgbStr(state.curAccent, 0.65 * activeWave);
-          ctx.lineWidth = 1.4;
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        // LAYER 5: SOFT LUMINOUS INNER CORE + CORE VOICE HALO + ROBIN NAME
-        const cX = px(0.85);
-        const cY = py(0.85);
-        const coreR = R * (0.56 + speakPulse * 0.18 + thinkPulse * 0.05 + state.hoverStrength * 0.02);
-        const coreLum = 1 - state.eclipseLevel * 0.55;
-
-        const coreGrad = ctx.createRadialGradient(
-          cX - coreR * 0.14 + state.mouseX * 5,
-          cY - coreR * 0.14 + state.mouseY * 5,
-          coreR * 0.06,
-          cX,
-          cY,
-          coreR
-        );
-        coreGrad.addColorStop(0, rgbStr(state.curPrimary, (0.54 + breath * 0.08 + thinkPulse * 0.15) * coreLum));
-        coreGrad.addColorStop(0.45, rgbStr(state.curSecondary, (0.4 + state.hoverStrength * 0.12) * coreLum));
-        coreGrad.addColorStop(0.8, rgbStr(state.curSecondary, (0.18 + state.listenEnergy * 0.12) * coreLum));
-        coreGrad.addColorStop(1, 'rgba(59, 7, 100, 0)');
-
-        ctx.fillStyle = coreGrad;
-        ctx.beginPath();
-        ctx.arc(cX, cY, coreR, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (noisePattern) {
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(cX, cY, coreR * 0.88, 0, Math.PI * 2);
-          ctx.clip();
-          ctx.fillStyle = noisePattern;
-          ctx.globalAlpha = 0.45 * coreLum;
-          ctx.fillRect(cX - coreR, cY - coreR, coreR * 2, coreR * 2);
-          ctx.restore();
-        }
-
-        drawCoreOptics(cX,cY,coreR,coreLum);
-        // Core Glass Specular Rim
-        ctx.beginPath();
-        ctx.arc(cX, cY, coreR * 0.8, state.pointerAngle - 0.8, state.pointerAngle + 0.8);
-        ctx.strokeStyle = `rgba(255, 255, 255, ${(0.16 + state.hoverStrength * 0.25) * coreLum})`;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-
-        // Silky Core Voice Halo around ROBIN name (active only during listening / speaking)
-        if (activeWave > 0.02) {
-          ctx.save();
-          ctx.translate(cX, cY);
-          for (let ring = 0; ring < 2; ring++) {
-            ctx.beginPath();
-            const haloPts = 72;
-            const baseHaloR = coreR * (0.58 + ring * 0.14);
-            for (let j = 0; j <= haloPts; j++) {
-              const a = (j / haloPts) * Math.PI * 2;
-              const amp = (analyser ? 1 + micLevel*(8+ring*3) : 2.5 + ring * 1.5) * state.listenEnergy + (4.5 + ring * 2) * state.speakEnergy;
-              const rSilk = baseHaloR + Math.sin(a * (4 + ring * 2) + state.time * (7 + ring * 3)) * amp;
-              const sx = Math.cos(a) * rSilk;
-              const sy = Math.sin(a) * rSilk;
-              if (j === 0) ctx.moveTo(sx, sy);
-              else ctx.lineTo(sx, sy);
-            }
-            ctx.closePath();
-            ctx.strokeStyle = rgbStr(state.curAccent, (0.52 - ring * 0.18) * activeWave);
-            ctx.lineWidth = 1.2;
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
-
-        ctx.save();
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.font = `500 ${Math.max(12, Math.round(R * 0.145))}px "Segoe UI", system-ui, sans-serif`;
-        ctx.shadowColor = rgbStr(state.curPrimary, 0.8 * coreLum);
-        ctx.shadowBlur = (14 + state.hoverStrength * 8 + thinkPulse * 10) * coreLum;
-        ctx.fillStyle = `rgba(250, 245, 255, ${0.95 - state.eclipseLevel * 0.35})`;
-        ctx.letterSpacing = `${Math.max(2,R*.025)}px`;ctx.fillText('ROBIN', cX, cY-1);ctx.letterSpacing='0px';ctx.shadowBlur=0;ctx.font=`${Math.max(7,Math.round(R*.042))}px monospace`;ctx.fillStyle=rgbStr(state.curAccent,.58*coreLum);ctx.fillText('N E U R A L   C O R E',cX,cY+R*.14);
-        ctx.restore();
-
-        drawStateDetails(iX,iY,innerR,ringEclipseAlpha);
-        if(!sleep && !state.eclipseMode) window.robinEffects?.draw(ctx,iX,iY,R,now);
-        // LAYER 6: FRONT HALF OF ORBIT & SATELLITES
-        drawOrbitHalf(orbitCx, orbitCy, orbitRx, orbitRy, orbitTilt, true, state.orbitRipple, bgVisibility, state.curPrimary);
-        if (bgVisibility > 0.02) {
-          orbitNodeScreenPos.forEach((pos, idx) => {
-            if (pos.z >= 0) {
-              const isHov = state.hoveredNodeIndex === idx;
-              ctx.save();
-              ctx.globalAlpha = bgVisibility;
-              const g = ctx.createRadialGradient(pos.x, pos.y, 1, pos.x, pos.y, pos.node.radius * 3.2);
-              g.addColorStop(0, rgbStr(state.curAccent, 1));
-              g.addColorStop(1, 'rgba(192, 132, 252, 0)');
-              ctx.fillStyle = g;
-              ctx.beginPath();
-              ctx.arc(pos.x, pos.y, pos.node.radius * (isHov ? 4 : 2.8), 0, Math.PI * 2);
-              ctx.fill();
-
-              ctx.beginPath();
-              ctx.arc(pos.x, pos.y, pos.node.radius * (isHov ? 1.45 : 1), 0, Math.PI * 2);
-              ctx.fillStyle = '#faf5ff';
-              ctx.fill();
-
-              if (isHov) {
-                ctx.font = '400 9px "Cascadia Mono", Consolas, monospace';
-                ctx.fillStyle = '#f5d0fe';
-                ctx.textAlign = 'center';
-                ctx.fillText(pos.node.name, pos.x, pos.y - 14);
-              }
-              ctx.restore();
-            }
-          });
-        }
-
-        // LAYER 7: CIRCULAR RADIAL AI AGENT MENU ALONG THE ORBIT RING
-        menuHitBoxes = [];
-        if (state.menuFocus > 0.02) {
-          const isCompact = w < 640;
-          const menuOrbitR = outerR + (isCompact ? 20 : 28) * state.menuFocus;
-          const nodeR = isCompact ? Math.max(15,R*.19) : 25;
-
-          ctx.save();
-          ctx.globalAlpha = state.menuFocus;
-
-          ctx.beginPath();
-          ctx.arc(oX, oY, menuOrbitR, 0, Math.PI * 2);
-          ctx.strokeStyle = rgbStr(state.curPrimary, 0.24);
-          ctx.lineWidth = 1;
-          ctx.setLineDash([4, 6]);
-          ctx.stroke();
-          ctx.setLineDash([]);
-
-          radialMenuItems.forEach((item, idx) => {
-            const angle = (idx / radialMenuItems.length) * Math.PI * 2 - Math.PI / 2;
-            const nx = oX + Math.cos(angle) * menuOrbitR;
-            const ny = oY + Math.sin(angle) * menuOrbitR;
-            const isHov = state.hoveredMenuIndex === idx;
-
-            ctx.beginPath();
-            ctx.moveTo(oX + Math.cos(angle) * (midR + 6), oY + Math.sin(angle) * (midR + 6));
-            ctx.lineTo(nx, ny);
-            ctx.strokeStyle = isHov ? rgbStr(state.curAccent, 0.65) : rgbStr(state.curPrimary, 0.18);
-            ctx.lineWidth = isHov ? 1.2 : 0.75;
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.arc(nx, ny, nodeR * (isHov ? 1.12 : 1), 0, Math.PI * 2);
-            ctx.fillStyle = isHov ? rgbStr(state.curSecondary, 0.46) : 'rgba(12, 6, 26, 0.84)';
-            ctx.fill();
-            ctx.strokeStyle = isHov ? rgbStr(state.curAccent, 1) : rgbStr(state.curPrimary, 0.45);
-            ctx.lineWidth = isHov ? 1.8 : 1.1;
-            ctx.stroke();
-
-            if (isHov) {
-              ctx.shadowColor = rgbStr(state.curAccent, 0.6);
-              ctx.shadowBlur = 16;
-            } else {
-              ctx.shadowBlur = 0;
-            }
-
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.font = `${isCompact ? 13 : 16}px sans-serif`;
-            ctx.fillStyle = '#ffffff';
-            drawMenuIcon(idx,nx,ny,isCompact?18:22,isHov);
-            ctx.shadowBlur = 0;
-
-            const cosA = Math.cos(angle);
-            const sinA = Math.sin(angle);
-            const labelDist = nodeR + (isCompact ? 12 : 16);
-            const lx = nx + cosA * labelDist;
-            const ly = ny + sinA * labelDist;
-
-            ctx.font = `500 ${isCompact ? 8.5 : 10}px "Cascadia Mono", Consolas, monospace`;
-            if (Math.abs(cosA) < 0.25) {
-              ctx.textAlign = 'center';
-            } else {
-              ctx.textAlign = cosA > 0 ? 'left' : 'right';
-            }
-            ctx.fillStyle = isHov ? '#ffffff' : 'rgba(233, 213, 255, 0.9)';
-            ctx.fillText(item.label, lx, ly - (sinA > 0.5 ? -2 : 4));
-
-            if (!isCompact) {
-              ctx.font = '400 8.5px "Cascadia Mono", Consolas, monospace';
-              ctx.fillStyle = isHov ? rgbStr(state.curAccent, 1) : rgbStr(state.curPrimary, 0.65);
-              ctx.fillText(item.sub, lx, ly + (sinA > 0.5 ? 12 : 8));
-            }
-
-            menuHitBoxes.push({ x: nx, y: ny, r: nodeR + 12 });
-          });
-
-          ctx.restore();
-        }
-
-        // Subagents: small satellites on a wider ring, only while they run.
-        if (Array.isArray(window.robinSatellites) && window.robinSatellites.length && !state.eclipseMode) {
-          const n = window.robinSatellites.length;
-          const srx = R * 2.02, sry = R * 0.6, stilt = -0.24;
-          window.robinSatellites.forEach((sat, i) => {
-            const a = state.orbitPhase * 1.35 + (i / n) * Math.PI * 2;
-            const lx2 = Math.cos(a) * srx, ly2 = Math.sin(a) * sry;
-            const sx = orbitCx + lx2 * Math.cos(stilt) - ly2 * Math.sin(stilt);
-            const sy = orbitCy + lx2 * Math.sin(stilt) + ly2 * Math.cos(stilt);
-            const front = Math.sin(a) >= 0;
-            ctx.save();
-            ctx.globalAlpha = front ? 0.95 : 0.42;
-            ctx.beginPath(); ctx.arc(sx, sy, 3.1, 0, Math.PI * 2);
-            ctx.fillStyle = rgbStr(state.curAccent, 0.95); ctx.fill();
-            ctx.beginPath(); ctx.arc(sx, sy, 9, 0, Math.PI * 2);
-            ctx.strokeStyle = rgbStr(state.curPrimary, 0.34); ctx.lineWidth = 1; ctx.stroke();
-            ctx.font = '400 8.5px "Cascadia Mono", Consolas, monospace';
-            ctx.fillStyle = 'rgba(233, 213, 255, 0.85)';
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.fillText(String(sat.name || 'agent').toUpperCase().slice(0, 14), sx, sy - 15);
-            ctx.restore();
-          });
-        }
-
-        drawPanelLink(baseCx,baseCy,R);
         requestAnimationFrame(render);
+        if (document.hidden || now - state.lastFrame < (sleep ? 250 : state.eclipseMode ? 80 : 33)) return;
+        const dt = Math.min((now - state.lastFrame) / 1000, .25);
+        state.lastFrame = now;
+        if (!motionReduced) state.time += dt;
+        const working = ['thinking', 'executing', 'scanning'].includes(state.mode);
+        state.thinkEnergy += ((working ? 1 : 0) - state.thinkEnergy) * .08;
+        state.eclipseLevel += ((state.eclipseMode ? 1 : 0) - state.eclipseLevel) * .06;
+        const palette = PALETTES[state.alertActive && state.mode === 'idle' ? 'alert' : state.mode] || PALETTES.idle;
+        lerpRGB(state.curPrimary, palette.primary, .07);
+        lerpRGB(state.curSecondary, palette.secondary, .07);
+        lerpRGB(state.curAccent, palette.accent, .07);
+        ctx.clearRect(0, 0, state.width, state.height);
+        const dim = 1 - state.eclipseLevel * .6;
+        const orb = window.robinCompanion?.place();
+        if (!orb) return;
+        window.robinEffects?.draw(ctx, orb.x, orb.y, orb.r, now);
+        // Helpers of a running task circle around Robin.
+        (window.robinSatellites || []).forEach((helper, i, all) => {
+          const a = state.time * .9 + i / all.length * Math.PI * 2;
+          const x = orb.x + Math.cos(a) * orb.r * 2.1, y = orb.y + Math.sin(a) * orb.r * .75;
+          ctx.fillStyle = '#e2e4ea'; ctx.beginPath(); ctx.arc(x, y, 3.4, 0, Math.PI * 2); ctx.fill();
+          ctx.font = '500 11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#eaecf2';
+          ctx.fillText(String(helper.name || 'helper').slice(0, 18), x, y - 11);
+        });
       }
-
+      window.robinUi = { state, menu: radialMenuItems, sensors: telemetryNodes, openPanel, closePanel, wake, toggleSleep, sleeping: () => sleep, toast: showMicroAlert };
       requestAnimationFrame(render);
     })();
   </script>
@@ -1385,6 +531,10 @@
   <script src="/assistant.js"></script>
   <script src="/canvas.js"></script>
   <script src="/quota.js"></script>
+  <script src="/sky.js"></script>
+  <script src="/companion.js"></script>
+  <script src="/music.js"></script>
+  <script src="/team.js"></script>
   <script src="/bridge.js"></script>
 </body>
 </html>

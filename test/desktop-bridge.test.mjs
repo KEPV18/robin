@@ -8,7 +8,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
   const element=()=>({style:{},dataset:{},classList:{toggle(){}},append(...items){controls.push(...items);},
     replaceChildren(...items){this.children=items;},addEventListener(key,fn){this[key]=fn;},setAttribute(){},after(){},
-    querySelector(selector){if(selector==='ol')return this.ol??=(element());return {};}});
+    querySelector(selector){if(selector==='ol')return this.ol??=(element());if(selector==='.model-name')return this.modelName??=(element());return {};}});
   const nodes=new Map();
   const document={readyState:'complete',getElementById:id=>{
     if(!nodes.has(id))nodes.set(id,element());
@@ -20,7 +20,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   let policy={mode:'saved',rules:['Google · calendar · events.list']};
   const grants={gmail:false,drive:false,calendar:'calendar',docs:false,github:false,gmail_alerts:false};
   const ctx=vm.createContext({
-    document,crypto,CustomEvent,dispatchEvent(){},setInterval(){},setTimeout(fn,ms){if(ms===1500)callbacks.ack=fn;},
+    document,crypto,CustomEvent,dispatchEvent(){},setInterval(){},clearTimeout(){},setTimeout(fn,ms){if(ms===1500)callbacks.ack=fn;},
     localStorage:{getItem:key=>store.get(key),setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)},
     addEventListener:(key,fn)=>callbacks[key]=fn,
     robinOpenPanel:key=>panels.push(key),
@@ -57,12 +57,17 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
     EventSource:class {addEventListener(key,fn){const previous=events[key];events[key]=e=>{previous?.(e);fn(e);};} close(){}},
     async fetch(url,opts){
       if(url==='/api/jobs') jobs.push(JSON.parse(opts.body));
+      if(url==='/api/settings') return {ok:true,json:async()=>({provider:'opencode-cli',model:'opencode/deepseek-v4.1-flash-free',providers:[{id:'opencode-cli',label:'OpenCode · free model'}]})};
+      if(url==='/api/agent') return {ok:true,json:async()=>({up:true})};
       return {ok:true,json:async()=>({ok:true,up:true,job:{id:'id'}})};
     },
   });
   ctx.window=ctx;
   for (const name of ['coach','assistant','bridge']) vm.runInContext(fs.readFileSync(new URL('../public/'+name+'.js',import.meta.url),'utf8'),ctx);
   await tick();
+  assert.equal(nodes.get('modelBadge').querySelector('.model-name').textContent,'OpenCode · deepseek-v4.1-flash-free');
+  assert.match(nodes.get('modelBadge').title,/Active model: opencode\/deepseek-v4\.1-flash-free/);
+  assert.equal(nodes.get('modelBadge').dataset.state,'online');
   assert.equal(captions[0],'Saved caption');
   assert.equal(nodes.get('currentChatName').textContent,'My project');
   assert.equal(store.get('robin.conversation'),'restored-chat');
@@ -127,6 +132,14 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   assert.deepEqual(accounts.at(-1),['choose','gmail']);
   assert.equal(audio.at(-1).say,'Google connected.');
   assert.equal(jobs.length,0);
+  const quiet=nodes.get('quietNow');
+  changeState({state:'speaking'});
+  assert.equal(quiet.hidden,false);
+  assert.equal(quiet.textContent,'■ SILENCE');
+  quiet.onclick();
+  assert.equal(audio.at(-1),'cancel');
+  changeState({state:'ready'});
+  assert.equal(quiet.hidden,true);
   receive({text:'Open Google.'});
   await tick();
   assert.deepEqual(urls,['https://google.com']);
@@ -164,7 +177,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   assert.match(jobs[0].prompt,/unsure about home/);
   assert.doesNotMatch(jobs[0].prompt,/invalid-word/);
   const toolCount=audio.length;
-  callbacks.plan([{id:'step-1',name:'Inspect folder',status:'in_progress'},{id:'step-2',name:'Report',status:'pending'}]);
+  callbacks.plan({items:[{id:'step-1',name:'Inspect folder',status:'in_progress'},{id:'step-2',name:'Report',status:'pending'}],session:''});
   events.tool_start({data:JSON.stringify({name:'terminal',args:{preview:'ls'}})});
   events.tool_result({data:JSON.stringify({name:'terminal',error:true})});
   const planRows=nodes.get('taskList').querySelector('ol').children;
@@ -184,7 +197,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   assert.equal(audio.at(-1).say,'Hey, Boss!');
   receive({text:'Tell me about the moon'});
   await tick();
-  assert.equal(jobs[1].prompt,'Tell me about the moon');
+  assert.equal(jobs[1].prompt,'Tell me about the moon\n[Reply in English]');
   assert.equal(jobs[0].sessionId,jobs[1].sessionId);
   events.done({data:'{"aborted":true}'});
   events.job_end();
@@ -226,7 +239,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   events.job_end();
   receive({text:'Find the latest news about product'});
   await tick();
-  assert.match(audio.at(-1).say,/look that up|Let me check/);
+  assert.match(audio.at(-1).say,/Nova/,'work goes to a helper, and Robin says who has it');
   assert.equal(audio.at(-1).followUp,false);
   events.job_end();
   controls.find(item=>item.textContent==='Spoken acknowledgements · ON').click();
@@ -307,7 +320,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   events.done({data:'{}'});events.job_end();
   ctx.robinBridge.compose();
   field.value='A typed message from the orb';submit();await tick();
-  assert.equal(jobs.at(-1).prompt,field.value||'A typed message from the orb');
+  assert.ok(jobs.at(-1).prompt.startsWith('A typed message from the orb'));
   events.job_end();
 
 });

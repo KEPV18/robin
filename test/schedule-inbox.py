@@ -109,6 +109,31 @@ with TemporaryDirectory() as home:
         failure.resp=MagicMock(status=403)
         values.return_value.execute.side_effect=failure
         assert 'refused' in run(preview)['error'] and 'private' not in str(run(preview))
+        write={'request':{'$ref':'X'},'parameters':{'spreadsheetId':{},'range':{}}}
+        assert accounts.request_body(write,{'spreadsheetId':'s','valueInputOption':'RAW','data':[1]})=={'spreadsheetId':'s','body':{'valueInputOption':'RAW','data':[1]}}
+        assert accounts.request_body(write,{'range':'A1','body':{'a':1}})=={'range':'A1','body':{'a':1}}
+        assert accounts.request_body({'parameters':{}},{'odd':1})=={'odd':1}
+        # An uploaded .xlsx: the Sheets API answers 400, and the file itself is read from Drive.
+        import io,zipfile
+        main='xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+        packed=io.BytesIO()
+        with zipfile.ZipFile(packed,'w') as book:
+            book.writestr('xl/workbook.xml',f'<workbook {main} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="KPI" sheetId="3" r:id="a"/></sheets></workbook>')
+            book.writestr('xl/_rels/workbook.xml.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="a" Target="worksheets/sheet1.xml"/></Relationships>')
+            book.writestr('xl/sharedStrings.xml',f'<sst {main}><si><t>Quality</t></si></sst>')
+            book.writestr('xl/styles.xml',f'<styleSheet {main}><cellXfs><xf numFmtId="0"/><xf numFmtId="9"/><xf numFmtId="14"/></cellXfs></styleSheet>')
+            book.writestr('xl/worksheets/sheet1.xml',f'<worksheet {main}><sheetData><row r="2"><c r="A2" t="s"><v>0</v></c><c r="C2" s="1"><v>0.95</v></c><c r="D2" s="2"><v>46007</v></c></row><row r="60"><c r="A60"><v>7</v></c></row></sheetData></worksheet>')
+        failure.resp=MagicMock(status=400)
+        files=build.return_value.files.return_value
+        files.get.return_value.execute.return_value=dict(name='IPM.xlsx',size='900',mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        files.get_media.return_value.execute.return_value=packed.getvalue()
+        result=run(preview)
+        assert result['values']==[[],['Quality','','95%','2025-12-16']] and result['more'] and result['gid']==3,result
+        result=run(dict(preview,page=1))
+        assert result['values'][-1]==['7'] and not result['more'] and result['area']=="'KPI'!A51:Z60",result
+        files.get.return_value.execute.return_value=dict(name='x.pdf',size='900',mimeType='application/pdf')
+        assert 'another type' in run(preview)['error']
+        print('Simulated Excel file on Drive passed.')
         print('Simulated Sheets preview, worksheet selection, paging, empty range and access denial passed.')
         assert run(dict(action='disconnect',target='drive'))['disconnected']
     import webbrowser

@@ -9,6 +9,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'desktop/electron')
 import voice
 from unittest.mock import patch, MagicMock
 
+# The models are shared, but the owner's own voiceprint and words must not change the result.
+import atexit, shutil, tempfile
+shared = Path(os.environ['ROBIN_DATA'])
+os.environ['ROBIN_DATA'] = tempfile.mkdtemp()
+for item in shared.iterdir():
+    if item.name not in ('voiceprint.json', 'dictionary.json'):
+        (Path(os.environ['ROBIN_DATA']) / item.name).symlink_to(item)
+atexit.register(shutil.rmtree, os.environ['ROBIN_DATA'], True)
+voice.terms.file = Path(os.environ['ROBIN_DATA']) / 'dictionary.json'
+
 vad = get_vad_model()
 model = voice.setup()
 speaker = voice.Speaker()
@@ -61,8 +71,9 @@ assert np.max(abs(voice.subtract_echo(echo,reference[:16000])))<.001
 class Finish(Exception):
     pass
 
-def exercise(interrupt,protected=False):
+def exercise(interrupt,protected=False,echo=False):
     expected=interrupt and not protected
+    said=[]
     inbox=voice.queue.SimpleQueue()
     if not protected:
         inbox.put({'language':'en','interruptions':True})
@@ -107,6 +118,9 @@ def exercise(interrupt,protected=False):
         def __init__(self,*args):
             global player
             player=self
+            said.append(args[1])
+            if len(said)>1:
+                raise Finish()
             self.done=voice.threading.Event()
             self.offset=0
         def clean(self,data):
@@ -120,11 +134,16 @@ def exercise(interrupt,protected=False):
     with patch.object(voice,'setup',return_value=model),patch.object(voice,'Speaker',return_value=speaker), \
          patch.object(voice,'emit',side_effect=record),patch.object(voice.subprocess,'Popen',return_value=mic), \
          patch.object(voice.queue,'SimpleQueue',return_value=inbox),patch.object(voice.threading,'Thread'), \
-         patch.object(voice,'Playback',Player):
+         patch.object(voice,'Playback',Player), \
+         patch.object(voice.Voiceprint,'own',lambda self,heard,vad:(None,0.) if echo else (heard,1.)):
         try:
             voice.run()
         except Finish:
             pass
+    if echo:
+        # Robin heard itself: the cut sentence is said after all, and nobody is told about a stranger.
+        assert said==['First answer']*2 and 'command' not in events and 'stranger' not in events, (said,events)
+        return
     if protected:
         assert 'finished' in events and 'listening' in events and 'transcribing' not in events, events
     assert ('interrupted' in events)==expected, events
@@ -133,6 +152,12 @@ with patch.object(voice,'root',Path('/dev/null/fixture/models/desktop')),patch.d
     exercise(False,True)
     exercise(False)
     exercise(True)
+    exercise(True,echo=True)
+    heard=MagicMock(on=True)
+    heard.match.return_value=.02
+    assert not voice.sounds_like(heard,[user[:2560]]*4)
+    heard.match.return_value=.3
+    assert voice.sounds_like(heard,[user[:2560]]*4) and voice.sounds_like(MagicMock(on=False),[])
 print('Generated playback echo ignored. Overlapping speech stopped playback and produced a follow-up command.')
 long_answer=('Here is the next sentence. '*90)+'This is the last sentence.'
 assert ' '.join(voice.speech_chunks(long_answer))==long_answer
@@ -187,6 +212,7 @@ def verify_mute(start_muted):
             raise Finish()
     with patch.object(voice,'Capture',return_value=capture),patch.object(voice,'setup',return_value=model), \
          patch.object(voice,'Speaker',return_value=speaker),patch.object(voice,'Playback',Player), \
+         patch.object(voice,'capture_source',lambda chosen:chosen), \
          patch.object(voice.subprocess,'Popen',return_value=input_device) as spawn, \
          patch.object(voice,'emit',side_effect=record),patch.object(voice.threading,'Thread'), \
          patch.object(voice.queue,'SimpleQueue',return_value=commands):
@@ -290,6 +316,34 @@ def continuous_fixture(quiet,expected):
         except Finish:pass
     assert len(heard)==expected and all('open google' in h.lower() for h in heard),(heard,states)
     assert states[-1]=='ready' and states.count('activated')==1,states
+# An open window listens at once. A closed one acts only on the wake phrase.
+def window_fixture(start,expected,then=None):
+    commands=voice.queue.SimpleQueue()
+    commands.put({'language':'en','continuous':True,'output':False})
+    if then is not None:commands.put({'present':then})
+    a=np.pad(synth('Open Google.'),(5120,2560*18))
+    segments=[(a[i:i+2560]*32767).astype('<i2').tobytes() for i in range(0,len(a)-2559,2560)]
+    capture=MagicMock(muted=False)
+    capture.read.side_effect=[*segments,Finish()]
+    heard=[]
+    with patch.object(voice,'Capture',return_value=capture),patch.object(voice,'setup',return_value=model), \
+         patch.object(voice,'multilingual_model',return_value=model), \
+         patch.object(voice,'english_model',return_value=model),patch.object(voice,'Speaker',return_value=speaker), \
+         patch.object(voice,'emit',side_effect=lambda state,**f:heard.append(f['text']) if state=='command' else None), \
+         patch.object(voice.threading,'Thread'),patch.object(voice.queue,'SimpleQueue',return_value=commands), \
+         patch.dict('os.environ',{'ROBIN_PRESENT':start}):
+        try:voice.run()
+        except Finish:pass
+    assert len(heard)==expected,(start,then,heard)
+assert voice.english_only('Three are code 8 (待验收), awaiting acceptance.')=='Three are code 8, awaiting acceptance.'
+assert voice.english_only('待验收')=="It's on your screen, Boss."
+assert voice.english_only('Café costs €5 — done.')=='Café costs €5 — done.'
+assert '待' not in voice.english_only('الحالة 待验收 يا ريس.',True) and 'الحالة' in voice.english_only('الحالة 待验收 يا ريس.',True)
+window_fixture('1',1)
+window_fixture('0',0)
+window_fixture('0',1,then=True)
+window_fixture('1',0,then=False)
+print('Open window listens without the wake phrase; closed window ignores speech without it.')
 continuous_fixture(120,1)
 continuous_fixture(415,1)
 print('One wake, a pause, follow-up, explicit standby and automatic standby passed.')
@@ -357,3 +411,96 @@ check=subprocess.run([sys.executable,'-I','-B','-c',arabic_check],
                      capture_output=True,text=True,timeout=30)
 assert check.returncode==0,check.stderr
 print('Arabic voice chunks long replies and keeps its audio cache bounded.')
+
+# The owner's voiceprint: three recordings, then only that voice is obeyed.
+import tempfile
+from functools import lru_cache
+styles=np.load(voice.root.parent/'kokoro'/'voices-v1.0.bin')
+@lru_cache(None)
+def person(who,text):
+    keep,speaker.style=speaker.style,styles[who]
+    speaker.cache.clear()
+    try:return synth(text)
+    finally:
+        speaker.style=keep
+        speaker.cache.clear()
+def hear(store,script,orders=()):
+    """Feed (voice, sentence) pairs, or commands, to the real loop and collect what it reports."""
+    inbox=voice.queue.SimpleQueue()
+    inbox.put({'language':'en','continuous':True,'output':False})
+    frames=[]
+    for item in script:
+        if isinstance(item,dict):
+            frames.append(item)
+            continue
+        a=np.pad(np.concatenate([person(w,t) for w,t in item]),(5120,2560*14))
+        frames.extend((a[i:i+2560]*32767).astype('<i2').tobytes() for i in range(0,len(a)-2559,2560))
+    def read():
+        while frames and isinstance(frames[0],dict):inbox.put(frames.pop(0))
+        if not frames:raise Finish()
+        return frames.pop(0)
+    capture=MagicMock(muted=False)
+    capture.read.side_effect=read
+    events=[]
+    with patch.object(voice,'Capture',return_value=capture),patch.object(voice,'setup',return_value=model), \
+         patch.object(voice,'multilingual_model',return_value=model),patch.object(voice,'english_model',return_value=model), \
+         patch.object(voice,'Speaker',return_value=speaker),patch.object(voice,'emit',side_effect=lambda state,**f:events.append((state,f))), \
+         patch.object(voice.threading,'Thread'),patch.object(voice.queue,'SimpleQueue',return_value=inbox), \
+         patch.dict('os.environ',{'ROBIN_PRESENT':'1','ROBIN_DATA':store}):
+        try:voice.run()
+        except Finish:pass
+    return events
+said=lambda events:[f['text'] for state,f in events if state=='command']
+LINES=['Robin, this is my voice. Open my task sheet and check which rows are still waiting for review.',
+       'Please read the new messages from the team, then tell me what needs an answer today.',
+       'At nine in the morning, remind me to call the office and send the weekly report.']
+store=tempfile.mkdtemp()
+record={'voiceprint':{'record':True}}
+events=hear(store,[record,[('bm_george',LINES[0])],record,[('bm_george','Yes.')],record,[('bm_george',LINES[1])],record,[('bm_george',LINES[2])]])
+reports=[f for state,f in events if state=='voiceprint']
+assert not said(events),said(events)
+assert any(f.get('reason')=='short' for f in reports) and reports[-1].get('done') and reports[-1]['on'] and reports[-1]['clips']==0,reports
+assert os.stat(Path(store)/'voiceprint.json').st_mode&0o777==0o600 and os.listdir(store)==['voiceprint.json']
+tv='The storm is expected to reach the coast by Friday evening, officials said on Tuesday.'
+events=hear(store,[[('am_onyx',tv)],[('af_heart','Open the garage door.')],[('bm_george','What is the status of my tasks?')]])
+assert len(said(events))==1 and 'status' in said(events)[0].lower(),events
+assert [state for state,_ in events].count('stranger')==2,events
+# “Hey Robin” opens the window for any voice, but a request in another voice waits for “That was me”.
+closed={'present':False}
+events=hear(store,[closed,[('af_heart','Hey Robin.')]])
+assert [s for s,_ in events].count('activated')==1 and not said(events),events
+events=hear(store,[closed,[('af_heart','Hey Robin, open the garage door.')]])
+assert [s for s,_ in events].count('activated')==1 and not said(events),events
+assert [f['ask'] for s,f in events if s=='stranger']==[True],events
+assert 'activated' not in [s for s,_ in hear(store,[closed,[('am_onyx',tv)]])]
+before=(Path(store)/'voiceprint.json').read_text()
+events=hear(store,[closed,[('af_heart','Hey Robin, open the garage door.')],{'voiceprint':{'mine':True}},[('bm_george','Yes.')]])
+assert any('garage' in t.lower() for t in said(events)),events
+events=hear(store,[[('af_heart','Open the garage door.')],[('am_onyx',tv)]])
+assert len(said(events))==1 and 'garage' in said(events)[0].lower(),events
+(Path(store)/'voiceprint.json').write_text(before)
+log=(Path(store)/'voice-check.log').read_text()
+assert ' wake score=' in log and ' request score=' in log and 'garage' not in log,log
+assert len(said(hear(store,[{'voiceprint':{'on':False}},[('af_heart','What is the status of my tasks?')]])))==1
+# A complete sentence with one noisy window is still the owner, and a broken check never admits a stranger.
+import math, voiceprint as vpmod
+with tempfile.TemporaryDirectory() as folder:
+    check=vpmod.Voiceprint(folder,Path(folder)/'voiceprint.json')
+    check.on=True
+    check.print=np.array([1.]+[0.]*191,dtype='f')
+    check.learned=None
+    check.more=[]
+    vec=lambda s:np.array([s,math.sqrt(max(0.,1.-s*s))]+[0.]*190,dtype='f')
+    audio=np.ones(60000,dtype='f')
+    with patch.object(vpmod,'spoken',return_value=np.arange(len(audio))), \
+         patch.object(check,'embed',side_effect=[vec(.40),vec(.40),vec(.10),vec(.40),vec(.43)]), \
+         patch.object(check,'learn') as learned:
+        mine,score=check.own(audio,None)
+    assert mine is audio and abs(score-.43)<1e-5, (mine is None,score)
+    learned.assert_called_once()
+with patch.object(voice.Voiceprint,'own',side_effect=RuntimeError('voiceprint')):
+    events=hear(store,[[('af_heart','Open the garage door.')]])
+assert not said(events),events
+hear(store,[{'voiceprint':{'forget':True}},[('bm_george','Yes.')]])
+assert not os.listdir(store)
+print('Voiceprint: three recordings enroll, other voices are ignored, off and delete work, no audio is kept.')

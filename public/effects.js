@@ -1,14 +1,14 @@
 // Short event-driven optical and audio cues. No media files or network calls.
 (() => {
   const themes={
-    reveal: ['#dda4ff',[164.81,329.63,493.88,739.99],1450],
-    wake:['#f0abfc',[523.25,783.99],570],
-    work:['#7dd3fc',[246.94,369.99],780],
+    reveal: ['#d8dbe0',[164.81,329.63,493.88,739.99],1450],
+    wake:['#d8dbe0',[523.25,783.99],570],
+    work:['#d4d6dc',[246.94,369.99],780],
     approval:['#fcd34d',[440,554.37],880],
     done:['#6ee7b7',[392,587.33,783.99],880],
     error:['#fca5a5',[293.66,220],680],
-    update:['#c4b5fd',[659.26,493.88],620],
-    switch:['#d8b4fe',[622.25],375]
+    update:['#e4e7ed',[659.26,493.88],620],
+    switch:['#e2e4ea',[622.25],375]
   };
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const pulses=[];

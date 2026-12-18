@@ -1,21 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <radialGradient id="core" cx="42%" cy="36%" r="70%">
-      <stop offset="0%" stop-color="#fff3dc"/>
-      <stop offset="18%" stop-color="#ffd08a"/>
-      <stop offset="46%" stop-color="#ff7a3c"/>
-      <stop offset="78%" stop-color="#c9271b"/>
-      <stop offset="100%" stop-color="#3a0c08"/>
-    </radialGradient>
-    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ff5a3c" stop-opacity="0.45"/>
-      <stop offset="100%" stop-color="#ff5a3c" stop-opacity="0"/>
-    </radialGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a4e57"/><stop offset=".55" stop-color="#26282d"/><stop offset="1" stop-color="#17181b"/></linearGradient>
+    <radialGradient id="halo"><stop offset="0" stop-color="#e6eaf1" stop-opacity=".5"/><stop offset=".6" stop-color="#a8aeba" stop-opacity=".18"/><stop offset="1" stop-color="#a8aeba" stop-opacity="0"/></radialGradient>
+    <linearGradient id="ball" x1=".4" y1="0" x2=".6" y2="1"><stop offset="0" stop-color="#fafbfc"/><stop offset=".26" stop-color="#adb3be"/><stop offset=".52" stop-color="#5d626c"/><stop offset=".76" stop-color="#8b919d"/><stop offset="1" stop-color="#e2e5eb"/></linearGradient>
+    <radialGradient id="face" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#202227"/><stop offset=".7" stop-color="#2d3036"/><stop offset="1" stop-color="#2d3036" stop-opacity="0"/></radialGradient>
+    <radialGradient id="shine" cx=".32" cy=".22" r=".5"><stop offset="0" stop-color="#ffffff" stop-opacity=".8"/><stop offset=".55" stop-color="#ffffff" stop-opacity=".12"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="rim" cx=".72" cy=".86" r=".5"><stop offset="0" stop-color="#ffffff" stop-opacity=".22"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#c5cad4"/><stop offset="1" stop-color="#8f95a1"/></linearGradient>
+    <radialGradient id="eye" cx=".42" cy=".34" r=".7"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#eef1f6"/><stop offset="1" stop-color="#b9c0cd"/></radialGradient>
+    <radialGradient id="glow"><stop offset="0" stop-color="#eaf0fa" stop-opacity=".5"/><stop offset="1" stop-color="#eaf0fa" stop-opacity="0"/></radialGradient>
   </defs>
-  <rect width="256" height="256" rx="56" fill="#0a0605"/>
-  <circle cx="128" cy="128" r="118" fill="url(#glow)"/>
-  <circle cx="128" cy="128" r="104" fill="none" stroke="#ffb547" stroke-opacity="0.28" stroke-width="1.5" stroke-dasharray="3 10"/>
-  <circle cx="128" cy="128" r="86" fill="none" stroke="#ff8c5a" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="24 16"/>
-  <circle cx="128" cy="128" r="62" fill="url(#core)"/>
-  <circle cx="128" cy="128" r="62" fill="none" stroke="#ffd2a0" stroke-opacity="0.5" stroke-width="1.2"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
+  <rect x="18" y="18" width="476" height="476" rx="110" fill="none" stroke="#d2d4da" stroke-opacity=".22" stroke-width="4"/>
+  <circle cx="256" cy="256" r="222" fill="url(#halo)"/>
+  <g transform="rotate(-19 256 256)" fill="none" stroke-linecap="round">
+    <path d="M52 256a204 66 0 0 1 408 0" stroke="url(#ring)" stroke-width="15" opacity=".6"/>
+  </g>
+  <circle cx="256" cy="256" r="146" fill="url(#ball)"/>
+  <circle cx="256" cy="256" r="146" fill="url(#rim)"/>
+  <ellipse cx="256" cy="252" rx="122" ry="106" fill="url(#face)"/>
+  <circle cx="256" cy="256" r="146" fill="url(#shine)"/>
+  <ellipse cx="208" cy="246" rx="56" ry="70" fill="url(#glow)"/><ellipse cx="304" cy="246" rx="56" ry="70" fill="url(#glow)"/>
+  <rect x="186" y="208" width="44" height="76" rx="22" fill="url(#eye)"/><rect x="282" y="208" width="44" height="76" rx="22" fill="url(#eye)"/>
+  <g transform="rotate(-19 256 256)" fill="none" stroke-linecap="round">
+    <path d="M52 256a204 66 0 0 0 408 0" stroke="#e2e4ea" stroke-width="34" opacity=".2" stroke-linecap="butt"/>
+    <path d="M52 256a204 66 0 0 0 408 0" stroke="url(#ring)" stroke-width="17"/>
+  </g>
 </svg>

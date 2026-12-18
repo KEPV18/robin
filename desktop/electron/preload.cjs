@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('robinDesktop',{
   githubStatus:fn=>{on('githubProgress',event=>{if(event.done)fn(event.success===true);});},
   chats:fn=>{on('chats',fn);},
   quick:fn=>{on('quick',fn);},
+  phone:action=>ipc.invoke('phone',action),
   timerDue:()=>ipc.invoke('timerDue'),
   present:fn=>{on('present',fn);ipc.invoke('visible').then(fn);},
   sources:()=>ipc.invoke('sources'),
@@ -24,8 +25,20 @@ contextBridge.exposeInMainWorld('robinDesktop',{
   open:url=>ipc.invoke('open',url),
   brave:url=>ipc.invoke('brave',url),
   plan:fn=>{on('plan',fn);},
+  shell:fn=>on('shell',fn),
+  music:(method,target)=>ipc.invoke('music',method,target),
+  musicState:fn=>on('music',fn),
+  musicLevels:fn=>on('musicLevels',fn),
+  quiet:fn=>on('quiet',fn),
+  board:fn=>on('board',fn),
+  gaze:fn=>on('gaze',fn),
+  quit:()=>ipc.invoke('quit'),
+  voiceprint:fn=>{if(fn)on('voiceprint',fn);return ipc.invoke('voiceprint');},
+  stranger:fn=>on('stranger',fn),
+  dictionary:(action,term,heard)=>ipc.invoke('dictionary',action,term,heard),
   mailCommand:text=>ipc.invoke('mailCommand',text),
   audio:command=>ipc.invoke('audio',command),
+  whatsappReply:(name,text)=>ipc.invoke('whatsappReply',name,text),
   account:(action,target)=>ipc.invoke('account',action,target),
   subscribe:(audio,command,notice,navigate)=>{
     on('voice',audio); on('command',command); on('notice',notice); on('navigation',navigate);
@@ -179,9 +192,12 @@ window.addEventListener('DOMContentLoaded',()=>{
   mailPane.hidden=true;
   mailPane.setAttribute('aria-label','Email');
   on('mail',state=>{
+    // A draft is written on its own card. The letter it answers stays in the side panel.
+    const slot=document.getElementById('emailDraft')||mailPane,letters=!!(state&&(state.message||!state.draft));
     mailPane.replaceChildren();
-    mailPane.hidden=!state;
-    document.body.classList.toggle('mail-view',!!state);
+    mailPane.hidden=!letters;
+    document.body.classList.toggle('mail-view',letters);
+    if(slot!==mailPane&&!state?.draft)slot.replaceChildren();
     setTimeout(()=>window.dispatchEvent(new CustomEvent('robin:mail')));
     if(!state)return;
     const {items,message,marks,draft}=state;
@@ -221,8 +237,9 @@ window.addEventListener('DOMContentLoaded',()=>{
     }else if(!items.length)element(mailPane,'p','No messages found.');
     else if(!draft)element(mailPane,'p','Opening…');
     if(!draft)return;
-    const form=element(mailPane,'form',null,'mail-draft');
-    element(form,'strong',{review:'REVIEW BEFORE SENDING',sending:'SENDING…',sent:'✓ SENT'}[draft.status]);
+    if(slot!==mailPane)slot.replaceChildren();
+    const form=element(slot,'form',null,'mail-draft');
+    element(form,'strong',{review:'Review before sending',sending:'Sending…',sent:'✓ Sent'}[draft.status]);
     const locked=draft.status!=='review';
     if(!locked)form.dataset.waiting='1';
     const fields={};
@@ -239,8 +256,8 @@ window.addEventListener('DOMContentLoaded',()=>{
     if(locked)return;
     const row=element(form,'div',null,'decision-buttons');
     button(row,'Discard',()=>act('discard'));
-    button(row,'Send',()=>act('send'),true);
-    form.scrollIntoView({block:'end'});
+    button(row,'Approve & Send',()=>act('send'),true);
+    if(slot===mailPane)form.scrollIntoView({block:'end'});
   });
   const card=element(document.body,'dialog',null,'robin-permission');
   card.setAttribute('aria-labelledby','action-title');

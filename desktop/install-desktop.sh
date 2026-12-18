@@ -4,7 +4,7 @@ APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DATA="${ROBIN_DATA:-$HOME/.local/share/robin}"
 PROFILE="${ROBIN_AGENT_HOME:-$DATA/agent}"
 BIN="$HOME/.local/bin/robin"
-ICON="$HOME/.local/share/icons/robin-violet.png"
+ICON="$HOME/.local/share/icons/robin.png"
 DESKTOP="$HOME/.local/share/applications/robin.desktop"
 
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/icons" "$HOME/.local/share/applications"
@@ -75,7 +75,10 @@ fi
 if command -v electron43 >/dev/null; then
   umask 077
   export ROBIN_PORT="$port"
-  electron43 --class=ROBIN "$APP_DIR/desktop/electron" "${background[@]}" && exit 0
+  # Only through X11 is a closed window still drawn, which the paired iPhone needs.
+  display=()
+  if [[ -n "${DISPLAY:-}" && -f "${ROBIN_DATA:-$HOME/.local/share/robin}/phone.json" ]]; then display=(--ozone-platform=x11); fi
+  electron43 "${display[@]}" --class=ROBIN "$APP_DIR/desktop/electron" "${background[@]}" && exit 0
   show_failure "Robin desktop could not start. Check your desktop session."
 fi
 if (( ${#background[@]} )); then exit 1; fi
@@ -92,7 +95,7 @@ xdg-open "$url" || show_failure "Open $url in your browser."
 LAUNCHER
 } > "$BIN"
 chmod 755 "$BIN"
-cp "$APP_DIR/desktop/robin-violet.png" "$ICON"
+cp "$APP_DIR/desktop/robin.png" "$ICON"
 chmod 644 "$ICON"
 cat > "$DESKTOP" <<ENTRY
 [Desktop Entry]
