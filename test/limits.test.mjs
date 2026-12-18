@@ -33,20 +33,24 @@ test('limits come from the saved reports and Codex itself', async () => {
   await fs.rm(home, { recursive: true });
 });
 
-test('Claude falls back to Codex then OpenCode; Instinct and paid keys stay alone', () => {
-  assert.deepEqual(fallbackChain('claude-cli').map((i) => i.provider), ['codex-cli', 'claude-cli', 'opencode-cli']);
+test('Codex falls back to OpenCode, Claude stays out of the chain; Instinct and paid keys stay alone', () => {
+  for (const chosen of ['codex-cli', 'opencode-cli', 'claude-cli']) assert.deepEqual(fallbackChain(chosen).map((i) => i.provider), ['codex-cli', 'opencode-cli']);
   assert.deepEqual(fallbackChain('instinct'), []);
   assert.deepEqual(fallbackChain('openrouter'), []);
 });
 
 test('the owner is warned once per level and told when a model is back', () => {
   const said = [], watch = require('../desktop/electron/limits.cjs').limitWatch((text) => said.push(text));
-  const claude = (state, left) => watch({ models: [{ id: 'claude-cli', label: 'Claude', state, left, resetsAt: Date.now() / 1000 + 3600 }] });
-  claude('ready', 60); claude('low', 18); claude('low', 17); claude('low', 4); claude('finished'); claude('finished'); claude('ready', 100);
+  const codex = (state, left) => watch({ models: [{ id: 'codex-cli', label: 'Codex', state, left, resetsAt: Date.now() / 1000 + 3600 }] });
+  codex('ready', 60); codex('low', 18); codex('low', 17); codex('low', 4); codex('finished'); codex('finished'); codex('ready', 100);
   assert.equal(said.length, 4);
   assert.match(said[0], /18 percent left/);
-  assert.match(said[2], /finished.*comes back at.*continue with Codex/);
+  assert.match(said[2], /finished.*comes back at.*continue with OpenCode/);
   assert.match(said[3], /available again/);
+  // Claude's plan is the owner's own; Robin does not use it and does not talk about it.
+  watch({ models: [{ id: 'claude-cli', label: 'Claude', state: 'ready', left: 60 }] });
+  watch({ models: [{ id: 'claude-cli', label: 'Claude', state: 'finished' }] });
+  assert.equal(said.length, 4);
 });
 
 test('the dictionary keeps names, refuses common words, and can forget', async () => {

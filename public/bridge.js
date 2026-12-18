@@ -83,7 +83,7 @@
   let activeSettings = {};
   function modelLabel() {
     // After a switch to a spare model, name the one that really answers.
-    const spare = limits?.active && limits.active.provider !== activeSettings.provider && activeSettings.provider === 'claude-cli' ? limits.active : null;
+    const spare = limits?.active && limits.active.provider !== activeSettings.provider && ['codex-cli', 'opencode-cli'].includes(activeSettings.provider) ? limits.active : null;
     const id = spare?.provider || activeSettings.provider;
     const provider = activeSettings.providers?.find((item) => item.id === id);
     const providerName = String(provider?.label || id || '').split(' · ')[0].trim();
@@ -1385,10 +1385,10 @@
       if(!e.data&&es.readyState!==EventSource.CLOSED)return;
       let quota=window.robinQuota?.(d.message,d.retryAt,coach||english);
       // The spare models were tried before this error, so name the one that returns first.
-      if(quota&&limits?.models?.length&&activeSettings.provider==='claude-cli'){
-        const first=limits.models.filter(m=>m.state==='finished'&&m.resetsAt).sort((a,b)=>a.resetsAt-b.resetsAt)[0];
-        quota=coach||english?'Claude, Codex and OpenCode are all used up, Boss.'+(first?` ${first.label} is the first to come back, at ${returnTime(first.resetsAt)}.`:''):
-          'حدود كلود وكودكس وأوبن كود خلصت كلها يا ريس.'+(first?` أول واحد هيرجع ${first.label} الساعة ${new Date(first.resetsAt*1000).toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'})}.`:'');
+      if(quota&&limits?.models?.length&&['codex-cli','opencode-cli'].includes(activeSettings.provider)){
+        const first=limits.models.filter(m=>m.id!=='claude-cli'&&m.state==='finished'&&m.resetsAt).sort((a,b)=>a.resetsAt-b.resetsAt)[0];
+        quota=coach||english?'Codex and OpenCode are both used up, Boss.'+(first?` ${first.label} is the first to come back, at ${returnTime(first.resetsAt)}.`:''):
+          'حدود كودكس وأوبن كود خلصت الاتنين يا ريس.'+(first?` أول واحد هيرجع ${first.label} الساعة ${new Date(first.resetsAt*1000).toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'})}.`:'');
       }
       if(quota&&jobs.get(id)?.steps)d.partial=coach||english?' This task stopped part-way. Check what was already changed before you repeat it.':' المهمة وقفت في النص. راجع اللي اتعمل قبل ما تعيدها.';
       if(quota){d.message=quota+(d.partial||'');if(desktop&&!task.silenced)desktopReply(quota,spoken);}

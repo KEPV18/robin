@@ -114,7 +114,8 @@ def known_limit(name: str) -> int | None:
         from hermes_constants import get_hermes_home
         data = json.loads((Path(get_hermes_home()) / "limits" / f"{name}.json").read_text())
         back = data.get("resetsAt")
-        wait = 3600 if name == "opencode-cli" else 600
+        # A plan out of credits is not refilled by waiting a few minutes. Choosing it by hand clears this at once.
+        wait = 3600 if name == "opencode-cli" else 10800 if data.get("credits") else 600
         if name == "opencode-cli" and not back:
             back = data["at"] / 1000 + wait
         if data.get("blocked") and (not back or back > time.time()) \
@@ -408,7 +409,8 @@ class OpenCodeCLIClient:
             if error.status_code == 429:
                 if self.label == "opencode-cli":
                     count_use(ended=True)
-                note(self.label, blocked=True, resetsAt=error.body["error"].get("resets_at"))
+                note(self.label, blocked=True, resetsAt=error.body["error"].get("resets_at"),
+                     credits=bool(re.search(r"out of credits|billing", str(error), re.I)))
             raise
         note(self.label, blocked=False)
         note("active", provider=self.label, model=model)
