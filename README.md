@@ -41,6 +41,10 @@ The server listens on `127.0.0.1:17170` only. The app also runs as the user serv
 
 Data lives in `~/.local/share/robin` (`ROBIN_DATA`); the agent profile, including the model choice and personality (`SOUL.md`), in `~/.local/share/robin/agent` (`ROBIN_AGENT_HOME`).
 
+## iPhone app
+
+`ios/` holds a small SwiftUI app that talks to Robin from an iPhone. It pairs by scanning the code the desktop app shows, keeps the key in the Keychain, and accepts only the laptop's own certificate. The screens themselves come from the laptop (`desktop/electron/phone/`), so most changes need no new build. Build it with the "iOS build" workflow (started by hand; it makes an unsigned `Robin.ipa`), or locally with `xcodegen generate` in `ios/`.
+
 ## Tests
 
 ```bash

@@ -140,6 +140,12 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 
 ---
 
+### تطبيق الآيفون (`ios/`)
+- `ios/Robin/App.swift`: الربط بكود QR (`robin://pair`)، وتدوير على عناوين اللابتوب (الشبكة المحلية وTailscale)، وWKWebView بيفتح `phone.html` من `phone/remote.cjs` على البورت 17443.
+- `ios/Robin/Sound.swift`: الصوت والمايك.
+- `ios/project.yml`: مشروع XcodeGen. البناء في `.github/workflows/ios.yml` (يدوي، macOS).
+- كان ريبو لوحده (`KEPV18/robin-iphone`) واتدمج هنا بتاريخه يوم 2026-12-18.
+
 ## 5. البيانات والحالة (`~/.local/share/robin`)
 
 | المسار | المحتوى |
