@@ -698,13 +698,12 @@
   function askFor(kind,request,spoken,explain=true){
     const ar=!coach && /[ء-ي]/.test(request);
     const link=kind==='link';
-    const question=kind==='message'?'Message Robin':kind==='emails'?(ar?'اكتب إيميلات المدعوين هنا، وبين كل اتنين فاصلة.':'Enter the guests’ email addresses, separated by commas.') : ar?(link?'ابعت اللينك هنا.':'أنهي تاسكات؟ اكتب اسم المشروع وأرقام التاسكات هنا.'):
-      (link?'Paste the link here.':'Which tasks? Enter the project and task IDs here.');
+    const question=kind==='message'?'Message Robin':kind==='emails'?(ar?'اكتب إيميلات المدعوين هنا، وبين كل اتنين فاصلة.':'Enter the guests’ email addresses, separated by commas.') : ar?'ابعت اللينك هنا.':'Paste the link here.';
     waitingInput={kind,request,spoken,session:conversationId};
     $('answerQuestion').textContent=question;
     $('answerBox').hidden=false;
     const input=$('answerValue');
-    input.placeholder=kind==='message'?'Type a message…':kind==='emails'?'guest@example.com, guest2@example.com':link?'https://…':'Project · ID-101, ID-102';
+    input.placeholder=kind==='message'?'Type a message…':kind==='emails'?'guest@example.com, guest2@example.com':'https://…';
     input.value=kind==='message'?typed:'';
     input.focus?.();
     if(kind==='message')return;
@@ -1054,7 +1053,7 @@
           closeInput();clearChecklist();return;
         }
         if(waitingInput?.kind==='emails' && prompt.includes('@'))return submitInput(prompt,card);
-        if(waitingInput && (/^https?:/.test(prompt) || (waitingInput.kind==='tasks' && /[0-9٠-٩]/.test(prompt)))) return submitInput(prompt,card);
+        if(waitingInput && (/^https?:/.test(prompt))) return submitInput(prompt,card);
         if(assistant.requestKind(prompt)==='emails'){
           const prior=waitingInput?.kind==='emails'?waitingInput.request+'\n':'';
           return askFor('emails',prior+prompt,spoken);

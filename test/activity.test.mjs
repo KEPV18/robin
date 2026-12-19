@@ -7,11 +7,13 @@ import {archive,monitor,morning} from '../desktop/electron/activity.cjs';
 import '../public/assistant.js';
 const {greeting,requestKind,followup,checklist}=globalThis.robinAssistant;
 test('requested task references and links get appropriate input forms',()=>{
-  assert.equal(requestKind('راجعي حالة التاسكات'),'tasks');
+  // A sentence about tasks is never cut short for a box: it goes to Robin whole.
+  assert.equal(requestKind('راجعي حالة التاسكات'),null);
+  assert.equal(requestKind('I want you to check the tasks we have today and tell me which ones are late and who is behind'),null);
   assert.equal(requestKind('شوفي اللينك'),'link');
   assert.equal(requestKind('Review this Google Sheet'),'link');
   assert.equal(requestKind('افتحي الشيت ده'),'link');
-  assert.equal(requestKind('Check the status of my tasks'),'tasks');
+  assert.equal(requestKind('Check the status of my tasks'),null);
   assert.equal(requestKind('Review task QA-101'),null);
   assert.equal(requestKind('Open https://example.org'),null);
   assert.equal(greeting('Good morning, Robin!'),true);
@@ -20,7 +22,7 @@ test('requested task references and links get appropriate input forms',()=>{
   assert.throws(()=>followup('link','review','file:///test'));
   assert.throws(()=>followup('link','review','https://user:pass@example.org'));
   assert.equal(followup('link','review','https://example.org').url,'https://example.org/');
-  assert.match(followup('tasks','check','QA-001, QA-002').request,/QA-001/);
+  assert.throws(()=>followup('tasks','check','QA-001, QA-002'));
 });
 test('the list shows the plan of a multi-step job, never tools or single actions',()=>{
   let rows=checklist('begin');
