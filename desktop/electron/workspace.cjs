@@ -45,6 +45,17 @@ function sheetLink(value){
   }catch{return null;}
 }
 
+// One file is one tab: the same spreadsheet is never opened twice, whichever worksheet a link names.
+function sameSheet(open,wanted){return !!(open?.key&&wanted?.key&&open.key===wanted.key);}
+// The same page, written two ways: "www." or not, a trailing slash or not, any #fragment.
+function samePage(a,b){
+  try{
+    const x=new URL(a),y=new URL(b);
+    const host=u=>u.hostname.replace(/^www\./,''),path=u=>u.pathname.replace(/\/+$/,'')||'/';
+    return x.protocol===y.protocol&&host(x)===host(y)&&x.port===y.port&&path(x)===path(y)&&x.search===y.search;
+  }catch{return false;}
+}
+
 function describe(req,tab,origin) {
   const titles={
     read:'Read the visible page text?', click:'Click this page control?', scroll:'Scroll the page?',
@@ -207,4 +218,4 @@ function statusBoard(params){
       .filter(item=>item.name)})).filter(group=>group.label);
   return groups.length?{title:text(data.title,80),groups}:null;
 }
-module.exports={statusBoard,destination,gmailLink,sheetLink,AccessRules,permissionKey,bounds,describe,Permissions,navigation};
+module.exports={statusBoard,destination,gmailLink,sheetLink,sameSheet,samePage,AccessRules,permissionKey,bounds,describe,Permissions,navigation};
