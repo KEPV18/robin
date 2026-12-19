@@ -6,6 +6,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { guessed, limitsReader, summarize } from '../lib/limits.mjs';
 import { fallbackChain } from '../lib/agent-runtime.mjs';
+import fsSync from 'node:fs';
+import { nvidiaRefusal, usedIn, busiest, learnedNvidia, nvidiaWatch } from '../lib/limits.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -28,13 +30,17 @@ test('limits come from the saved reports and Codex itself', async () => {
   await fs.writeFile(path.join(home, 'limits/claude-cli.json'), JSON.stringify({ windows: [{ minutes: 300, used: 40, resetsAt: Date.now() / 1000 + 60 }] }));
   await fs.writeFile(path.join(home, 'limits/active.json'), JSON.stringify({ provider: 'codex-cli', model: 'x', at: Date.now() }));
   const { models, active } = await limitsReader(home, { codex: async () => ({ windows: [{ minutes: 300, used: 1, resetsAt: null }] }) })();
-  assert.deepEqual(models.map((m) => [m.label, m.state, m.left]), [['Claude', 'ready', 60], ['Codex', 'ready', 99], ['OpenCode', 'ready', undefined]]);
+  assert.deepEqual(models.map((m) => [m.label, m.state, m.left]), [['Claude', 'ready', 60], ['Codex', 'ready', 99], ['OpenCode', 'ready', undefined], ['NVIDIA', 'ready', undefined]]);
   assert.equal(active.provider, 'codex-cli');
   await fs.rm(home, { recursive: true });
 });
 
 test('Codex falls back to OpenCode, Claude stays out of the chain; Instinct and paid keys stay alone', () => {
-  for (const chosen of ['codex-cli', 'nvidia', 'opencode-cli', 'claude-cli']) assert.deepEqual(fallbackChain(chosen).map((i) => i.provider), ['codex-cli', 'nvidia', 'opencode-cli']);
+  // The chosen model is never its own spare; the rest keep their order.
+  assert.deepEqual(fallbackChain('nvidia').map((i) => i.provider), ['codex-cli', 'opencode-cli']);
+  assert.deepEqual(fallbackChain('codex-cli').map((i) => i.provider), ['nvidia', 'opencode-cli']);
+  assert.deepEqual(fallbackChain('opencode-cli').map((i) => i.provider), ['codex-cli', 'nvidia']);
+  assert.deepEqual(fallbackChain('claude-cli').map((i) => i.provider), ['codex-cli', 'nvidia', 'opencode-cli']);
   assert.deepEqual(fallbackChain('instinct'), []);
   assert.deepEqual(fallbackChain('openrouter'), []);
 });
@@ -100,4 +106,31 @@ test('OpenCode: a guess from what usually fitted, never over a real refusal', ()
   assert.equal(guessed(ready, { ...use, since: now - 2 * 86400000 }, now).left, 100);
   assert.equal(guessed({ ...ready, state: 'finished' }, use, now).left, undefined);
   assert.deepEqual(guessed(ready, null, now), ready);
+});
+
+test('NVIDIA limits are learned from what went through before it refused', async () => {
+  assert.equal(nvidiaRefusal('API call failed after 3 retries. HTTP 429: Too Many Requests | provider=nvidia model=nvidia/x'), true);
+  assert.equal(nvidiaRefusal('HTTP 429 usage limit reached | provider=opencode-cli'), false);
+  assert.equal(nvidiaRefusal('provider=nvidia answered in 2s'), false);
+  const samples = [{ at: 0, calls: 0, tokens: 0 }, { at: 60000, calls: 4, tokens: 400 }, { at: 120000, calls: 13, tokens: 1300 }, { at: 3700000, calls: 14, tokens: 1400 }];
+  assert.deepEqual(usedIn(samples, 60000, 120000), { calls: 9, tokens: 900 });
+  assert.equal(busiest(samples, 60000).calls, 9);
+  assert.equal(learnedNvidia(null).notes.at(-1), 'No limit hit yet');
+  const home = fsSync.mkdtempSync(path.join(os.tmpdir(), 'robin-nvidia-'));
+  let now = 1000, calls = 0;
+  const watch = nvidiaWatch(home, { totals: async () => ({ calls, tokens: calls * 100 }), now: () => now });
+  await watch.sample();
+  now += 45000; calls = 40; await watch.sample();
+  now += 60000; calls = 52;
+  await watch.refused('HTTP 429 | provider=nvidia');
+  await watch.refused('HTTP 429 | provider=nvidia');   // the same refusal, retried: counted once
+  const use = JSON.parse(fsSync.readFileSync(path.join(home, 'limits', 'nvidia-use.json'), 'utf8'));
+  assert.equal(use.refusals.length, 1);
+  assert.deepEqual(use.refusals[0].minute, { calls: 12, tokens: 1200 });
+  assert.equal(use.refusals[0].day.calls, 52);
+  const line = learnedNvidia(use, now);
+  assert.equal(line.state, 'finished');
+  assert.match(line.notes.at(-1), /Refused 1× · last at 12\/min, 52\/hour, 52\/day/);
+  assert.equal(learnedNvidia(use, now + 6 * 60000).state, 'ready');
+  fsSync.rmSync(home, { recursive: true, force: true });
 });
