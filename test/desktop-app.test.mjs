@@ -51,17 +51,24 @@ function stopAll(home) {
 }
 
 test('the desktop app starts hidden, loads every script and answers locally', { skip: !electron && 'Electron 43 is not installed', timeout: 120000 }, async (t) => {
+  // A run that was killed never cleaned up: stop what it left and remove its folder.
+  for (const name of fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('robin-app-'))) {
+    const old = path.join(os.tmpdir(), name);
+    try { if (Date.now() - fs.statSync(old).mtimeMs > 3600000) { stopAll(old); await fsp.rm(old, { recursive: true, force: true }); } } catch {}
+  }
   const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'robin-app-'));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const env = { ...process.env, ROBIN_PORT: String(port), ROBIN_PHONE_PORT: String(port + 1), ROBIN_DATA: home,
-    ROBIN_AGENT_HOME: path.join(home, 'agent'), ROBIN_AUTO_VOICE: '0' };
+    ROBIN_AGENT_HOME: path.join(home, 'agent'), ROBIN_AUTO_VOICE: '0', ROBIN_NO_VOICE: '1' };
   delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
   await fsp.mkdir(path.join(home, 'agent'), { recursive: true });
   spawn(process.execPath, ['server.mjs'], { cwd: root, stdio: 'ignore', env }).unref();
   t.after(async () => { stopAll(home); await wait(500); await fsp.rm(home, { recursive: true, force: true }); });
   await until(async () => (await fetch(`http://127.0.0.1:${port}/api/health`)).ok, 15000, 'the server');
   const app = spawn(electron, ['--ozone-platform=headless', '--remote-debugging-port=' + (port + 2), path.join(root, 'desktop/electron'), '--background'],
-    { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], env });
+    { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], env, detached: true });
+  // Electron hides its environment, so the window is stopped by its own process group, not found by stopAll.
+  t.after(() => { try { process.kill(-app.pid, 'SIGKILL'); } catch {} });
   let log = '';
   app.stderr.on('data', (part) => { log = (log + part).slice(-4000); });
   app.on('exit', (code, signal) => { log += `\n[the app ended: ${code ?? signal}]`; });
