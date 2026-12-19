@@ -135,7 +135,8 @@
       return item;
     }));
     bar.title = models.map((model) => [limitText(model), ...model.windows.map((w) =>
-      `${w.minutes > 1440 ? 'Week' : Math.round(w.minutes / 60) + ' hours'}: ${w.left}% left${w.resetsAt ? ', refills ' + returnTime(w.resetsAt) : ''}`)].join('\n  ')).join('\n');
+      `${w.minutes > 1440 ? 'Week' : Math.round(w.minutes / 60) + ' hours'}: ${w.left}% left${w.resetsAt ? ', refills ' + returnTime(w.resetsAt) : ''}`),
+      ...(model.notes || [])].join('\n  ')).join('\n');
   }
   async function pollLimits() {
     try {

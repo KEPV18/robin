@@ -23,8 +23,9 @@ import { agentStatus, startRun, streamRun, approve as agentApprove, stopRun } fr
 import {
   AGENT_HOME, agentText, gatewayFailure, providerSettings,
   restartGateway, saveProvider, startGateway, stopGateway,
+  onEngineLine,
 } from './lib/agent-runtime.mjs';
-import { limitsReader } from './lib/limits.mjs';
+import { limitsReader, nvidiaWatch, nvidiaRefusal } from './lib/limits.mjs';
 import { loadJobs, saveJobs } from './lib/job-store.mjs';
 
 
@@ -38,6 +39,13 @@ const CFG = {
 };
 
 const readLimits = limitsReader(AGENT_HOME);
+// NVIDIA publishes no limits: count what goes to it every 15 seconds, and note how much had gone through when it refuses.
+const nvidiaUse = nvidiaWatch(AGENT_HOME);
+if (!process.env.ROBIN_NO_NVIDIA_WATCH) {
+  nvidiaUse.sample();
+  setInterval(() => nvidiaUse.sample(), 15000).unref();
+  onEngineLine((line) => { if (nvidiaRefusal(line)) nvidiaUse.refused(line); });
+}
 const PERSONA_FILE = path.join(ROOT, 'SOUL.md');   // her tone lives here; persona.md is the older fallback
 const FALLBACK_PERSONA = 'You are ROBIN: calm, competent, dry. Report outcomes, not process. One line before acting, then act. Never flatter, never use exclamation marks. Say plainly when you do not know or cannot do something, and never invent a result. Ask once, in one sentence, before anything risky. Do not repeat back what the user said. If a job will take a while, say so once and then stay quiet.';
 
