@@ -155,3 +155,22 @@ test('status panels accept only plain, limited text',()=>{
   assert.equal(board.groups[1].items.length,60);
   for(const bad of ['{','[]','{"groups":[]}',undefined])assert.equal(statusBoard(bad),null);
 });
+test('the same sheet or page is recognised however its link is written, so it is never opened twice',()=>{
+  const {sheetLink,sameSheet,samePage}=workspace;
+  const key='EXAMPLE0000000000000000000';
+  const plain=sheetLink('https://docs.google.com/spreadsheets/d/'+key+'/edit');
+  for(const other of [
+    'https://docs.google.com/spreadsheets/d/'+key+'/edit?gid=343032525#gid=343032525',
+    'https://docs.google.com/spreadsheets/u/1/d/'+key+'/edit?usp=sharing',
+    'https://docs.google.com/spreadsheets/d/'+key+'/edit#gid=0'])
+    assert.equal(sameSheet(sheetLink(other),plain),true,other);
+  assert.equal(sameSheet(sheetLink('https://docs.google.com/spreadsheets/d/EXAMPLE0000000000000000001/edit'),plain),false);
+  assert.equal(sameSheet(null,plain),false);
+  assert.equal(samePage('https://www.example.com/news/','https://example.com/news'),true);
+  assert.equal(samePage('https://example.com/news#top','https://example.com/news'),true);
+  assert.equal(samePage('https://example.com/','https://example.com'),true);
+  assert.equal(samePage('https://example.com/news?page=2','https://example.com/news'),false);
+  assert.equal(samePage('https://example.com/a','https://example.com/b'),false);
+  assert.equal(samePage('https://example.com/a','http://example.com/a'),false);
+  assert.equal(samePage('not a url','https://example.com'),false);
+});

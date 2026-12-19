@@ -1,5 +1,5 @@
 const {app, BrowserWindow, WebContentsView, ipcMain, dialog, session} = require('electron');
-const {statusBoard,destination,bounds,sheetLink,gmailLink,describe,Permissions,navigation,AccessRules,permissionKey}=require('./workspace.cjs');
+const {statusBoard,destination,bounds,sheetLink,sameSheet,samePage,gmailLink,describe,Permissions,navigation,AccessRules,permissionKey}=require('./workspace.cjs');
 const {spawn,execFile} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -334,17 +334,11 @@ function webURL(value) {
   } catch { return false; }
 }
 const TAB_LIMIT=16;
-function sameSite(a,b){
-  try{
-    const x=new URL(a),y=new URL(b);
-    return x.origin===y.origin && x.pathname===y.pathname && x.search===y.search;
-  }catch{return false;}
-}
 function reuseTab(url){
   for(const [id,v] of tabs){
     if(id===resting) continue;
     const current=v?.webContents?.getURL?.();
-    if(current && (current===url || sameSite(current,url))){select(id);return id;}
+    if(current && samePage(current,url)){select(id);return id;}
   }
   return 0;
 }
@@ -368,12 +362,15 @@ async function loadSheet(ref,page=0){
 async function openSheet(ref,client=win){
   if(!seen())return {error:'Show Robin first.'};
   for(const [id,v] of tabs){
-    if(id===resting||!v?.sheet||!v.ref)continue;
-    if(v.ref.key===ref.key && String(v.ref.gid||'')===String(ref.gid||'')){
-      select(id);
-      const sheet=v.sheet;
-      return {tab:id,sheet:true,reused:true,range:sheet.area,hasRows:sheet.values.length>0};
-    }
+    if(id===resting||!v?.sheet||!sameSheet(v.ref,ref))continue;
+    select(id);
+    // A link to another worksheet of the same file turns that tab to it; it never opens a second copy.
+    const worksheet=ref.gid!=null&&ref.gid!==''&&String(ref.gid)!==String(v.ref.gid??'')
+      ? v.sheet.tabs.find(t=>String(t.id)===String(ref.gid)) : null;
+    if(worksheet){const moved=await changeSheet(id,worksheet.id,0);if(moved.error)return moved;}
+    const sheet=tabs.get(id)?.sheet||v.sheet;
+    return {tab:id,sheet:true,reused:true,alreadyOpen:'This sheet was already open. Robin went to its tab instead of opening it again.',
+      range:sheet.area,hasRows:sheet.values.length>0};
   }
   if(!ensureTabRoom())return {error:'Show Robin and close unused tabs first.'};
   const approved=await permissions.ask({
@@ -418,6 +415,7 @@ async function changeSheet(id,gid,page){
   if(next.error)return next;
   if(tabs.get(id)!==view)return {error:'Tab closed.'};
   view.sheet=next;
+  view.ref={...view.ref,gid};
   update();
   return {ok:true};
 }
@@ -429,7 +427,7 @@ function open(value) {
   if(/^https:\/\/docs\.google\.com\/spreadsheets\//i.test(value))return {error:'Use the Google Sheets share link for this file.'};
   if (!webURL(value)) return {error:'Invalid site'};
   const already=reuseTab(value);
-  if(already) return {tab:already,reused:true};
+  if(already) return {tab:already,reused:true,alreadyOpen:'This page was already open. Robin went to its tab instead of opening it again.'};
   if(!ensureTabRoom()) return {error:'Close a tab first.'};
   const v = new WebContentsView({webPreferences:{partition:'persist:sites',sandbox:true,contextIsolation:true,nodeIntegration:false}});
   const wc=v.webContents, id=++serial;
