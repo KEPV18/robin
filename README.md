@@ -80,6 +80,12 @@ Short jobs Robin does itself. Bigger jobs go to **named helpers** that work side
 
 Robin remembers facts you ask it to keep, recalls past jobs with the tool steps that really ran, and learns **skills**: a procedure you describe once ("weekly backup: …") that it can repeat on request.
 
+It also **learns on its own**: a request you make three times, or a sheet, link or address you keep using, becomes a habit that Robin brings into the next similar request. The memory panel lists every habit with a *Forget* button.
+
+**Backup:** once a day Robin copies what it has learned (memory, habits, dictionary, voiceprint, skills, personality and settings) to a **Robin Backup** folder on your Google Drive and keeps the ten newest copies. Sign-ins, keys and the phone pairing secret never leave the computer. Say "make a backup" to do it now. To restore, unzip a copy: `data/` goes to `~/.local/share/robin/`, `agent/` to `~/.local/share/robin/agent/`.
+
+If Robin restarts in the middle of a request, it picks the request up again by itself, checking what was already done so nothing is sent twice.
+
 ![Memory and skills](docs/screens/memory.jpg)
 
 ## Models and limits
@@ -99,19 +105,27 @@ Robin works through the command-line tools you already use — **Codex**, **Open
 
 ## Install and run
 
-| Requirement | |
+On Linux, three commands:
+
+```bash
+git clone https://github.com/KEPV18/robin.git && cd robin
+./install.sh
+robin
+```
+
+`install.sh` does the rest by itself: it builds Robin's engine from its public source, installs the free OpenCode model and Codex, the desktop window, and the launcher. The voice downloads its own models the first time it starts. It only needs `node`, `npm`, `python3`, `git`, `rsync` and `curl`, and tells you the one line to install them if one is missing.
+
+The first time the window opens, **Set up Robin** walks you through four steps, each with one button: the engine, a model (the free one works at once; *Sign in to ChatGPT* adds Codex), **Connect Google**, and **Record my voice**. You can open it again from Settings.
+
+| Works best with | |
 |---|---|
-| Linux desktop | KDE Plasma (Wayland or X11) |
-| Node.js | 20 or newer |
-| Python | 3.13 with `uv` — the voice installs its own environment |
+| Linux desktop | KDE Plasma (Wayland or X11); other desktops work without the desktop extras |
 | PipeWire | microphone and echo cancellation |
-| A model CLI | at least one of `codex`, `opencode`, `claude`, signed in |
 | NVIDIA GPU | optional; makes hearing about ten times faster |
 
 ```bash
-./install.sh          # agent runtime, plugins and the launcher
-robin                 # open the app (starts the local server when needed)
 robin status          # is the agent gateway up?
+codex login           # sign in to ChatGPT from the terminal instead
 ```
 
 The server listens on `127.0.0.1:17170` only. The app also runs as the user service `app-robin@autostart.service`, which restarts it after a crash; after a restart Robin starts hidden, waiting for "Hey Robin".

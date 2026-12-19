@@ -15,8 +15,8 @@ patterns=(
   'docs\.google\.com/spreadsheets/d/[A-Za-z0-9_-]{20,}'
   '/home/[a-z][a-z0-9_-]*/'
 )
-# Test placeholders: 0100000000N, 2010123..., 1111-2222 style IDs.
-allowed='0100000000[0-9]|20100000000[0-9]|201012345678|01012345678|\+20 101 234 5678|\+20 10 00000820|11111111-2222-4333-8444-555555555555|66666666-7777-4888-9999-aaaaaaaaaaaa'
+# Test placeholders: EXAMPLE000… sheets, 0100000000N, 2010123..., 1111-2222 style IDs.
+allowed='spreadsheets/d/EXAMPLE0+|0100000000[0-9]|20100000000[0-9]|201012345678|01012345678|\+20 101 234 5678|\+20 10 00000820|11111111-2222-4333-8444-555555555555|66666666-7777-4888-9999-aaaaaaaaaaaa'
 added="$(git diff "$base"...HEAD -U0 -- . ':(exclude)tools/privacy-scan.sh' | grep -E '^\+[^+]' || true)"
 found=0
 for pattern in "${patterns[@]}"; do

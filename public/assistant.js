@@ -244,6 +244,16 @@
       return arabic?m.label+' فاضل منه '+m.left+'%'+(m.resetsAt?'، ويتجدد '+when(m.resetsAt):'')+'.':m.label+' has '+m.left+'% left'+(m.resetsAt?', renewing '+when(m.resetsAt):'')+'.';
     }).join(' ');
   }
+  // "Back yourself up" copies what Robin has learned to the owner's Drive now.
+  function backupIntent(text){
+    const t=text.trim().toLowerCase().replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[.!?؟،,]+/g,' ').replace(/\s+/g,' ').trim()
+      .replace(/^(?:(?:hey|hi|يا) )?(?:robin|روبن) /,'').replace(/^(?:(?:can|could|would) you |please |ممكن )+/,'').replace(/(?: (?:please|now|لو سمحت|دلوقتي|يا روبن))+$/,'');
+    return /^(?:(?:make|do|run|take|start) (?:a |the )?back ?up(?: now)?|back ?up (?:yourself|robin|your (?:data|memory))(?: to (?:my )?drive)?|(?:اعمل|اعمللي|اعملي|خد) (?:باك ?اب|نسخه احتياطيه)(?: (?:لنفسك|لروبن|علي الدرايف|على الدرايف))*)$/.test(t);
+  }
+  function backupReply(result,arabic){
+    if(!result||result.error)return arabic?'النسخة الاحتياطية ما اترفعتش. اتأكد إن جوجل درايف متوصل.':'The backup did not upload. Check that Google Drive is connected.';
+    return arabic?'اترفعت نسخة احتياطية على الدرايف في فولدر Robin Backup.':'Backed up to your Drive, in the Robin Backup folder.';
+  }
   // "Open WhatsApp" needs no model: the site opens beside Robin at once.
   const SITES=[['WhatsApp','https://web.whatsapp.com/',/whats ?app|واتس(?: ?اب)?|الواتس(?: ?اب)?/],['Gmail','https://mail.google.com/mail/',/g ?mail|جيميل|الجيميل|الايميل|الإيميل/],
     ['YouTube','https://www.youtube.com/',/you ?tube|يوتيوب|اليوتيوب/],['Google','https://www.google.com/',/google|جوجل/],['GitHub','https://github.com/',/git ?hub|جيت ?هاب/],
@@ -262,5 +272,5 @@
     const found=parts.map(one);
     return found.length&&found.every(f=>f&&f.url===found[0].url)?found[0]:one(text);
   }
-  root.robinAssistant={instant,followsUp,isWork,ownHands,refersBack,teamIntent,instinctOrder,musicIntent,chatIntent,accountIntent,statusIntent,statusReply,limitsIntent,limitsReply,siteIntent,googleSetup,duration,requestKind,greeting,followup,checklist};
+  root.robinAssistant={instant,followsUp,isWork,ownHands,refersBack,teamIntent,instinctOrder,musicIntent,chatIntent,accountIntent,statusIntent,statusReply,limitsIntent,limitsReply,siteIntent,backupIntent,backupReply,googleSetup,duration,requestKind,greeting,followup,checklist};
 })(globalThis);

@@ -14,3 +14,12 @@ jobs:
           node-version: 'lts/*'
       # The browser test skips itself where Brave is not installed.
       - run: ROBIN_DATA="$(mktemp -d)" ROBIN_AGENT_HOME="$(mktemp -d)" node --test test/*.test.mjs
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install google-api-python-client
+      - run: python -I test/backup.py

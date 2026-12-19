@@ -14,7 +14,8 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { transcribe, ensureVoice } from './lib/voice.mjs';
-import { recall, recentJobs, recordJob, formatFacts, formatJobs, memorySnapshot } from './lib/memory.mjs';
+import { DATA_DIR, recall, recentJobs, recordJob, formatFacts, formatJobs, memorySnapshot } from './lib/memory.mjs';
+import { learn, habits, relevantHabits, formatHabits, forget } from './lib/habits.mjs';
 import { skillsIndex } from './lib/skills.mjs';
 import { loadSettings, saveSettings } from './lib/settings.mjs';
 import { WORKER, askInstinct, needsPlan, ownWords, plan, withPlan } from './lib/team.mjs';
@@ -115,6 +116,7 @@ function publicJob(job, full = false) {
     status: job.status,
     createdAt: job.createdAt,
     conversation: job.conversationId,
+    ...(job.resumedFrom ? { resumedFrom: job.resumedFrom } : {}),
     ...(job.status === 'running' ? { sendRequested: sendRequested(job, jobs.values()), words: String(job.prompt).replace(/\n\[[\s\S]*$/, '').slice(0, 300) } : {}),
     steps: job.steps.map((st) => ({ id: st.id, name: st.name, status: st.status })),
     answer: agentText(job.answer).slice(-400),
@@ -132,16 +134,32 @@ function formatJobProof(job) {
   return `- ${job.title} → ${job.status}${proof ? ` [tools: ${proof}]` : ''}${summary ? `: ${summary}` : ''}`;
 }
 
+// Runs a small program and reports whether it worked, without ever throwing.
+function runQuiet(command, args, ms = 8000) {
+  return new Promise((resolve) => {
+    let text = '';
+    let child;
+    try { child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: ms }); }
+    catch { resolve({ ok: false, text: '' }); return; }
+    child.stdout.on('data', (b) => { text += b; });
+    child.stderr.on('data', (b) => { text += b; });
+    child.on('error', () => resolve({ ok: false, text: '' }));
+    child.on('close', (code) => resolve({ ok: code === 0, text: text.slice(0, 400) }));
+  });
+}
+
 async function buildContext(prompt, conversationId) {
   // Memory lookup, recent history and the skill index are independent reads.
-  const [recalled, recent, skills] = await Promise.all([
+  const [recalled, recent, skills, usual] = await Promise.all([
     recall(prompt, 5),
     recentJobs(3),
     skillsIndex().catch(() => ''),
+    relevantHabits(ownWords(prompt), 4).catch(() => []),
   ]);
   const { facts, jobs: related } = recalled;
   const parts = [];
   if (facts.length) parts.push(`Facts you already know about him:\n${formatFacts(facts)}`);
+  if (usual.length) parts.push(`What he usually asks for (learned from his own requests; use it to fill gaps, never to override what he says now):\n${formatHabits(usual)}`);
   if (related.length || recent.length) {
     const merged = [...related, ...recent.filter((r) => !related.some((j) => j.id === r.id))].slice(0, 4);
     parts.push(`Recent related jobs:\n${formatJobs(merged)}`);
@@ -163,6 +181,7 @@ async function buildContext(prompt, conversationId) {
       jobs: related.length + recent.length,
       proof: conversationProof.length,
       skills: skills ? skills.split('\n').length : 0,
+      habits: usual.length,
       factList: facts.map((f) => f.text.slice(0, 90)),
     },
   };
@@ -306,14 +325,26 @@ function persistJobs(ending) {
   for (const [id, job] of jobs) {
     if (job.ended && !retained.has(id)) jobs.delete(id);
   }
-  return saveJobs([...jobs.values()].map((job) => ({
-    ...publicJob(job), answer: agentText(job.answer), error: job.error, conversationId: job.conversationId, ended: job.ended || job === ending,
-  })));
+  return saveJobs([...jobs.values()].map((job) => {
+    const ended = job.ended || job === ending;
+    return {
+      ...publicJob(job), answer: agentText(job.answer), error: job.error, conversationId: job.conversationId, ended,
+      // What is needed to pick the request up again if Robin stops before it is finished.
+      ...(!ended ? { resume: { prompt: job.prompt, lang: job.lang, worker: job.worker, resumes: job.resumes || 0 } } : {}),
+      ...(job.resumedFrom ? { resumedFrom: job.resumedFrom } : {}),
+    };
+  }));
 }
 
 async function finishJob(job) {
   job.pendingApproval = null;
-  try { await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer }); }
+  try {
+    await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer });
+    if (job.worker !== 'instinct' && !job.check) {
+      await learn({ prompt: ownWords(job.prompt), status: job.status,
+        tools: job.steps.filter((s) => s.status === 'done').map((s) => s.name) }).catch(() => {});
+    }
+  }
   finally {
     try { await persistJobs(job); }
     finally { emitTo(job, 'job_end', { status: job.status }); }
@@ -344,6 +375,7 @@ async function runLane(job) {
   await finishJob(job).catch((err) => console.error(`[Robin Agent] ${agentText(err.message)}`));
 }
 
+const interrupted = [];
 for (const stored of await loadJobs()) {
   const { id, title, answer, createdAt, status, steps, conversationId } = stored;
   const terminal = ['done', 'failed', 'stopped'].includes(status);
@@ -361,7 +393,24 @@ for (const stored of await loadJobs()) {
   }
   restored.events.push({ event: 'job_end', data: { status: restored.status } });
   jobs.set(id, restored);
+  if (!terminal) interrupted.push({ stored, restored });
 }
+// A request Robin was in the middle of when it stopped is picked up again once, within two hours. The engine is told
+// which steps already ran, so nothing that sends, changes or deletes is done twice without a fresh approval.
+for (const { stored, restored } of interrupted) {
+  const resume = stored.resume;
+  if (!resume?.prompt || (resume.resumes || 0) >= 1 || Date.now() - (stored.createdAt || 0) > 2 * 3600000) continue;
+  const ran = (stored.steps || []).map((step) => `${step.name} ${step.status === 'done' ? '✓' : step.status === 'failed' ? '✗' : '(unfinished)'}`).join(', ');
+  const job = createJob({ prompt: resume.prompt + `\n[Robin restarted while doing this request${ran ? '. Steps that already ran: ' + ran : ''}. ` +
+    'Check what was already done before acting; never repeat anything that was sent, changed or deleted. Then finish what is left and report the result.]',
+    lang: resume.lang, conversationId: stored.conversationId, worker: resume.worker });
+  job.title = restored.title;
+  job.resumes = (resume.resumes || 0) + 1;
+  job.resumedFrom = restored.id;
+  restored.events.splice(restored.events.length - 2, 1, { event: 'error', data: { message: 'Robin restarted; the request was picked up again.' } });
+  queue.push(job);
+}
+
 
 function conversationKey(value) {
   return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? `robin-${value}` : undefined;
@@ -481,7 +530,41 @@ export async function handleRequest(req, res) {
         const text = await fsp.readFile(path.join(dir, file), 'utf8').catch(() => '');
         if (text.trim()) facts.push({ id: file, text: agentText(text.trim()), at: null });
       }
-      return json(res, 200, { facts, jobs: snapshot.jobs });
+      return json(res, 200, { facts, jobs: snapshot.jobs, habits: (await habits()).map(({ words, ...h }) => h) });
+    }
+
+    // First run: what is ready and what still needs the owner. Google and the voice are checked by the window.
+    if (url.pathname === '/api/setup' && req.method === 'GET') {
+      const [done, opencode, codex, agent] = await Promise.all([
+        fsp.readFile(path.join(DATA_DIR, 'setup.json'), 'utf8').then((t) => JSON.parse(t).done === true).catch(() => false),
+        runQuiet('opencode', ['--version']),
+        runQuiet('codex', ['login', 'status']),
+        agentStatus().catch(() => ({ up: false })),
+      ]);
+      return json(res, 200, {
+        done, engine: !!agent.up,
+        opencode: { installed: opencode.ok },
+        codex: { installed: codex.ok || /not logged in/i.test(codex.text), signedIn: codex.ok && /logged in/i.test(codex.text) && !/not logged in/i.test(codex.text) },
+      });
+    }
+    if (url.pathname === '/api/setup/codex' && req.method === 'POST') {
+      // Codex opens the browser for the ChatGPT sign-in itself and waits for it.
+      const child = spawn('codex', ['login'], { stdio: 'ignore', detached: true });
+      child.on('error', () => {});
+      child.unref();
+      return json(res, 200, { started: true });
+    }
+    if (url.pathname === '/api/setup/done' && req.method === 'POST') {
+      await fsp.mkdir(DATA_DIR, { recursive: true });
+      await fsp.writeFile(path.join(DATA_DIR, 'setup.json'), JSON.stringify({ done: true, at: new Date().toISOString() }) + '\n', { mode: 0o600 });
+      return json(res, 200, { ok: true });
+    }
+
+    if (url.pathname === '/api/memory/habit' && req.method === 'DELETE') {
+      const id = String(url.searchParams.get('id') || '');
+      if (!/^[0-9a-f]{10}$/.test(id)) return json(res, 400, { error: 'Unknown habit.' });
+      await forget(id);
+      return json(res, 200, { ok: true });
     }
 
     if (url.pathname === '/api/skills' && req.method === 'POST') {
@@ -551,6 +634,8 @@ export async function handleRequest(req, res) {
       const prompt = String(body.prompt || '').trim();
       if (!prompt) return json(res, 400, { error: 'Empty request.' });
       const job = createJob({ prompt, lang: body.lang, conversationId: conversationKey(body.sessionId), worker: body.worker });
+      // Checks and tests ask Robin things the owner never asked; they teach no habit.
+      if (body.check === true) job.check = true;
       await persistJobs();
       queue.push(job);
       void pumpQueue();
@@ -661,7 +746,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   server.listen(CFG.port, CFG.host, () => {
     console.log(`[Robin Agent] http://${CFG.host}:${CFG.port}`);
     if (process.env.ROBIN_AUTO_VOICE !== '0') void ensureVoice().catch(() => {});
-    void startGateway().catch((err) => console.error(`[Robin Agent] ${agentText(err.message)}`));
+    // Requests picked up again after a restart wait for the engine first.
+    void startGateway().then(() => { if (queue.length) { void persistJobs(); pumpQueue(); } })
+      .catch((err) => console.error(`[Robin Agent] ${agentText(err.message)}`));
   });
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, async () => {

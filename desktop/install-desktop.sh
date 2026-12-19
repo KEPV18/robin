@@ -13,10 +13,14 @@ mkdir -p "$HOME/.local/bin" "$HOME/.local/share/icons" "$HOME/.local/share/appli
   printf 'ROBIN_NODE=%q\n' "$(command -v node)"
   cat <<'LAUNCHER'
 set -euo pipefail
+# The model programs and uv may live in the user's own folders.
+export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.local/npm/bin:$APP_DIR/.uv:$PATH"
 export ROBIN_DATA="${ROBIN_DATA:-$ROBIN_DEFAULT_DATA}"
 export ROBIN_AGENT_HOME="${ROBIN_AGENT_HOME:-$ROBIN_DEFAULT_PROFILE}"
 port="${ROBIN_PORT:-17170}"
-if command -v electron43 >/dev/null; then export ROBIN_AUTO_VOICE=0; fi
+electron="$(command -v electron43 || true)"
+[[ -z "$electron" && -x "$APP_DIR/desktop/electron/node_modules/.bin/electron" ]] && electron="$APP_DIR/desktop/electron/node_modules/.bin/electron"
+if [[ -n "$electron" ]]; then export ROBIN_AUTO_VOICE=0; fi
 url="http://127.0.0.1:$port/"
 background=()
 case "${1:-open}" in
@@ -72,17 +76,17 @@ if ! is_ready; then
   fi
 fi
 
-if command -v electron43 >/dev/null; then
+if [[ -n "$electron" ]]; then
   umask 077
   export ROBIN_PORT="$port"
   # Only through X11 is a closed window still drawn, which the paired iPhone needs.
   display=()
   if [[ -n "${DISPLAY:-}" && -f "${ROBIN_DATA:-$HOME/.local/share/robin}/phone.json" ]]; then display=(--ozone-platform=x11); fi
-  electron43 "${display[@]}" --class=ROBIN "$APP_DIR/desktop/electron" "${background[@]}" && exit 0
+  "$electron" "${display[@]}" --class=ROBIN "$APP_DIR/desktop/electron" "${background[@]}" && exit 0
   show_failure "Robin desktop could not start. Check your desktop session."
 fi
 if (( ${#background[@]} )); then exit 1; fi
-notify-send 'Robin Agent' 'Electron 43 missing. Browser mode has no automatic wake or desktop tabs.' 2>/dev/null || true
+notify-send 'Robin Agent' 'Electron missing. Browser mode has no automatic wake or desktop tabs.' 2>/dev/null || true
 for browser in brave-browser brave google-chrome-stable google-chrome chromium chromium-browser; do
   if command -v "$browser" >/dev/null 2>&1; then
     "$browser" --start-fullscreen --app="$url" --window-size=1440,900 --class=ROBIN && exit 0
