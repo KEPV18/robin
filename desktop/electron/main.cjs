@@ -169,7 +169,8 @@ function muteMic(muted){
   }else startVoice();
 }
 function startVoice() {
-  if (worker) return;
+  // Tests run the window without hearing, so nothing is downloaded or listened to.
+  if (worker || process.env.ROBIN_NO_VOICE==='1') return;
   state({state:'starting'});
   const child = worker = spawn('bash',[path.join(__dirname,'voice.sh')],{
     detached:true, env:{...process.env, ROBIN_DATA:data, ROBIN_MIC_SOURCE:microphone, ROBIN_MIC_MUTED:micMuted?'1':'0', ROBIN_ARABIC_VOICE:speechOptions.arabicVoice,
