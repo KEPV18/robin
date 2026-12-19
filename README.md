@@ -92,7 +92,7 @@ If Robin restarts in the middle of a request, it picks the request up again by i
 
 ![Model choice](docs/screens/models.jpg)
 
-Robin works through the command-line tools you already use — **Codex**, **OpenCode** (including free models) and **Claude Code** — signed in with your own accounts. The top bar shows what is left of each plan. When one plan's limit is reached, Robin moves to the next on its own (Codex → OpenCode), keeps the conversation, and comes back when the limit resets.
+Robin works through the command-line tools you already use — **Codex**, **OpenCode** (including free models) and **Claude Code** — signed in with your own accounts. The top bar shows what is left of each plan. It can also use **NVIDIA NIM** with a free API key (Nemotron 3 Ultra: a tool request in about 6 seconds). When one plan's limit is reached, Robin moves to the next on its own (Codex → NVIDIA Nemotron → OpenCode), keeps the conversation, and comes back when the limit resets.
 
 ## The iPhone app
 
