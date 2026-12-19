@@ -15,7 +15,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
     return nodes.get(id);
   },querySelector(){return null;},createElement:element};
   let receive,changeState;
-  const accounts=[],panels=[],edits=[],captions=[];
+  const accounts=[],panels=[],edits=[],captions=[],modes=[];
   let active='restored-chat',configured=true,allowChoose=false;
   let policy={mode:'saved',rules:['Google · calendar · events.list']};
   const grants={gmail:false,drive:false,calendar:'calendar',docs:false,github:false,gmail_alerts:false};
@@ -25,6 +25,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
     addEventListener:(key,fn)=>callbacks[key]=fn,
     robinOpenPanel:key=>panels.push(key),
     robinSetTranscript:t=>captions.push(t),
+    robinSetMode:m=>modes.push(m),
     robinDesktop:{
       async manageChat(action,id,value){
         edits.push([action,id,value]);
@@ -76,6 +77,12 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   changeState({state:'speaking'});
   ctx.robinBridge.listen();
   assert.equal(audio.at(-1),'listen');
+  changeState({state:'ready'});
+  // "Speaking" ends with the voice: listening again right after a short sentence must not still read "Speaking".
+  changeState({state:'speaking'});
+  assert.equal(modes.at(-1),'speaking');
+  changeState({state:'listening',followUp:true});
+  assert.equal(modes.at(-1),'listening');
   changeState({state:'ready'});
   receive({text:'Timer 3 minutes'});
   await tick();
@@ -172,6 +179,14 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   callbacks.ack();
   assert.equal(audio.at(-1).say,"I'm on it.");
   assert.equal(audio.at(-1).followUp,false);
+  // The owner's case: "I'm on it" is spoken, the voice stops, the request keeps running.
+  // The status must show the work, not a voice that already stopped.
+  changeState({state:'speaking'});
+  assert.equal(modes.at(-1),'speaking');
+  changeState({state:'listening'});
+  assert.equal(modes.at(-1),'thinking');
+  changeState({state:'ready'});
+  assert.equal(modes.at(-1),'thinking');
   assert.match(jobs[0].prompt,/Yesterday I go home/);
   assert.match(jobs[0].prompt,/Reply entirely in English/);
   assert.match(jobs[0].prompt,/unsure about home/);

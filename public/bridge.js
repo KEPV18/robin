@@ -377,6 +377,12 @@
     if(d.state==='listening' && !d.followUp && !d.testing) window.robinEffects?.cue('wake');
     if (d.state === 'listening' && !current) setMode('listening',t('listening'));
     if (d.state === 'speaking') setMode('speaking','ROBIN // SPEAKING');
+    // "Speaking" lasts only while words are coming out. After a short "give me a second" the microphone
+    // may go back to listening while the request still runs: show the work, not a voice that stopped.
+    else if (shownMode === 'speaking') {
+      if (current && !deskPermission) setMode('thinking',t('thinking'));
+      else if (!current) setMode(d.state==='listening'?'listening':'idle',d.state==='listening'?t('listening'):baseText());
+    }
     if (['ready','muted'].includes(d.state) && current && !pending && !deskPermission && jobs.get(current.id)?.status === 'running') setMode('thinking',t('thinking'));
     if (['ready','muted'].includes(d.state) && !current) setMode('idle',baseText());
     if (d.state === 'failed' || d.state === 'speaker-error') {
