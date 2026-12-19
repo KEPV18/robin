@@ -218,3 +218,10 @@ python3 -I ~/.local/share/robin/audit/report.py  # مراجعة السجل من 
 - **المحرّك**: الـ engine بيشتغل على ويندوز (فيه `docker-compose.windows.yml`)، بس `desktop.sock` (Unix socket) لازم يبقى named pipe، و`run` يبقى `run.cmd`.
 - **أدوات الجهاز**: التيرمنال (Konsole) → Windows Terminal، والإشعارات وkdotool والـ KWin scripts → بدائل ويندوز، والموسيقى والتلفزيون من غير تغيير تقريباً.
 - **الاختبار**: CI على `windows-latest` بنفس اختبارات Node، والتجربة الحقيقية على جهاز ويندوز عند المالك.
+
+## 13. NVIDIA في السلسلة (2026-12-19)
+- السلسلة بقت: Codex ← NVIDIA `nvidia/nemotron-3-ultra-550b-a55b` ← OpenCode (بقرار المالك). نفس طلب الأداة: 6 ثواني على Nemotron مقابل 100 على OpenCode؛ وطلب 23 ألف token في 4.6 ثانية.
+- مفتاح NVIDIA محفوظ في `agent/providers.json` (`nvidia`)، و`startGateway` بقى يدي المحرّك مفاتيح كل النماذج اللي في `CHAIN`، مش الأساسي بس.
+- موديلات NVIDIA التانية (GLM 5.3 Flash: حوالي 60 ثانية؛ Kimi K3.1 وMiniMax M3.1: ماردوش في دقيقتين) مش مناسبة.
+- **Gemini**: مفتاح المالك اشتغل لطلبين وبعدين رجّع 402 «prepayment credits are depleted» على كل الموديلات، والردود كانت بطيئة (39 و84 ثانية). مشروع جوجل ده مربوط بفوترة مسبقة الدفع، فمش داخل السلسلة.
+- **Runcomputer**: حتى الموديلات المكتوب عليها Free بتطلب رصيد (402). مش داخلة.

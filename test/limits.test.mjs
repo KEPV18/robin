@@ -34,7 +34,7 @@ test('limits come from the saved reports and Codex itself', async () => {
 });
 
 test('Codex falls back to OpenCode, Claude stays out of the chain; Instinct and paid keys stay alone', () => {
-  for (const chosen of ['codex-cli', 'opencode-cli', 'claude-cli']) assert.deepEqual(fallbackChain(chosen).map((i) => i.provider), ['codex-cli', 'opencode-cli']);
+  for (const chosen of ['codex-cli', 'nvidia', 'opencode-cli', 'claude-cli']) assert.deepEqual(fallbackChain(chosen).map((i) => i.provider), ['codex-cli', 'nvidia', 'opencode-cli']);
   assert.deepEqual(fallbackChain('instinct'), []);
   assert.deepEqual(fallbackChain('openrouter'), []);
 });
