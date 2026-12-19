@@ -443,6 +443,19 @@ def run(data):
     github = root / "gh"
     if action=='notificationFeed' and service in ('gmail','calendar','tasks'):
         return notification_feed(service,data.get('since',0))
+    if action=='backup':
+        path=grant('drive')
+        if not path.exists():
+            return {'error':'Connect Google Drive in Robin first.'}
+        from google.oauth2.credentials import Credentials
+        from googleapiclient.discovery import build
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import backup
+        creds=Credentials.from_authorized_user_file(path)
+        result=backup.run(build('drive','v3',credentials=creds,static_discovery=True).files(),
+                          data['data'],os.environ['ROBIN_AGENT_HOME'])
+        save(path,creds)
+        return result
     if action=='options':
         ready=bool(desktop_config(data.get('client')))
         log_stage('configuration ready' if ready else 'compatible configuration needed')

@@ -89,4 +89,14 @@ test('the desktop app starts hidden, loads every script and answers locally', { 
   assert.match(said, /^Disk is \d+% full\.$/);
   const jobs = await (await fetch(`http://127.0.0.1:${port}/api/jobs`)).json();
   assert.equal(jobs.jobs.length, 0, 'a local answer must not start a model job');
+
+  // A new install shows the four setup steps, and Finish remembers it.
+  assert.equal((await (await fetch(`http://127.0.0.1:${port}/api/setup`)).json()).done, false);
+  await value('window.robinUi.openPanel("setup")');
+  const steps = await until(async () => { const n = await value('document.querySelectorAll(".setup-step").length'); return n === 4 && n; }, 15000, 'the setup steps');
+  assert.equal(steps, 4);
+  assert.match(await value('document.querySelector(".setup-step").textContent'), /engine/i);
+  await value('[...document.querySelectorAll("button")].find(b => /Finish setup/.test(b.textContent)).click()');
+  await until(async () => (await (await fetch(`http://127.0.0.1:${port}/api/setup`)).json()).done, 8000, 'setup to be marked done');
+  assert.deepEqual(tab.events.filter((e) => e.method === 'Runtime.exceptionThrown').length, 0);
 });

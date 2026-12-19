@@ -1176,6 +1176,17 @@ async function start(){
   },15000).unref();
   ipc('activity',read=>read===true ? alerts.read() : typeof read==='string' ? alerts.read(read.slice(0,300)) : alerts.snapshot());
   ipc('morning',()=>morning(profile,data));
+  // Once a day what Robin has learned goes to the owner's Drive. Keys and sign-ins never do.
+  let backingUp=null;
+  const backupNow=()=>backingUp||=account({action:'backup',data}).then(result=>{
+    if(result?.error)console.error('[Robin Agent] backup: '+result.error);
+    else console.log('[Robin Agent] backup '+result.name+', '+result.files+' files');
+    return result;
+  }).finally(()=>{backingUp=null;});
+  const backupDue=()=>{try{return Date.now()/1000-JSON.parse(fs.readFileSync(path.join(data,'backup-state.json'),'utf8')).at>86400;}catch{return true;}};
+  setTimeout(()=>{if(backupDue())void backupNow();},300000).unref();
+  setInterval(()=>{if(backupDue())void backupNow();},3600000).unref();
+  ipc('backup',()=>backupNow());
   let queue=Promise.resolve();
   function serialize(operation){
     const result=queue.then(operation);

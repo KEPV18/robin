@@ -7,16 +7,18 @@ data="${ROBIN_DATA:-$HOME/.local/share/robin}"
 profile="${ROBIN_AGENT_HOME:-$data/agent}"
 source_engine="${ROBIN_ENGINE_BIN:-$HOME/.local/bin/hermes}"
 
-for tool in node python3 rsync; do
-  if ! command -v "$tool" >/dev/null; then
-    printf 'Robin Agent needs %s to install.\n' "$tool" >&2
-    exit 1
-  fi
+missing=()
+for tool in node npm python3 rsync git curl; do
+  command -v "$tool" >/dev/null || missing+=("$tool")
 done
-if [[ ! -d "$app/runtime" && ! -x "$source_engine" ]]; then
-  echo 'Robin Agent could not find a compatible source runtime. Set ROBIN_ENGINE_BIN to its launcher.' >&2
+if (( ${#missing[@]} )); then
+  printf 'Robin needs these first: %s\n' "${missing[*]}" >&2
+  echo '  Arch:          sudo pacman -S --needed nodejs npm python rsync git curl' >&2
+  echo '  Ubuntu/Debian: sudo apt install nodejs npm python3 rsync git curl' >&2
+  echo '  Fedora:        sudo dnf install nodejs npm python3 rsync git curl' >&2
   exit 1
 fi
+step() { printf '\n==> %s\n' "$1"; }
 
 echo 'Installing Robin Agent for this user.'
 mkdir -p "$app" "$profile"
@@ -31,12 +33,52 @@ if [[ -s "$profile/runtime.path" ]]; then
   current="$(cat "$profile/runtime.path")"
   if [[ "$current" == "$app"/runtime-releases/*/run && -x "$current" ]]; then engine="$(dirname "$current")"; fi
 fi
+# uv builds the Python environments. A private copy is fetched when the system has none.
+uv="$(command -v uv || true)"
+if [[ -z "$uv" ]]; then
+  uv="$app/.uv/uv"
+  if [[ ! -x "$uv" ]]; then
+    step 'Getting uv (Python package installer)'
+    mkdir -p "$app/.uv"
+    curl -fsSL "https://github.com/astral-sh/uv/releases/latest/download/uv-$(uname -m)-unknown-linux-gnu.tar.gz" |
+      tar -xz -C "$app/.uv" --strip-components=1
+  fi
+fi
 if [[ ! -x "$engine/run" ]]; then
-  python3 "$app/tools/install-runtime.py" "$source_engine" "$app/runtime" "$app/tools/runtime-entry.py" \
-    >"$app/install-runtime.log" 2>&1 || {
-    echo "Robin Agent could not stage its runtime. Details: $app/install-runtime.log" >&2
-    exit 1
-  }
+  if [[ -x "$source_engine" ]]; then
+    step 'Copying the engine already on this computer'
+    python3 "$app/tools/install-runtime.py" "$source_engine" "$app/runtime" "$app/tools/runtime-entry.py" \
+      >"$app/install-runtime.log" 2>&1 || {
+      echo "Robin could not copy its engine. Details: $app/install-runtime.log" >&2
+      exit 1
+    }
+  else
+    step 'Building the engine from its public source (one time, a few minutes)'
+    ROBIN_UV="$uv" "$app/tools/fetch-engine.sh" "$app/runtime" "$app/tools/runtime-entry.py" 2>&1 | tee "$app/install-runtime.log" || {
+      echo "Robin could not build its engine. Details: $app/install-runtime.log" >&2
+      exit 1
+    }
+  fi
+fi
+
+# The models: OpenCode's free model works without an account; Codex adds ChatGPT after a sign-in.
+if [[ "${ROBIN_SKIP_MODELS:-0}" != 1 ]]; then
+  export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.local/npm/bin:$PATH"
+  wanted=()
+  command -v opencode >/dev/null || wanted+=(opencode-ai)
+  command -v codex >/dev/null || wanted+=(@openai/codex)
+  if (( ${#wanted[@]} )); then
+    step "Installing the model programs: ${wanted[*]}"
+    npm install --global --prefix "$HOME/.local" --no-fund --no-audit "${wanted[@]}" ||
+      echo 'The model programs did not install. Robin will still start; install them later and run install.sh again.' >&2
+  fi
+fi
+
+# The window. A system Electron 43 is used when there is one.
+if ! command -v electron43 >/dev/null && [[ ! -x "$app/desktop/electron/node_modules/.bin/electron" ]]; then
+  step 'Installing the desktop window (Electron)'
+  npm install --prefix "$app/desktop/electron" --no-save --no-fund --no-audit electron@43 ||
+    echo 'Electron did not install. Robin will open in your browser instead.' >&2
 fi
 
 # Keep the small Robin entry point upgradeable independently of the copied engine.
@@ -58,8 +100,9 @@ for (const [name, value] of [
   ['gateway.key', randomBytes(32).toString('hex') + '\n'],
   ['SOUL.md', fs.readFileSync(soul)],
   ['config.yaml', JSON.stringify({
-    model: { default: 'llama3.2:3b', provider: 'custom', base_url: 'http://127.0.0.1:11434/v1' },
-    fallback_providers: [],
+    // Codex first once signed in, then the free OpenCode model, which needs no account.
+    model: { default: 'opencode/deepseek-v4.1-flash-free', provider: 'opencode-cli' },
+    fallback_providers: [{ provider: 'opencode-cli', model: 'opencode/deepseek-v4.1-flash-free' }],
     gateway: { multiplex_profiles: false, platforms: { api_server: { enabled: true } } },
     agent: { max_turns: 60 },
     compression: { threshold_tokens: 90000 },
@@ -92,4 +135,10 @@ else
   echo 'Robin Agent will use its built-in provider list.'
 fi
 ROBIN_DATA="$data" ROBIN_AGENT_HOME="$profile" "$app/desktop/install-desktop.sh"
-echo 'Robin Agent is installed. Open it from Applications or run ~/.local/bin/robin.'
+# An install that was already in use skips the first-run steps.
+if [[ -s "$data/memory.json" && ! -e "$data/setup.json" ]]; then
+  printf '{"done": true, "at": "%s"}\n' "$(date -u +%FT%TZ)" > "$data/setup.json"
+fi
+echo
+echo 'Robin is installed. Open "Robin Agent" from your applications, or run: robin'
+echo 'The first time, a short setup shows: model sign-in, Google, and your voice.'

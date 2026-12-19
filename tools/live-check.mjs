@@ -15,7 +15,7 @@ async function turn(prompt) {
   const response = await request('/api/jobs', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt, sessionId }),
+    body: JSON.stringify({ prompt, sessionId, check: true }),
   });
   const { job } = await response.json();
   const output = await (await request(`/api/jobs/${job.id}/stream`)).text();

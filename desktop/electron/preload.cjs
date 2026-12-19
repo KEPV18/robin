@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('robinDesktop',{
   hide:()=>ipc.invoke('hide'),
   activity:read=>ipc.invoke('activity',read),
   morning:()=>ipc.invoke('morning'),
+  backup:()=>ipc.invoke('backup'),
   watch:(update,permission)=>{on('activity',update);on('permissionState',permission);},
   localTurn:(id,prompt,reply)=>ipc.invoke('localTurn',id,prompt,reply),
   manageChat:(action,id,value)=>ipc.invoke('manageChat',action,id,value),

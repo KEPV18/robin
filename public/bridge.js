@@ -843,6 +843,7 @@
     list.className='settings-list';
     panelContent().append(list);
     for(const [key,title,about] of [
+      ['setup','Set up Robin','Model sign-in, Google and your voice, step by step'],
       ['voice','Voice and microphone','Your voice, strictness, microphone, spoken replies, saved names'],
       ['models','Model','Which model answers and what is left of each plan'],
       ['security','Accounts and permissions','Google, GitHub and what Robin may do without asking'],
@@ -858,6 +859,51 @@
       row.onclick=()=>window.robinUi.openPanel(key,null,true);
       list.append(row);
     }
+  }
+  // First run: each step says whether it is ready and, if not, opens the place that fixes it.
+  async function setupPanel(epoch){
+    const [setup,google,voice]=await Promise.all([
+      fetch('/api/setup').then(r=>r.json()).catch(()=>({})),
+      desktop.account('status').catch(()=>({})),
+      desktop.voiceprint?desktop.voiceprint().catch(()=>null):null]);
+    if(epoch!==historyEpoch)return;
+    section('WELCOME');
+    panelContent().append(el('p','Four short steps. Everything stays on this computer except what you connect yourself. You can come back here from Settings.'));
+    const step=(n,title,ready,text,label,action)=>{
+      const row=el('div',null,'setup-step');
+      row.dataset.ready=String(!!ready);
+      row.append(el('div',(ready?'✓ ':n+'. ')+title,'eyebrow'),el('p',text));
+      if(!ready&&label)button(label,action,'primary',row);
+      panelContent().append(row);
+    };
+    step(1,'Robin\'s engine',setup.engine,setup.engine?'Running.':'Still starting. If this stays unchecked, run install.sh again.');
+    const model=setup.codex?.signedIn||setup.opencode?.installed;
+    step(2,'A model to think with',model,
+      setup.codex?.signedIn?'Codex (ChatGPT) is signed in'+(setup.opencode?.installed?', with the free OpenCode model behind it.':'.'):
+      setup.opencode?.installed?'The free OpenCode model is ready. Signing in to ChatGPT adds Codex, which is faster and smarter.':
+      'No model is installed yet. Run install.sh again, or sign in to ChatGPT.',
+      setup.codex?.installed&&!setup.codex?.signedIn?'Sign in to ChatGPT':null,async()=>{
+        await post('/api/setup/codex',{});
+        note('Finish the sign-in in your browser. This list updates by itself.');
+        const until=Date.now()+180000;
+        const wait=setInterval(async()=>{
+          const now=await fetch('/api/setup').then(r=>r.json()).catch(()=>null);
+          if(now?.codex?.signedIn||Date.now()>until||lastPanel!=='setup'){clearInterval(wait);if(lastPanel==='setup')refreshPanel();}
+        },3000);
+      });
+    if(setup.codex?.installed&&!setup.codex?.signedIn&&model)button('Also sign in to ChatGPT (Codex)',async()=>{await post('/api/setup/codex',{});note('Finish the sign-in in your browser.');},null);
+    const linked=Object.entries(google||{}).some(([id,value])=>id!=='github'&&value);
+    step(3,'Google',linked,linked?'Connected. Robin can read your mail, calendar and sheets when you ask.':'Connect Gmail, Calendar, Drive and Sheets. Google asks for a one-time setup file the first time.',
+      'Connect Google',()=>window.robinUi.openPanel('security',null,true));
+    step(4,'Your voice',voice?.ready,voice?.ready?'Robin knows your voice and ignores other people.':'Read three short sentences so Robin answers only you.',
+      'Record my voice',()=>window.robinUi.openPanel('voice',null,true));
+    section('TRY IT');
+    panelContent().append(el('p','Say “Hey Robin”, then: “What time is it?” or “Open WhatsApp”.'));
+    button(setup.done?'Close':'Finish setup',async()=>{
+      await post('/api/setup/done',{});
+      note('Robin is ready.');
+      window.robinUi?.closePanel?.();
+    },'primary');
   }
   function quickPanel(){
     section('QUICK ACTIONS');
@@ -1037,6 +1083,11 @@
         if(limitModel){
           const limits=await fetch('/api/limits',{signal:AbortSignal.timeout(8000)}).then(r=>r.ok?r.json():null).catch(()=>null);
           return answerHere(assistant.limitsReply(limitModel,limits,arabicReply));
+        }
+        if(local&&desktop.backup&&assistant.backupIntent?.(prompt)){
+          answerHere(arabicReply?'ماشي، برفع نسخة احتياطية.':'Backing up to your Drive.');
+          const result=await desktop.backup().catch(()=>null);
+          return answerHere(assistant.backupReply(result,arabicReply));
         }
         const site=local&&desktop.open&&assistant.siteIntent?.(prompt);
         if(site){
@@ -2009,6 +2060,7 @@
     const epoch=++historyEpoch;
     if(key==='quick' && desktop){lastPanel=key;return quickPanel();}
     if(key==='settings' && desktop){lastPanel=key;return settingsPanel();}
+    if(key==='setup' && desktop){lastPanel=key;return setupPanel(epoch);}
     if(key==='activity' && desktop){lastPanel=key;return activityPanel(epoch);}
     if(key==='usage' && desktop?.tokenUsage){lastPanel=key;return usagePanel(epoch);}
     if(key==='sessions' && desktop){lastPanel=key;return conversations(epoch);}
@@ -2068,6 +2120,24 @@
       } catch {
         panelContent().append(el('p', t('noBridge')));
       }
+      // What Robin noticed on its own: things asked three times or more. Each line can be forgotten.
+      section('LEARNED FROM YOU');
+      try {
+        const d = await fetch('/api/memory').then((r) => r.json());
+        const list = d.habits || [];
+        if (!list.length) panelContent().append(el('p', 'Nothing yet. Robin learns a habit after you ask for the same thing three times.'));
+        for (const h of list.slice(0, 12)) {
+          const row = el('div', null, 'result');
+          row.append(el('div', h.text), el('small', `${h.kind === 'request' ? 'asked' : 'used'} ${h.count} times`));
+          const drop = el('button', 'Forget');
+          drop.onclick = async () => {
+            const r = await fetch('/api/memory/habit?id=' + encodeURIComponent(h.id), { method: 'DELETE' }).catch(() => null);
+            if (r?.ok) refreshPanel(); else note('Could not forget it.');
+          };
+          row.append(drop);
+          panelContent().append(row);
+        }
+      } catch {}
       section(t('skillsTitle'));
       try {
         const d = await fetch('/api/skills').then((r) => r.json());
@@ -2453,6 +2523,12 @@
     window.addEventListener('robin:panel', (e) => {
       fillPanel(e.detail?.key);
     });
+    // A new install opens the setup steps the first time the window shows.
+    if(desktop?.present)fetch('/api/setup').then(r=>r.json()).then(setup=>{
+      if(setup.done)return;
+      let opened=false;
+      desktop.present(visible=>{if(visible&&!opened){opened=true;setTimeout(()=>openPanel('setup'),900);}});
+    }).catch(()=>{});
 
     window.addEventListener('robin:githubConnected',()=>openPanel('security'));
     window.addEventListener('robin:file', (e) => {
@@ -2728,6 +2804,17 @@
   else wire();
 
   // The surface the interface and any later native host can call.
+  // A request Robin was doing when it restarted is picked up again by the server. Its answer is shown here as usual.
+  setTimeout(async()=>{
+    try{
+      const list=(await (await fetch('/api/jobs')).json()).jobs||[];
+      const again=list.find(j=>j.resumedFrom&&['queued','running','waiting'].includes(j.status));
+      if(!again||current||jobs.has(again.id))return;
+      jobs.set(again.id,{id:again.id,prompt:again.title,status:again.status,answer:'',at:again.createdAt||Date.now()});
+      note(coach||english?'Picking up where I stopped: '+again.title:'بكمّل اللي كنت بعمله: '+again.title);
+      attach(again.id,false);
+    }catch{}
+  },4000);
   window.robinBridge = {
     request,
     run: runPrompt,

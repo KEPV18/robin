@@ -203,3 +203,18 @@ python3 -I ~/.local/share/robin/audit/report.py  # مراجعة السجل من 
 - **الكلام وهو بيفكر**: اتأجل. أغلفة OpenCode وCodex بتستلم الرد كله مرة واحدة (`completion_to_stream_chunks`)، فمفيش حاجة تتقال قبل الآخر من غير ما نغيّر الأغلفة نفسها.
 - **تقسيم الملفات الكبيرة**: لسه. `bridge.js` كله closure واحدة بحالة مشتركة (`current` و`pending` و`sending`…)، فتقسيمه إعادة بناء كبيرة. شبكة الأمان (اختبار التطبيق) بقت موجودة، فممكن يتعمل خطوة خطوة.
 
+
+## 11. ما اتعمل في 2026-12-19 (الجزء التاني)
+- **كمّل بعد الـ restart** (`server.mjs`): الطلب اللي كان شغال أو مستني وRobin وقف، بيتعمل من جديد مرة واحدة بس (لو عمره أقل من ساعتين)، ومعاه الخطوات اللي اتنفذت وتعليمة إنه يتأكد منها قبل ما يعمل حاجة. الواجهة بترجع تتابعه (`resumedFrom`). اختبار: `test/resume.test.mjs`.
+- **باك أب على درايف** (`desktop/electron/backup.py`، action `backup` في `accounts.py`): zip يومي في فولدر `Robin Backup` (معلّم بـ `appProperties robin=backup`)، وبيحتفظ بآخر 10 نسخ ومابيمسحش غير النسخ اللي هو عملها. الحالة في `backup-state.json`. الأمر الصوتي «make a backup» أو «اعمل باك اب» عن طريق `backupIntent`. **مابيدخلش فيه أبداً**: `auth.json` و`.env` و`providers.json` و`gateway.key` و`google_client_secret.json` و`phone.json` و`connections/`. اختبار: `test/backup.py`.
+- **عادات بيتعلمها لوحده** (`lib/habits.mjs` → `learned.json`): أي طلب ناجح بيتسجّل بكلماته المهمة؛ لو اتكرر 3 مرات (تشابه Jaccard ≥ 0.6) بيبقى عادة، وكذلك أي شيت أو لينك أو إيميل اتستخدم 3 مرات. العادات القريبة من الطلب بتدخل الـ context في `buildContext`. لوحة الذاكرة فيها «LEARNED FROM YOU» وزرار Forget (`DELETE /api/memory/habit`). طلبات الفحص (`check: true` في `/api/jobs`) مابتعلّمش حاجة. أول تشغيل اتعلم من آخر 300 طلب في `memory.json`. اختبار: `test/habits.test.mjs`.
+- **تثبيت سهل** (`install.sh`): بيجيب `uv` لو مش موجود، وبيبني المحرّك من الكود المفتوح (`tools/fetch-engine.sh`، NousResearch/hermes-agent على `v1.0.4`، مثبّت على commit `3158e07`) لو مفيش نسخة على الجهاز، وبيسطّب `opencode-ai` و`@openai/codex` في `~/.local`، وElectron 43 جوه `desktop/electron` لو مفيش `electron43`. الإعداد الافتراضي: OpenCode المجاني. أمر التشغيل بيضيف `~/.local/bin` و`~/.opencode/bin` و`~/.local/npm/bin` للـ PATH.
+- **أول تشغيل** (`setupPanel` في `bridge.js`، و`/api/setup` و`/api/setup/codex` و`/api/setup/done`): 4 خطوات (المحرّك، النموذج، جوجل، الصوت). بتفتح لوحدها أول مرة الشباك يظهر لو `setup.json` مش موجود، وموجودة في الإعدادات. التثبيت اللي كان مستخدم قبل كده (فيه `memory.json`) بيتعلّم إنه خلص.
+
+## 12. الخطة الجاية: نسخة ويندوز
+مؤجلة بقرار المالك، بس دي الأجزاء اللي محتاجة تتغير:
+- **التشغيل**: `install.ps1` بدل `install.sh`، واختصار في قايمة Start، والتشغيل مع الويندوز عن طريق Task Scheduler بدل systemd.
+- **الصوت**: PipeWire وecho cancellation → WASAPI (مثلاً `sounddevice`)؛ وWhisper وKokoro شغالين على ويندوز زي ما هما.
+- **المحرّك**: الـ engine بيشتغل على ويندوز (فيه `docker-compose.windows.yml`)، بس `desktop.sock` (Unix socket) لازم يبقى named pipe، و`run` يبقى `run.cmd`.
+- **أدوات الجهاز**: التيرمنال (Konsole) → Windows Terminal، والإشعارات وkdotool والـ KWin scripts → بدائل ويندوز، والموسيقى والتلفزيون من غير تغيير تقريباً.
+- **الاختبار**: CI على `windows-latest` بنفس اختبارات Node، والتجربة الحقيقية على جهاز ويندوز عند المالك.
