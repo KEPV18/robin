@@ -553,8 +553,70 @@ def run(data):
     if not path.exists():
         return {'error':'Service disconnected.'}
     save(path, creds)
-    text = json.dumps(response, ensure_ascii=False)
+    text = json.dumps(slim_google(service, method, params, response), ensure_ascii=False)
     return {"result": text[:10000], "truncated": len(text) > 10000}
+
+
+KEEP_HEADERS = ("from", "to", "cc", "reply-to", "subject", "date", "message-id", "in-reply-to", "references")
+
+
+def slim_message(item):
+    """A Gmail message as a person reads it: who, what, when, the text and the attachment names.
+    Routing and signature headers (Received, DKIM, ARC...) are most of a raw message and say nothing."""
+    import datetime
+    payload = item.get("payload") or {}
+    out = {k: item[k] for k in ("id", "threadId", "labelIds", "snippet") if item.get(k)}
+    if item.get("internalDate"):
+        out["received"] = datetime.datetime.fromtimestamp(int(item["internalDate"]) / 1000).strftime("%Y-%m-%d %H:%M local time")
+    headers = {h.get("name", "").lower(): h.get("value", "") for h in payload.get("headers") or []}
+    out["headers"] = {k: headers[k][:500] for k in KEEP_HEADERS if headers.get(k)}
+    if payload.get("parts") or (payload.get("body") or {}).get("data"):
+        text, files, links = message_text(payload)
+        out["text"] = text[:6000]
+        if len(text) > 6000:
+            out["text_cut"] = True
+        if files:
+            out["attachments"] = files
+        if links:
+            out["links"] = links[:15]
+    return out
+
+
+def doc_text(doc):
+    """A Google Doc's words in reading order, with its title and end index (for edits)."""
+    lines = []
+    def walk(content):
+        for block in content or []:
+            if "paragraph" in block:
+                lines.append("".join(e.get("textRun", {}).get("content", "") for e in block["paragraph"].get("elements", [])))
+            elif "table" in block:
+                for row in block["table"].get("tableRows", []):
+                    cells = []
+                    for cell in row.get("tableCells", []):
+                        before = len(lines); walk(cell.get("content")); cells.append(" ".join(l.strip() for l in lines[before:])); del lines[before:]
+                    lines.append(" | ".join(cells) + "\n")
+            elif "tableOfContents" in block:
+                walk(block["tableOfContents"].get("content"))
+    body = (doc.get("body") or {}).get("content") or []
+    walk(body)
+    return {"documentId": doc.get("documentId"), "title": doc.get("title"), "endIndex": body[-1].get("endIndex") if body else None,
+            "text": "".join(lines)}
+
+
+def slim_google(service, method, params, response):
+    """Readable answers for the verbose reads; anything asked with explicit fields or formats is left as it is."""
+    if not isinstance(response, dict) or params.get("fields"):
+        return response
+    try:
+        if service == "gmail" and method == "users.messages.get" and params.get("format", "full") == "full":
+            return slim_message(response)
+        if service == "gmail" and method == "users.threads.get" and params.get("format", "full") == "full":
+            return {"id": response.get("id"), "messages": [slim_message(m) for m in response.get("messages") or []]}
+        if service == "docs" and method == "documents.get" and not params.get("includeTabsContent"):
+            return doc_text(response)
+    except Exception:
+        return response
+    return response
 
 
 GITHUB_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
