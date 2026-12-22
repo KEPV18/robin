@@ -11,5 +11,36 @@ Changed and ported to Python for Robin:
 - desktop/electron/dictionary.py, from packages/voice-input-core
   (asrHints.ts, dictionaryFuzzyMatch.ts)
 
+Dive mode is inspired by DeskDive
+(https://github.com/lymvista/DeskDive), Copyright 2026 DeskDive contributors,
+licensed under MIT OR Apache-2.0. Robin's Dive implementation is native
+Electron/JavaScript; no DeskDive code, binaries or assets are bundled.
+
+Pilot mode in Dive adapts the Pilot design of Ultron (OpenUltron)
+(https://github.com/codeWithNitish01/OpenUltron), Copyright 2026 Nitish,
+licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0).
+
+OpenUltron is a derivative work based on OpenJarvis
+(https://github.com/open-jarvis/OpenJarvis), used under the Apache License,
+Version 2.0, Copyright The OpenJarvis Authors and contributors
+(Developed at Hazy Research and the Scaling Intelligence Lab, Stanford
+University). The one-command-per-line Pilot idea is credited upstream to
+Freefall (https://github.com/walidboulanouar/freefall), MIT License.
+
+Robin's Pilot mode is a native Electron/JavaScript implementation for
+Linux/KDE; no OpenUltron, OpenJarvis or Freefall code, binaries or assets are
+bundled in it.
+
+Robin's atom cloud (public/neural-orb.js) is adapted from the neural orb of
+OpenUltron (frontend/src/lib/neuralOrb.ts and orbStates.ts), Copyright 2026
+Nitish, Apache License, Version 2.0. Its shaders and state table were ported
+to plain JavaScript and changed: Robin's silver/graphite palette instead of
+red, a dark core behind Robin's eyes, green and amber tints for Robin's
+success and alert moods, a sleep state, fewer grains and a frame cap.
+
+Robin is not affiliated with or endorsed by OpenUltron, OpenJarvis or
+Freefall.
+
 The voice model 3D-Speaker CAM++ is downloaded on first use from the
 k2-fsa/sherpa-onnx project and is not part of this repository.

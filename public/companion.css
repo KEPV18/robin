@@ -909,6 +909,8 @@ button, input, textarea, select { font-family: inherit; }
 @media (max-width: 1500px) { .limit-bar { display: none; } }
 @media (max-width: 1100px) { .mood-bar, #clearBackdrop, #resetBoard { display: none; } #hologram { right: 18px; } }
 @media (prefers-reduced-motion: reduce) { .desktop *, .desktop *::before { animation: none !important; transition: none !important; } .ring-spinner-1 { transform: rotate(-19deg) scaleY(0.35); } .ring-spinner-2 { transform: rotate(24deg) scaleY(0.32); } }
+/* Resting: hold decorative CSS loops still until the next pointer, voice or card wakes Robin. */
+body[data-calm="true"] .desktop *, body[data-calm="true"] .desktop *::before { animation-play-state: paused !important; }
 
 /* Glow of the rings as a wide pale line: a live blur on a turning ring costs the graphics card far more. */
 .ring-glow { fill: none; stroke: var(--mood, #e2e4ea); stroke-width: 9; opacity: 0.16; }
@@ -1033,3 +1035,11 @@ body:not(:is([data-mode="thinking"], [data-mode="executing"], [data-mode="scanni
 #logLines .job { margin-bottom: 8px; padding-bottom: 7px; border-bottom: 1px solid rgba(210, 212, 218, 0.12); color: #f1f2f6; font-weight: 600; white-space: normal; }
 #logLines .cmd::before { content: '❯ '; color: #6ee7b7; }
 #logLines .cmd.failed::before { color: #f87171; }
+
+/* The atom cloud (neural-orb.js): Ultron-style live orb in Robin's silver. The eyes stay; the solid sphere, halo
+   and CSS rings step aside because the cloud draws its own (tool rings, wake and done shock waves). */
+.orb-atoms { position: absolute; left: 50%; top: 50%; width: 300px; height: 300px; margin: -150px 0 0 -150px; pointer-events: none; z-index: 1; display: none; }
+body.orb-look-atoms .orb-atoms { display: block; }
+body.orb-look-atoms .orb-sphere { background: transparent; box-shadow: none; }
+body.orb-look-atoms :is(.orb-halo, .orb-ring-svg) { display: none; }
+body.orb-look-atoms .orb-anchor[data-mood="sleep"] .eye { opacity: 0.55; }

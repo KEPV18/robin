@@ -30,10 +30,41 @@ from tools.registry import registry
 discover_plugins()
 client=MagicMock()
 client.__enter__.return_value=client
-with patch('socket.socket',return_value=client),patch('tools.vision_tools._should_use_native_vision_fast_path',return_value=True):
+# A model that takes pictures (the live one may be NVIDIA, whose screenshots go in as words: test/screen-words.py).
+with patch('socket.socket',return_value=client),patch('tools.vision_tools._should_use_native_vision_fast_path',return_value=True),\
+     patch('hermes_cli.config.load_config',return_value={'model':{'provider':'openrouter'}}):
     client.makefile.return_value=io.BytesIO(b'{"image":"data:image/jpeg;base64,YWJj"}\n')
     result=registry.dispatch('robin_workspace',{'action':'screen','target':'test'})
     assert isinstance(result,dict) and result.get('_multimodal') is True,type(result)
+    client.makefile.return_value=io.BytesIO(json.dumps({
+        'images':['data:image/jpeg;base64,YWJj','data:image/jpeg;base64,ZGVm'],
+        'labels':['eDP-1 · 2048×1280 at 0,0','HDMI-A-1 · 1920×1080 at 2048,0']}).encode()+b'\n')
+    result=registry.dispatch('robin_workspace',{'action':'screen','target':'test'})
+    assert isinstance(result,dict) and result.get('_multimodal') is True,type(result)
+    urls=[part['image_url']['url'] for part in result['content'] if part.get('type')=='image_url']
+    texts=[part['text'] for part in result['content'] if part.get('type')=='text']
+    assert urls==['data:image/jpeg;base64,YWJj','data:image/jpeg;base64,ZGVm'],urls
+    assert any('eDP-1' in t for t in texts) and any('HDMI-A-1' in t for t in texts),texts
+    client.makefile.return_value=io.BytesIO(b'{"images":["not-an-image"],"labels":["bad"]}\n')
+    result=json.loads(registry.dispatch('robin_workspace',{'action':'screen','target':'test'}))
+    assert 'Unexpected screen format' in result['error'],result
+    client.makefile.return_value=io.BytesIO(json.dumps({
+        'ok':True,
+        'images':['data:image/jpeg;base64,YWJj'],
+        'labels':['HDMI-A-1 · 1920×1080 at 2048,0'],
+        'note':'Dive observation of the owner\'s real selected screen.',
+        'text_summary':'Dive observed 1 screen.',
+        'details':{'selectedScreens':[{'name':'HDMI-A-1','width':1920,'height':1080}],'companion':[{'screen':'HDMI-A-1','x':1400,'y':760}]}}).encode()+b'\n')
+    result=registry.dispatch('robin_workspace',{'action':'dive','method':'observe','params':'{}'})
+    assert isinstance(result,dict) and result.get('_multimodal') is True,type(result)
+    assert result.get('text_summary')=='Dive observed 1 screen.',result
+    urls=[part['image_url']['url'] for part in result['content'] if part.get('type')=='image_url']
+    texts=[part['text'] for part in result['content'] if part.get('type')=='text']
+    assert urls==['data:image/jpeg;base64,YWJj'],urls
+    assert any('HDMI-A-1' in t for t in texts) and any('Dive context' in t and 'selectedScreens' in t for t in texts),texts
+    client.makefile.return_value=io.BytesIO(b'{"error":"Dive mode is not active."}\n')
+    result=json.loads(registry.dispatch('robin_workspace',{'action':'dive','method':'observe','params':'{}'}))
+    assert result['error']=='Dive mode is not active.',result
     client.makefile.return_value=io.BytesIO(b'{"error":"Denied"}\n')
     result=registry.dispatch('robin_workspace',{'action':'screen','target':'test'})
     assert json.loads(result)['error']=='Denied'

@@ -27,6 +27,7 @@ import {
 } from './lib/agent-runtime.mjs';
 import { limitsReader, nvidiaWatch, nvidiaRefusal } from './lib/limits.mjs';
 import { loadJobs, saveJobs } from './lib/job-store.mjs';
+import { streamPilot } from './lib/pilot-model.mjs';
 
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -630,6 +631,55 @@ export async function handleRequest(req, res) {
       } catch (err) {
         return json(res, 503, { error: String(err?.message || err) });
       }
+    }
+
+    if (url.pathname === '/api/pilot') {
+      if (req.method !== 'POST') return json(res, 405, { error: 'POST is required.' });
+      const body = await readBody(req);
+      const raw = Array.isArray(body?.messages) ? body.messages : [];
+      if (!raw.length || raw.length > 12) return json(res, 400, { error: 'messages must contain 1 to 12 entries.' });
+      const messages = [];
+      for (const item of raw) {
+        if (!item || !['system', 'user', 'assistant'].includes(item.role)) return json(res, 400, { error: 'Invalid message role.' });
+        const content = item.content;
+        if (typeof content === 'string') {
+          if (content.length > 60000) return json(res, 400, { error: 'Message is too long.' });
+          messages.push({ role: item.role, content });
+        } else if (Array.isArray(content) && content.length <= 4) {
+          const parts = [];
+          for (const part of content) {
+            if (!part || typeof part !== 'object') return json(res, 400, { error: 'Invalid message part.' });
+            if (part.type === 'text' && typeof part.text === 'string' && part.text.length <= 60000) parts.push({ type: 'text', text: part.text });
+            else if (part.type === 'image_url' && typeof part.image_url?.url === 'string' && /^data:image\/(?:jpeg|png|webp);base64,/.test(part.image_url.url) && part.image_url.url.length <= 4_000_000) {
+              parts.push({ type: 'image_url', image_url: { url: part.image_url.url } });
+            } else return json(res, 400, { error: 'Unsupported message part.' });
+          }
+          if (!parts.length) return json(res, 400, { error: 'Empty message.' });
+          messages.push({ role: item.role, content: parts });
+        } else return json(res, 400, { error: 'Message content is invalid.' });
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      const controller = new AbortController();
+      let closed = false;
+      req.on('close', () => { closed = true; controller.abort(); });
+      res.on('close', () => { closed = true; controller.abort(); });
+      const write = (obj) => { if (!closed && !res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`); };
+      try {
+        for await (const delta of streamPilot(messages, { signal: controller.signal })) {
+          if (closed) break;
+          if (delta) write({ delta });
+        }
+        write({ done: true });
+      } catch (err) {
+        if (!controller.signal.aborted) write({ error: agentText(err?.message || err) });
+      }
+      if (!res.writableEnded) res.end();
+      return;
     }
 
     if (url.pathname === '/api/jobs' && req.method === 'GET') {

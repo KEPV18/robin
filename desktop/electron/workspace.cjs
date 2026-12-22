@@ -62,18 +62,21 @@ function describe(req,tab,origin) {
     select:'Show this tab?', close:'Close this tab?', open:'Open a website?', list:'List open tabs?',
     back:'Go back?',forward:'Go forward?',reload:'Reload this page?',
     device:'Check laptop status?',screen:'Prepare a screenshot preview?',google:'Use a Google service?',github:'Use GitHub?',
+    control:'Control the mouse and keyboard?',
   };
   if(!Object.hasOwn(titles,req.action)) return null;
   const account=['google','github'].includes(req.action);
-  const page=!account && !['open','list','screen','device'].includes(req.action);
+  const page=!account && !['open','list','screen','device','control'].includes(req.action);
   const details=[];
   if(page) details.push('Tab '+tab+' · '+origin);
-  if(req.target) details.push(String(req.target));
+  if(req.action==='control') details.push([req.method,req.target,req.params].filter(Boolean).join(' · ').slice(0,300));
+  else if(req.target) details.push(String(req.target));
   if(account) details.push(req.method || '',req.params || '');
   return {
-    title:titles[req.action],detail:details.join('\n'),
+    title:titles[req.action],detail:details.filter(Boolean).join('\n'),
     explanation:req.action==='screen'?'Choose a screen or window if prompted. A local preview will appear before anything is shared.':
       req.action==='device'?'Share operating system, processor, memory, available disk space and battery status with the selected model.':
+      req.action==='control'?'Robin will move the pointer, click, scroll, or type once on your desktop as described above. This is never saved as an always-allowed rule.':
       req.action==='read'?'Up to 8,000 characters from this page will be shared with your selected model.':
       'Robin will share the result of this one action with your selected model.',
   };
@@ -89,6 +92,7 @@ function permissionKey(req,origin=''){
     return 'GitHub · '+method+' '+target;
   if(action==='device')return 'Device · system status';
   if(action==='screen')return 'Screen · prepare local preview';
+  if(action==='control')return null;
   if(action==='list')return 'Browser · list tab titles';
   if(action==='open'){
     try{origin=new URL(target).origin;}catch{return null;}
@@ -160,6 +164,10 @@ class Permissions {
           catch{return resolve(false);}
         }
         if(!info.images) return resolve(true);
+        if(Array.isArray(choice)){
+          const choices=[...new Set(choice.filter(i=>Number.isInteger(i) && info.images[i]))];
+          return resolve(choices.length ? {choices} : false);
+        }
         resolve(Number.isInteger(choice) && info.images[choice] ? {choice} : false);
       }});
       if(this.queue.length===1) this.send(this.queue[0].info);

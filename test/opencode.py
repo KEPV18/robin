@@ -40,6 +40,6 @@ with tempfile.TemporaryDirectory() as folder:
     file = Path(folder) / 'limits/opencode-cli.json'
     try: ask('plain'); raise SystemExit('a known limit must not be asked again')
     except m.OpenCodeCLIError as error: assert error.status_code == 429
-    data = json.loads(file.read_text()); data['at'] -= 601_000; file.write_text(json.dumps(data))
+    data = json.loads(file.read_text()); data['at'] -= 3_601_000; file.write_text(json.dumps(data))
     assert ask('plain').choices[0].message.content == 'done' and json.loads(file.read_text())['blocked'] is False
 print('OpenCode: one request instead of many, true size, and a used-up plan is not asked again at once.')

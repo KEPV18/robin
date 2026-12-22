@@ -77,6 +77,32 @@ test('the page loads in a browser without errors and sends a request', { skip: !
   // canvas.js runs only inside the desktop app, so it is absent here on purpose.
   assert.equal(await value('typeof window.robinBridge.run'), 'function');
 
+  // Idle is calm after a quiet moment; a pointer press wakes the orb and pauses nothing.
+  assert.equal(await until(() => value('document.body.dataset.calm === "true"'), 7000, 'idle calm'), true);
+  await value('window.dispatchEvent(new PointerEvent("pointerdown", {bubbles:true}))');
+  await wait(80);
+  assert.equal(await value('document.body.dataset.calm'), 'false');
+
+  // A WhatsApp notice uses its own card: the active conversation, focus and card places stay put.
+  const before=await value(`(()=>{const r=document.getElementById('card-reply');return {
+    focused:[...document.querySelectorAll('.board-card.is-focused')].map(c=>c.id),
+    hidden:r.hidden,left:r.style.left,top:r.style.top,
+    transcript:document.getElementById('transcript').textContent};})()`);
+  await value(`window.robinCompanion.messages([{name:'Omar',count:1,last:'Hello from Omar'}])`);
+  const after=await value(`(()=>{const r=document.getElementById('card-reply');return {
+    focused:[...document.querySelectorAll('.board-card.is-focused')].map(c=>c.id),
+    hidden:r.hidden,klass:r.className,left:r.style.left,top:r.style.top,
+    transcript:document.getElementById('transcript').textContent};})()`);
+  assert.equal(after.hidden,false);
+  assert.doesNotMatch(after.klass,/is-hidden/);
+  assert.deepEqual(after.focused,before.focused);
+  assert.ok(!after.focused.includes('card-reply'));
+  assert.equal(after.left,before.left);
+  assert.equal(after.top,before.top);
+  assert.equal(after.transcript,before.transcript);
+  await value("document.getElementById('replyDismiss').click()");
+  assert.equal(await value("document.getElementById('card-reply').classList.contains('is-hidden')"),true);
+
   await value('window.robinBridge.run("UI test: say hello")');
   const job = await until(async () => (await (await fetch(base + 'api/jobs')).json()).jobs.find((j) => j.title.startsWith('UI test')), 10000, 'the request on the server');
   assert.ok(['queued', 'running', 'failed'].includes(job.status), job.status);

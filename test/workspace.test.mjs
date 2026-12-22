@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import workspace from '../desktop/electron/workspace.cjs';
-const {destination,bounds,navigation,Permissions,describe,statusBoard}=workspace;
+const {destination,bounds,navigation,Permissions,describe,statusBoard,permissionKey}=workspace;
 test('spoken controls are local and never interpret consent as a navigation action',()=>{
   for(const [text,expected] of [
     ['Go back to Robin.','home'],['Show browser','browser'],['Switch to the next tab','next'],
@@ -45,6 +45,12 @@ test('in-app approval binds each choice, rejects replay, disconnect and invalid 
   const invalid=queue.ask({images:['single']},client);
   queue.finish(shown.id,true,2);
   assert.equal(await invalid,false);
+  const multiple=queue.ask({images:['left','right','third'],labels:['eDP-1 · left','HDMI-A-1 · right','Third']},client);
+  queue.finish(shown.id,true,[2,0,2,9]);
+  assert.deepEqual(await multiple,{choices:[2,0]});
+  const none=queue.ask({images:['left','right'],labels:['left','right']},client);
+  queue.finish(shown.id,true,[]);
+  assert.equal(await none,false);
   const disconnected=queue.ask(info,client);
   client.emit('close');
   assert.equal(await disconnected,false);
@@ -173,4 +179,14 @@ test('the same sheet or page is recognised however its link is written, so it is
   assert.equal(samePage('https://example.com/a','https://example.com/b'),false);
   assert.equal(samePage('https://example.com/a','http://example.com/a'),false);
   assert.equal(samePage('not a url','https://example.com'),false);
+});
+
+test('multi-monitor screenshots keep their labels and screen control is never remembered',()=>{
+  const info=describe({action:'control',method:'click',params:'{"x":120,"y":80}'},0,'');
+  assert.match(info.title,/Control/);
+  assert.match(info.detail,/click.*120/);
+  assert.doesNotMatch(info.detail,/Tab /);
+  assert.equal(permissionKey({action:'control',method:'click',target:''}),null);
+  const screen=describe({action:'screen'},0,'');
+  assert.match(screen.explanation,/Choose a screen/);
 });

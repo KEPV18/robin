@@ -37,10 +37,22 @@ test('limits come from the saved reports and Codex itself', async () => {
 
 test('Codex falls back to OpenCode, Claude stays out of the chain; Instinct and paid keys stay alone', () => {
   // The chosen model is never its own spare; the rest keep their order.
+  // Owner's order (2026-12-21): healthy NVIDIA Lightning then Super VL, then Codex, then OpenCode.
   assert.deepEqual(fallbackChain('nvidia').map((i) => i.provider), ['codex-cli', 'opencode-cli']);
-  assert.deepEqual(fallbackChain('codex-cli').map((i) => i.provider), ['nvidia', 'opencode-cli']);
-  assert.deepEqual(fallbackChain('opencode-cli').map((i) => i.provider), ['codex-cli', 'nvidia']);
-  assert.deepEqual(fallbackChain('claude-cli').map((i) => i.provider), ['codex-cli', 'nvidia', 'opencode-cli']);
+  assert.deepEqual(fallbackChain('nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b').map((i) => i.provider), ['nvidia', 'codex-cli', 'opencode-cli']);
+  assert.deepEqual(fallbackChain('codex-cli').map((i) => i.provider), ['nvidia', 'nvidia', 'opencode-cli']);
+  assert.deepEqual(fallbackChain('opencode-cli').map((i) => i.provider), ['nvidia', 'nvidia', 'codex-cli']);
+  assert.deepEqual(fallbackChain('claude-cli').map((i) => i.provider), ['nvidia', 'nvidia', 'codex-cli', 'opencode-cli']);
+  // Owner's order (2026-12-21): Super VL is primary, Lightning the first spare.
+  assert.deepEqual(fallbackChain('claude-cli').map((i) => i.model),
+    ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'gpt-6.2-astra', 'opencode/deepseek-v4.1-flash-free']);
+  // The chosen NVIDIA model is skipped by model, leaving the other healthy NVIDIA model as its spare.
+  assert.deepEqual(fallbackChain('nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b').map((i) => i.model),
+    ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'gpt-6.2-astra', 'opencode/deepseek-v4.1-flash-free']);
+  assert.deepEqual(fallbackChain('nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b').map((i) => i.model),
+    ['nvidia/nemotron-3.5-lightning-30b-a3b', 'gpt-6.2-astra', 'opencode/deepseek-v4.1-flash-free']);
+  assert.deepEqual(fallbackChain('opencode-cli', 'opencode/deepseek-v4.1-flash-free').map((i) => i.provider),
+    ['nvidia', 'nvidia', 'codex-cli']);
   assert.deepEqual(fallbackChain('instinct'), []);
   assert.deepEqual(fallbackChain('openrouter'), []);
 });
@@ -112,6 +124,9 @@ test('NVIDIA limits are learned from what went through before it refused', async
   assert.equal(nvidiaRefusal('API call failed after 3 retries. HTTP 429: Too Many Requests | provider=nvidia model=nvidia/x'), true);
   assert.equal(nvidiaRefusal('HTTP 429 usage limit reached | provider=opencode-cli'), false);
   assert.equal(nvidiaRefusal('provider=nvidia answered in 2s'), false);
+  assert.equal(nvidiaRefusal('HTTP 400: {"status":400,"title":"Bad Request","detail":"Function id \'abc\': DEGRADED function cannot be invoked"} | provider=nvidia'), true);
+  assert.equal(nvidiaRefusal('HTTP 400: invalid request | provider=nvidia model=nvidia/x'), false);
+  assert.equal(nvidiaRefusal('Error code: 400 - DEGRADED function cannot be invoked | provider=opencode-cli'), false);
   const samples = [{ at: 0, calls: 0, tokens: 0 }, { at: 60000, calls: 4, tokens: 400 }, { at: 120000, calls: 13, tokens: 1300 }, { at: 3700000, calls: 14, tokens: 1400 }];
   assert.deepEqual(usedIn(samples, 60000, 120000), { calls: 9, tokens: 900 });
   assert.equal(busiest(samples, 60000).calls, 9);
@@ -132,5 +147,7 @@ test('NVIDIA limits are learned from what went through before it refused', async
   assert.equal(line.state, 'finished');
   assert.match(line.notes.at(-1), /Refused 1× · last at 12\/min, 52\/hour, 52\/day/);
   assert.equal(learnedNvidia(use, now + 6 * 60000).state, 'ready');
+  const degraded = learnedNvidia({ ...use, refusals: [{ ...use.refusals[0], message: 'HTTP 400 DEGRADED function cannot be invoked | provider=nvidia' }] }, now);
+  assert.match(degraded.notes.at(-1), /NVIDIA reported the model degraded — switching models\./);
   fsSync.rmSync(home, { recursive: true, force: true });
 });

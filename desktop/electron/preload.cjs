@@ -30,6 +30,12 @@ contextBridge.exposeInMainWorld('robinDesktop',{
   music:(method,target)=>ipc.invoke('music',method,target),
   musicState:fn=>on('music',fn),
   musicLevels:fn=>on('musicLevels',fn),
+  dive:(action,value)=>ipc.invoke('dive',action,value),
+  divePrompt:request=>ipc.invoke('divePrompt',request),
+  diveCaption:text=>ipc.invoke('diveCaption',text),
+  diveState:fn=>on('diveState',fn),
+  diveInput:fn=>on('diveInput',fn),
+  diveApprovalDecision:fn=>on('diveApprovalDecision',fn),
   quiet:fn=>on('quiet',fn),
   board:fn=>on('board',fn),
   gaze:fn=>on('gaze',fn),
@@ -272,15 +278,30 @@ window.addEventListener('DOMContentLoaded',()=>{
     if(request.detail) element(card,'pre',request.detail);
     element(card,'p',request.explanation);
     if(request.remember)element(card,'p','Always allow covers all requests for this operation, with any parameters. '+request.remember);
-    let choice=0;
+    let choice=0, updateChoice=null, share=null;
     if(request.images){
+      const labels=Array.isArray(request.labels)?request.labels:[];
       const preview=element(card,'img');
       preview.alt='Selected screenshot preview';
       preview.src=request.images[0];
       if(request.images.length>1){
-        const picker=element(card,'select');
-        request.images.forEach((_,i)=>element(picker,'option','Screen '+(i+1)));
-        picker.onchange=()=>{choice=picker.selectedIndex;preview.src=request.images[choice];};
+        const picker=element(card,'div',null,'screen-picker');
+        const boxes=request.images.map((_,i)=>{
+          const row=element(picker,'label',null,'screen-choice');
+          const box=element(row,'input');
+          box.type='checkbox'; box.checked=i===0;
+          element(row,'span',labels[i]||('Screen '+(i+1)));
+          box.onchange=()=>updateChoice?.();
+          return box;
+        });
+        updateChoice=()=>{
+          const selected=boxes.map((box,i)=>box.checked?i:-1).filter(i=>i>=0);
+          choice=selected;
+          if(share) share.disabled=!selected.length;
+          if(selected.length) preview.src=request.images[selected[0]];
+        };
+      } else if(labels[0]){
+        element(card,'p',labels[0],'screen-caption');
       }
     }
     const row=element(card,'div',null,'decision-buttons');
@@ -291,7 +312,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       ipc.invoke('permissionDecision',request.id,allow,choice,always);
     }
     const deny=button(row,'Deny',()=>decide(false));
-    button(row,request.confirm||'Allow once',()=>decide(true),true);
+    share=button(row,request.confirm||'Allow once',()=>decide(true),true);
     if(request.remember)button(row,'Always allow',()=>decide(true,true));
     card.oncancel=event=>{event.preventDefault();decide(false);};
     card.showModal();

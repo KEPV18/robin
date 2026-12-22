@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Robin Dive</title>
+  <link rel="icon" href="/robin.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/dive.css" />
+</head>
+<body data-dive="loading">
+  <canvas id="diveCanvas" aria-hidden="true" hidden></canvas>
+
+  <main id="diveBar" data-collapsed="true" hidden aria-label="Robin Dive controls">
+    <header class="dive-top">
+      <div class="dive-brand">
+        <span class="dive-dot" id="diveDot" aria-hidden="true"></span>
+        <strong>DIVE</strong>
+        <span class="dive-test" id="testBadge" hidden>TEST</span>
+        <span class="dive-screens" id="screenNames"></span>
+      </div>
+      <div class="dive-voice" id="voiceState" title="Voice state"><span class="voice-dot" aria-hidden="true"></span><span id="voiceLabel">Voice</span></div>
+      <div class="dive-actions">
+        <button type="button" id="pauseBtn">Pause</button>
+        <button type="button" id="stopBtn" class="danger">Stop Dive</button>
+      </div>
+    </header>
+
+    <div class="dive-details" id="diveDetails" data-collapsed="true">
+      <div class="dive-takeover">
+        <button type="button" id="takeoverBtn" class="danger takeover" title="Stop Robin immediately and cancel the test — you are using the device now">I'm using the device now</button>
+      </div>
+
+      <div class="dive-pilot" id="pilotRow" hidden>
+        <span class="pilot-reticle" aria-hidden="true"></span>
+        <span class="dive-label">PILOT</span>
+        <span id="pilotState">ready</span>
+        <span id="pilotStep"></span>
+        <span id="pilotTime"></span>
+        <span id="pilotAction"></span>
+      </div>
+
+      <div class="dive-heard" id="heardRow" hidden>
+        <span class="dive-label">Heard</span>
+        <span id="heardText" dir="auto"></span>
+      </div>
+
+      <div class="dive-caption" id="captionRow" aria-live="polite" hidden>
+        <span class="dive-label">Robin</span>
+        <div id="captionText" dir="auto"></div>
+      </div>
+
+      <p class="dive-error" id="barNotice" role="status" hidden></p>
+
+      <section class="prompt-card" id="permissionCard" hidden aria-live="assertive"></section>
+      <section class="prompt-card approval" id="approvalCard" hidden aria-live="assertive"></section>
+
+      <footer class="dive-foot">
+        <span id="diveHint">Talk to Robin — Robin sees and controls only your selected screens.</span>
+        <span class="keys">Stop: Stop Dive · Ctrl+Shift+Esc · Esc Esc</span>
+      </footer>
+    </div>
+  </main>
+
+  <script src="/dive.js" defer></script>
+</body>
+</html>

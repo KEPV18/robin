@@ -1041,7 +1041,9 @@ def run():
         if not interrupted:
             return False
         interrupted=False
-        calm_until=time.monotonic()+30
+        # Only skip the tail of the rejected sound. A full lockout would make
+        # Robin deaf to the owner's next interruption (and to a short retry).
+        calm_until=time.monotonic()+.5
         waiting.extend(held)
         held.clear()
         return True
@@ -1352,6 +1354,13 @@ def run():
                         # What is asked after it still needs the owner's voice.
                         doubt=not armed and len(heard)<96000
                     if mine is None and not doubt:
+                        # A real voice over Robin that missed the strict owner threshold is still
+                        # an interruption, not proof of self-echo. Keep listening instead of
+                        # restarting the whole cut reply (which sounds like Robin never stopped).
+                        if interrupted and score is not None and score >= .15:
+                            interrupted=False
+                            held.clear()
+                            calm_until=0.
                         # Without the wake phrase nobody was talking to Robin, so there is nothing to report.
                         if not resume() and armed:
                             # A television would ask all evening; the kept sentence is always the one asked about.

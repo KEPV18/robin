@@ -44,11 +44,15 @@
     if(!reduced.matches){
       pulses.push({name,time,duration,color});
       if(pulses.length>4) pulses.shift();
+      window.robinCanvasWake?.();
     }
     if(name!=='wake' || !pulses.some(p=>p.name==='reveal')) chord(notes,name==='reveal');
   }
+  function active(){
+    return visible && !reduced.matches && pulses.length>0;
+  }
   function draw(ctx,x,y,r,now){
-    if(!visible || reduced.matches || !pulses.length) return;
+    if(!visible || reduced.matches || !pulses.length) return false;
     ctx.save();ctx.translate(x,y);
     ctx.globalCompositeOperation='lighter';
     for(let i=pulses.length-1;i>=0;i--){
@@ -75,8 +79,9 @@
       }
     }
     ctx.restore();
+    return pulses.length>0;
   }
-  window.robinEffects={cue,draw,sound:()=>sound,toggle(){
+  window.robinEffects={cue,draw,active,sound:()=>sound,toggle(){
     sound=!sound;localStorage.setItem('robin.cues',sound?'on':'off');
     if(sound) cue('switch');
   }};

@@ -21,6 +21,7 @@ Hearing, the voice, memory and every desktop action run **on your machine**. Onl
 - [What Robin can do](#what-robin-can-do)
 - [The voice](#the-voice)
 - [A manager with a team](#a-manager-with-a-team)
+- [Dive mode](#dive-mode)
 - [Safety and approvals](#safety-and-approvals)
 - [Memory and skills](#memory-and-skills)
 - [Models and limits](#models-and-limits)
@@ -43,6 +44,7 @@ Hearing, the voice, memory and every desktop action run **on your machine**. Onl
 | **Music** | YouTube Music with synced lyrics, controlled by voice. |
 | **TV** | Android TV on your home network over ADB: open apps, play, pause, volume. |
 | **Computer** | Files in your home folder, screenshots, apps, system status (CPU, memory, GPU, disk, temperatures), and shell commands in a live terminal you can watch. |
+| **Dive / Pilot** | Robin leaves its panel and steps onto the monitors you pick — watching, walking its companion around, pointing, annotating and using your mouse and keyboard only on those screens. Pilot adds one-command-per-line desktop operation with a visible AI cursor and top status pill. |
 | **Reminders** | Read-only checks of inbox, calendar and tasks on a schedule, a local to-do list and timers. |
 | **GitHub** | Sign in once and ask about your repositories. |
 
@@ -66,9 +68,25 @@ Plain questions never wait for the model. The time and date, "how much storage i
 
 Short jobs Robin does itself. Bigger jobs go to **named helpers** that work side by side — up to five at once — each with its own checklist and live terminal on the board. Ask "how is Nova doing?", tell a helper more while it works, or stop it by name. A request with several parts always gets a checklist before any tool runs, so you see the plan before the work.
 
+## Dive mode
+
+**Dive** lets Robin leave its panel and work on your real screens. Start it yourself with the **Dive** button or by saying **"Start Dive"**; the model can never start it on its own.
+
+1. **You pick the screens.** Robin captures each monitor and shows labeled thumbnails — tick only the displays it may see and control. Its main panel hides, its voice stays listening, and a small always-on-top Dive bar stays in reach.
+2. **Robin is on those screens.** A transparent click-through companion walks across the selected monitors, shows speech bubbles and annotations, and sees them only when it observes. It cannot observe or act on screens you did not tick.
+3. **Control stays scoped and confirmed.** Moving, clicking, dragging, scrolling, typing and keyboard shortcuts use the same coordinate layout and mouse/keyboard control as Robin's normal screen tool, restricted to the selected screens. Sending, deleting, paying, dangerous shortcuts, Enter after typing, and multi-line typing ask for confirmation on the Dive bar every time — never saved as "always allow."
+4. **You stay in charge.** Pause stops Robin from seeing or acting until Resume. The bar always has **"I'm using the device now"** to stop Robin immediately, alongside **Stop Dive**, double **Esc** in the bar, and global **Ctrl+Shift+Esc**. Voice commands like "Stop Dive" also exit.
+5. **Test mode is clearly marked.** Saying **"Test Dive"** starts Dive in test mode: every selected screen shows a prominent amber **TEST** banner and the bar shows a **TEST** badge, so you can leave the mouse and keyboard alone. The bar's cancel button becomes **"I'm using the device now — Cancel test"** and stops the test immediately.
+6. **Pilot operates the desktop step by step.** In Dive, ask in your own words (voice only — the bar has no text box). Pilot streams one command per line — `open`, `click`, `point`, `type`, `press`, `scroll`, `wait`, `say`, `done` — and executes it at once, reading the screen again between rounds. A dart-like AI cursor flies to each target, with click ripples and a top-center **PILOT** pill showing the step count and elapsed time. It reuses already-open windows, takes a fast path for simple "open X" requests, and asks on the bar before risky clicks or keys. It never screenshots a window while a password field is visible, never types passwords, PINs, OTPs, CVV codes or card numbers, and stops if you take over, move the mouse more than 40 px, pause/stop Dive, double-press Esc on the bar, or press **Ctrl+Shift+Esc** globally. After five quiet minutes Pilot turns itself off.
+
+The Dive mode is inspired by the open-source [DeskDive](https://github.com/lymvista/DeskDive) and [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) projects; Robin's implementation is native Electron/JavaScript. See [NOTICE](NOTICE).
+
 ## Safety and approvals
 
 - Sending, changing and deleting need your click — unless you yourself asked for exactly that message.
+- Dive starts only when you ask, runs only on selected screens, pauses on demand, and exits through "I'm using the device now", Stop Dive, double Esc or Ctrl+Shift+Esc.
+- Test Dive shows **TEST** on every selected screen and offers "I'm using the device now — Cancel test" on the Dive bar to stop at once.
+- Pilot stays inside the selected Dive screens, confirms risky clicks/keys and possible send/submit actions, refuses passwords and payment secrets, and never captures a screen with a visible password field.
 - Destructive shell commands and system administration are refused.
 - Permissions you grant can be revoked at any time.
 - Secrets are hidden from logs and from what the model sees.
@@ -92,7 +110,7 @@ If Robin restarts in the middle of a request, it picks the request up again by i
 
 ![Model choice](docs/screens/models.jpg)
 
-Robin works through the command-line tools you already use — **Codex**, **OpenCode** (including free models) and **Claude Code** — signed in with your own accounts. The top bar shows what is left of each plan. It can also use **NVIDIA NIM** with a free API key (Nemotron 3 Ultra: a tool request in about 6 seconds). When one plan's limit is reached, Robin moves to the next on its own (Codex → NVIDIA Nemotron → OpenCode), keeps the conversation, and comes back when the limit resets.
+Robin works through the command-line tools you already use — **Codex**, **OpenCode** (including free models) and **Claude Code** — signed in with your own accounts. The top bar shows what is left of each plan. It can also use **NVIDIA NIM** with a free API key (Nemotron 3.5 Lightning or Nemotron 3.5 Super VL; Nemotron 3 Ultra began answering every request with HTTP 400 `DEGRADED function cannot be invoked` on 2026-12-21, so Robin moved to the healthy models and detects that refusal). When one plan's limit is reached, Robin moves to the next on its own (Codex → NVIDIA Nemotron 3.5 Lightning → NVIDIA Nemotron 3.5 Super VL → OpenCode), keeps the conversation, and comes back when the limit resets.
 
 ## The iPhone app
 

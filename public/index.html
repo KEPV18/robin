@@ -39,6 +39,7 @@
       <div class="topbar-group">
         <span class="brand-mark"><span class="brand-dot"></span>Robin</span>
         <button type="button" id="modelBadge" class="status-pill model-badge" data-state="offline" title="Active model" aria-label="Active model"><span class="status-dot model-dot"></span><span class="model-name">Model · connecting</span></button>
+        <button type="button" class="top-btn" id="diveButton" hidden aria-pressed="false" title="Step onto your screen (Dive)">Dive</button>
         <button type="button" class="top-btn" id="clearBackdrop" aria-pressed="false">Clear Backdrop</button>
         <button type="button" class="top-btn" id="resetBoard">Reset Board</button>
         <button type="button" id="moreButton" class="top-btn" aria-label="Menu" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu">Menu</button>
@@ -101,7 +102,7 @@
         </div>
         <div id="replyIdle"><p>No new messages.</p></div>
       </div>
-      <div class="card-actions"><button type="button" class="btn btn-ghost" id="replySuggest">Suggest</button><button type="button" class="btn btn-primary" id="replySend">Send Reply</button></div>
+      <div class="card-actions"><button type="button" class="btn btn-ghost" id="replyDismiss">Dismiss</button><button type="button" class="btn btn-ghost" id="replySuggest">Suggest</button><button type="button" class="btn btn-primary" id="replySend">Send Reply</button></div>
     </section>
 
     <section class="board-card is-hidden" id="card-music" data-card="music" aria-label="Music">
@@ -132,9 +133,16 @@
       <div class="card-actions"><button type="button" class="btn btn-ghost" id="musicStop">Stop</button><button type="button" class="btn btn-ghost" id="musicSurprise" title="New songs of your taste that are not in your likes">Surprise me</button><button type="button" class="btn btn-primary" id="musicLiked">My likes</button></div>
     </section>
 
-    <section class="board-card" id="taskList" data-card="task" hidden aria-label="Current task">
+    <section class="board-card" id="taskList" data-card="task" hidden aria-label="Current task plan">
       <div class="card-header"><div class="card-title-wrap"><span class="icon-badge icon-indigo"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg></span><span>Plan</span></div><button type="button" class="card-close" aria-label="Hide card">×</button></div>
-      <div class="card-body"><ol></ol></div>
+      <div class="card-body">
+        <div class="plan-head" id="planHead" hidden>
+          <div class="plan-summary"><span id="planCount"></span><span id="planPct"></span></div>
+          <div class="plan-track" id="planTrack" role="progressbar" aria-label="Plan progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="planFill"></i></div>
+          <p class="plan-now" id="planNow" dir="auto"></p>
+        </div>
+        <ol></ol>
+      </div>
     </section>
 
     <section class="board-card is-hidden" id="card-answer" data-card="answer" aria-label="Conversation">
@@ -151,6 +159,7 @@
     <div class="orb-anchor" id="orb" data-mood="idle" data-blink="false" title="Click for the menu. Drag me anywhere.">
       <div class="orb-float">
         <div class="orb-halo"></div>
+        <canvas class="orb-atoms" id="orbAtoms" aria-hidden="true"></canvas>
         <svg class="orb-ring-svg" viewBox="0 0 236 236" aria-hidden="true">
           <defs><linearGradient id="ringGradMain" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#e2e4ea"/><stop offset="50%" stop-color="#afb0b5"/><stop offset="100%" stop-color="#a2a3a8"/></linearGradient></defs>
           <ellipse class="ring-stroke-sub ring-spinner-2" cx="118" cy="118" rx="108" ry="108" stroke-dasharray="180 480" stroke-linecap="round"/>
@@ -485,7 +494,7 @@
       }
       function toggleMenu(){if(sleep){wake();return;}if(!panel.hidden)closePanel(false);window.robinCompanion?.menu();}
       window.addEventListener('keydown',e=>{if(e.repeat||document.querySelector('dialog[open]'))return;if(e.key==='Escape'){e.preventDefault();stop();return;}if(e.ctrlKey&&e.code==='Space'){e.preventDefault();startVoiceCommand();return;}if(/INPUT|SELECT|TEXTAREA|BUTTON|A/.test(e.target.tagName)&&e.target!==canvas)return;if(e.key.toLowerCase()==='e'){if(sleep){wake();return;}toggleEclipse();}if(e.key.toLowerCase()==='m'||(e.target===canvas&&['Enter',' '].includes(e.key))){e.preventDefault();toggleMenu();}if(e.key.toLowerCase()==='h')openPanel('history');if(e.key.toLowerCase()==='d')toggleSleep();if(e.key==='?'||e.key.toLowerCase()==='i')openPanel('help');if(state.menuOpen&&/^[1-9]$/.test(e.key)){state.menuOpen=false;radialMenuItems[+e.key-1].action();}});
-      document.addEventListener('visibilitychange',()=>{if(document.hidden&& (recognition||micStream))stop(false);});
+      document.addEventListener('visibilitychange',()=>{if(document.hidden){if(recognition||micStream)stop(false);clearCanvas();}else{window.robinCanvasWake?.();window.robinCompanion?.wake?.();}});
 
       function lerpRGB(cur, target, factor) {
         cur[0] += (target[0] - cur[0]) * factor;
@@ -493,36 +502,42 @@
         cur[2] += (target[2] - cur[2]) * factor;
       }
 
-      // The sky only. Robin and the cards are ordinary elements above it (companion.js).
+      // The sky only draws short events and helpers at work. A sleeping canvas costs nothing.
+      let canvasFrame = 0;
+      function clearCanvas() { ctx.clearRect(0, 0, state.width, state.height); }
+      function scheduleRender(wake = false) {
+        if (document.hidden) return;
+        if (wake) state.lastFrame = 0;
+        if (!canvasFrame) canvasFrame = requestAnimationFrame(render);
+      }
       function render(now) {
-        requestAnimationFrame(render);
-        if (document.hidden || now - state.lastFrame < (sleep ? 250 : state.eclipseMode ? 80 : 33)) return;
-        const dt = Math.min((now - state.lastFrame) / 1000, .25);
+        canvasFrame = 0;
+        if (document.hidden) { clearCanvas(); return; }
+        const satellites = window.robinSatellites || [];
+        const orbit = !motionReduced && satellites.length > 0;
+        const effectsOn = !!window.robinEffects?.active?.();
+        if (!orbit && !effectsOn) { clearCanvas(); return; }
+        const gap = sleep ? 250 : state.eclipseMode ? 80 : 33;
+        if (state.lastFrame && now - state.lastFrame < gap) { scheduleRender(); return; }
+        const dt = state.lastFrame ? Math.min((now - state.lastFrame) / 1000, .25) : 0;
         state.lastFrame = now;
         if (!motionReduced) state.time += dt;
-        const working = ['thinking', 'executing', 'scanning'].includes(state.mode);
-        state.thinkEnergy += ((working ? 1 : 0) - state.thinkEnergy) * .08;
-        state.eclipseLevel += ((state.eclipseMode ? 1 : 0) - state.eclipseLevel) * .06;
-        const palette = PALETTES[state.alertActive && state.mode === 'idle' ? 'alert' : state.mode] || PALETTES.idle;
-        lerpRGB(state.curPrimary, palette.primary, .07);
-        lerpRGB(state.curSecondary, palette.secondary, .07);
-        lerpRGB(state.curAccent, palette.accent, .07);
-        ctx.clearRect(0, 0, state.width, state.height);
-        const dim = 1 - state.eclipseLevel * .6;
-        const orb = window.robinCompanion?.place();
-        if (!orb) return;
-        window.robinEffects?.draw(ctx, orb.x, orb.y, orb.r, now);
+        clearCanvas();
+        const orb = window.robinOrbAt || window.robinCompanion?.place();
+        if (!orb) { scheduleRender(); return; }
+        const pulsesLeft = window.robinEffects?.draw(ctx, orb.x, orb.y, orb.r, now) === true;
         // Helpers of a running task circle around Robin.
-        (window.robinSatellites || []).forEach((helper, i, all) => {
+        satellites.forEach((helper, i, all) => {
           const a = state.time * .9 + i / all.length * Math.PI * 2;
           const x = orb.x + Math.cos(a) * orb.r * 2.1, y = orb.y + Math.sin(a) * orb.r * .75;
           ctx.fillStyle = '#e2e4ea'; ctx.beginPath(); ctx.arc(x, y, 3.4, 0, Math.PI * 2); ctx.fill();
           ctx.font = '500 11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#eaecf2';
           ctx.fillText(String(helper.name || 'helper').slice(0, 18), x, y - 11);
         });
+        if (pulsesLeft || (!motionReduced && (window.robinSatellites || []).length)) scheduleRender();
       }
+      window.robinCanvasWake = () => scheduleRender(true);
       window.robinUi = { state, menu: radialMenuItems, sensors: telemetryNodes, openPanel, closePanel, wake, toggleSleep, sleeping: () => sleep, toast: showMicroAlert };
-      requestAnimationFrame(render);
     })();
   </script>
   <script src="/intro.js"></script>
@@ -532,6 +547,7 @@
   <script src="/canvas.js"></script>
   <script src="/quota.js"></script>
   <script src="/sky.js"></script>
+  <script src="/neural-orb.js"></script>
   <script src="/companion.js"></script>
   <script src="/music.js"></script>
   <script src="/team.js"></script>

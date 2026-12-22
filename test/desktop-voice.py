@@ -71,8 +71,10 @@ assert np.max(abs(voice.subtract_echo(echo,reference[:16000])))<.001
 class Finish(Exception):
     pass
 
-def exercise(interrupt,protected=False,echo=False):
+def exercise(interrupt,protected=False,echo=False,unverified=None):
     expected=interrupt and not protected
+    if echo and unverified is None:
+        unverified=0.
     said=[]
     inbox=voice.queue.SimpleQueue()
     if not protected:
@@ -113,6 +115,8 @@ def exercise(interrupt,protected=False,echo=False):
             assert fields['followUp'] and 'finished' in events
             if not protected:
                 raise Finish()
+        if state=='stranger' and unverified is not None and unverified >= .15:
+            raise Finish()
     class Player:
         error=None
         def __init__(self,*args):
@@ -135,11 +139,17 @@ def exercise(interrupt,protected=False,echo=False):
          patch.object(voice,'emit',side_effect=record),patch.object(voice.subprocess,'Popen',return_value=mic), \
          patch.object(voice.queue,'SimpleQueue',return_value=inbox),patch.object(voice.threading,'Thread'), \
          patch.object(voice,'Playback',Player), \
-         patch.object(voice.Voiceprint,'own',lambda self,heard,vad:(None,0.) if echo else (heard,1.)):
+         patch.object(voice.Voiceprint,'own',lambda self,heard,vad:(None,unverified) if unverified is not None else (heard,1.)):
         try:
             voice.run()
         except Finish:
             pass
+    if unverified is not None and unverified >= .15:
+        # A plausible human voice that missed the strict owner threshold still
+        # stopped playback, and the cut reply was not restarted over the owner.
+        assert said==['First answer'] and 'interrupted' in events and 'listening' in events, (said,events)
+        assert 'command' not in events and 'stranger' in events, events
+        return
     if echo:
         # Robin heard itself: the cut sentence is said after all, and nobody is told about a stranger.
         assert said==['First answer']*2 and 'command' not in events and 'stranger' not in events, (said,events)
@@ -153,6 +163,7 @@ with patch.object(voice,'root',Path('/dev/null/fixture/models/desktop')),patch.d
     exercise(False)
     exercise(True)
     exercise(True,echo=True)
+    exercise(True,unverified=.27)
     heard=MagicMock(on=True)
     heard.match.return_value=.02
     assert not voice.sounds_like(heard,[user[:2560]]*4)

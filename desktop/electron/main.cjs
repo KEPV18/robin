@@ -1,5 +1,7 @@
-const {app, BrowserWindow, WebContentsView, ipcMain, dialog, session} = require('electron');
+const {app, BrowserWindow, WebContentsView, ipcMain, dialog, session, screen, globalShortcut} = require('electron');
 const {statusBoard,destination,bounds,sheetLink,sameSheet,samePage,gmailLink,describe,Permissions,navigation,AccessRules,permissionKey}=require('./workspace.cjs');
+const {DiveSession}=require('./dive.cjs');
+const {windowMatchesApp,isSite}=require('./pilot.cjs');
 const {spawn,execFile} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,7 +11,13 @@ const data = process.env.ROBIN_DATA || path.join(app.getPath('home'), '.local/sh
 const profile = process.env.ROBIN_AGENT_HOME || path.join(data, 'agent');
 const home = 'http://127.0.0.1:' + (process.env.ROBIN_PORT || 17170) + '/';
 const access=new AccessRules(profile);
+let dive=null;
 const permissions=new Permissions(info=>{
+  if(dive?.active){
+    dive.setPermission(info);
+    send('permissionState',!!info);
+    return;
+  }
   tabs.get(active)?.setVisible?.(!info);
   send('permission',info);
   send('permissionState',!!info);
@@ -17,7 +25,8 @@ const permissions=new Permissions(info=>{
 },access);
 const endpoint = path.join(profile, 'desktop.sock');
 const background=process.argv.includes('--robin-background');
-function reveal(){
+function reveal(force=false){
+  if(dive?.active&&!force) return;
   if(!win || win.isDestroyed()) return;
   if(win.isMinimized()) win.restore();
   if(!win.isVisible()){
@@ -76,6 +85,7 @@ app.on('before-quit', () => {
   watchMouse(false);
   quitting=true;
   githubLogin?.control('cancel');
+  dive?.dispose?.();
   permissions.clear();
   stopVoice();
   socket?.close();
@@ -88,7 +98,7 @@ const {PhoneSound}=require('./phone/audio.cjs');
 const phoneSound=new PhoneSound();
 let mutedBefore=false,stayAwake=null,hiddenForPhone=false;
 const locked=()=>new Promise(resolve=>execFile('busctl',['--user','call','org.freedesktop.ScreenSaver','/ScreenSaver','org.freedesktop.ScreenSaver','GetActive'],{timeout:1500},(error,out)=>resolve(!error&&/true/.test(out))));
-const seen=()=>!!win&&!win.isDestroyed()&&(win.isVisible()||phone.watching);
+const seen=()=>!!win&&!win.isDestroyed()&&(win.isVisible()||phone.watching||dive?.active);
 const phone=new Phone({
   win:()=>win,
   listeners:phoneSound.listeners,
@@ -152,7 +162,7 @@ function send(channel, value) {
 // Every launch starts listening. Turning the mic off lasts for this session only.
 fs.rmSync(path.join(data,'mic-off'),{force:true});
 let micMuted=false,voiceFalls=[];
-function state(d) { voice = {...d,muted:micMuted}; send('voice', voice); music.duck(['listening','transcribing','speaking'].includes(d.state)); }
+function state(d) { voice = {...d,muted:micMuted}; send('voice', voice); dive?.voice?.(voice); music.duck(['listening','transcribing','speaking'].includes(d.state)); }
 function stopVoice() {
   const child = worker;
   worker = null;
@@ -193,11 +203,11 @@ function startVoice() {
         return;
       }
       if(msg.state==='unclear'){send('notice','I missed part of that. Please repeat it.');return;}
-      if(msg.state==='level'){if(seen()) send('level',msg.value);phone.beat({level:msg.value});return;}
-      if (msg.state === 'activated') { reveal(); return; }
+      if(msg.state==='level'){if(seen()) send('level',msg.value);phone.beat({level:msg.value});dive?.voiceLevel?.(msg.value);return;}
+      if (msg.state === 'activated') { if(!dive?.active) reveal(); return; }
       if (msg.state === 'failed') msg.stage = voice.state;
       if ((msg.state === 'listening' && !msg.followUp) || msg.state === 'command') {
-        reveal();
+        if(!dive?.active) reveal();
 
       }
       if (msg.state === 'command' && githubLogin?.busy())return;
@@ -213,7 +223,8 @@ function startVoice() {
         return;
       }
       if (msg.state === 'command') {
-        const control=navigation(msg.text);
+        if(dive?.active) dive.heard(msg.text);
+        const control=dive?.active?null:navigation(msg.text);
         const audioKey=require('node:crypto').randomUUID();
         if(msg.pcm){
           if(clips.size>=5)clips.delete(clips.keys().next().value);
@@ -302,7 +313,7 @@ function tidyWhatsapp(wait=5000){
     if(backTo<0||whatsappBusy)return;
     const to=tabs.has(backTo)&&backTo!==resting?backTo:0;
     backTo=-1;
-    if(!alertsOn())return close(id);
+    if(!alertsOn()||!seen())return close(id);
     resting=id;
     if(last===id)last=[...tabs.keys()].filter(n=>n!==id).at(-1)||0;
     select(active===id?to:active);
@@ -313,7 +324,7 @@ function close(id) {
   if(!v) return;
   if(id===whatsappTab){
     send('activity',{type:'whatsapp-done'});
-    if(alertsOn()){
+    if(alertsOn()&&seen()){
       resting=id;
       if(last===id)last=[...tabs.keys()].filter(n=>n!==id).at(-1)||0;
       return select(active===id?last:active);
@@ -322,6 +333,8 @@ function close(id) {
   if(v.webContents)win.contentView.removeChildView(v);
   searches.delete(id);
   tabs.delete(id);
+  if(id===whatsappTab)whatsappTab=0;
+  if(id===resting)resting=0;
   v.webContents?.close();
   if(last === id) last = [...tabs.keys()].filter(n=>n!==resting).at(-1) || 0;
   select(id === active ? last : active);
@@ -589,6 +602,7 @@ let whatsappTab=0,ownerTyped=0;
 function whatsappPage(quiet){
   const before=active;
   let wc=tabs.get(whatsappTab)?.webContents;
+  if(wc&&!wc.isDestroyed()){try{wc.setAudioMuted(true);}catch{}}
   if(!wc||wc.isDestroyed()||!wc.getURL().startsWith('https://web.whatsapp.com/')){
     const opened=open('https://web.whatsapp.com/');
     if(opened.error)return opened;
@@ -598,6 +612,8 @@ function whatsappPage(quiet){
     // WhatsApp refuses browsers it does not know, and must keep drawing while Robin is behind other windows.
     wc.setUserAgent(wc.getUserAgent().replace(/ (?:Electron|robin[\w-]*)\/\S+/gi,''));
     wc.setBackgroundThrottling(false);
+    // Robin's own notice speaks; the embedded page must never add a second notification sound.
+    try{wc.setAudioMuted(true);}catch{}
     // Keys of the owner and keys of Robin never mix: while Robin works in there, only its own are let in.
     const page=wc;
     page.on('before-input-event',event=>{
@@ -625,6 +641,26 @@ const once=(command,args,request,timeout,env={})=>new Promise(resolve=>{
 });
 const hear=async sounds=>await once(path.join(data,'voice-313/bin/python'),['-I',path.join(__dirname,'hear.py')],sounds,600000,{ROBIN_DATA:data})||sounds.map(()=>({error:'hearing failed'}));
 const inboxStep=require('./whatsapp-inbox.cjs').inbox();
+let autoWhatsappTimer=null;
+async function autoWhatsapp(){
+  if(!seen()||!alertsOn()||tabs.has(whatsappTab)||whatsappBusy)return;
+  const result=whatsappPage(true);
+  if(!result||result.error)return;
+  if(!seen())return;
+  if(tabs.has(whatsappTab)&&active!==whatsappTab){resting=whatsappTab;update();}
+}
+function scheduleAutoWhatsapp(ms=12000){
+  if(autoWhatsappTimer||!seen()||!alertsOn()||tabs.has(whatsappTab))return;
+  autoWhatsappTimer=setTimeout(()=>{autoWhatsappTimer=null;void autoWhatsapp();},ms);
+  autoWhatsappTimer?.unref?.();
+}
+// Closed or hidden means Robin neither keeps WhatsApp loaded nor speaks its notices.
+function releaseHiddenWhatsapp(){
+  if(seen())return;
+  if(autoWhatsappTimer){clearTimeout(autoWhatsappTimer);autoWhatsappTimer=null;}
+  clearTimeout(tidy);tidy=null;backTo=-1;
+  if(whatsappTab&&tabs.has(whatsappTab))close(whatsappTab);
+}
 const whatsapp=require('./whatsapp.cjs').whatsapp({page:whatsappPage,hear,follow:inboxStep,
   // Sending is the one question without a key. The owner's own request to send answers it.
   ask:async(info,client,key,kind)=>kind==='delete'?await ownerAskedToDelete()||permissions.ask(info,client):kind==='react'?await ownerAskedToReact()||permissions.ask(info,client):!key&&await ownerAskedToSend(/^To: ([^\n]*)/.exec(info.detail)?.[1]||'')||permissions.ask(info,client,key)});
@@ -645,6 +681,13 @@ async function ownerAskedToReact(){
   try{
     const job=await askingJob();
     return /\b(?:react(?:ion)?s?|heart|thumbs?|emoji|(?:like|love) (?:his|her|their|that|this|the|it|last))\b|ر[يى]?[اأئ]?[يى]?[اأ]?كت|ر[يى]اكشن|لايك|قلب|[إا]يموجي|تفاعل|\p{Extended_Pictographic}/iu.test(String(job?.words||''));
+  }catch{return false;}
+}
+async function ownerAskedToControl(){
+  try{
+    const job=await askingJob();
+    const words=String(job?.words||'');
+    return /\b(?:click|double[- ]?click|right[- ]?click|tap|drag|scroll|type|write|paste|press|key(?:s|press|stroke)?|shortcut|mouse|cursor|pointer|move (?:the )?(?:mouse|cursor|pointer)|control (?:the )?(?:mouse|keyboard|screen|desktop))\b|اضغط|دوس|كليك|اسحب|سحب|حرك|سكرول|انزل|اطلع|اكتب|كتب|حط|ركز|اختار|علم|موس|ماوس|ماوسة|كيبورد|لوحة مفاتيح|مفاتيح/i.test(words);
   }catch{return false;}
 }
 // The owner pressed Send on the reply card: that press is the approval, for that chat only.
@@ -670,16 +713,18 @@ const turn=run=>{const mine=whatsappQueue.then(ownerRests).then(()=>{whatsappBus
 const askedAbout=new Map(),alertsFile=path.join(data,'whatsapp-alerts.json');
 const alertsOn=()=>{try{return JSON.parse(fs.readFileSync(alertsFile,'utf8')).on!==false;}catch{return true;}};
 async function watchInbox(){
+  if(!seen())return;
   const wc=tabs.get(whatsappTab)?.webContents;
   if(whatsappBusy||names.running()||!wc||wc.isDestroyed()||!wc.getURL().startsWith('https://web.whatsapp.com/'))return;
   const list=await whatsapp.peek(wc,active===whatsappTab&&seen());
+  if(!seen())return;
   const chats=list?.chats;
   if(!chats?.length||whatsappBusy)return;
   const {phrase,spoken}=require('./whatsapp-inbox.cjs');
   const fresh=inboxStep(chats,Date.now(),list.title?list:null);
   // Answered from the phone or by hand: the card, the question and the waiting announcement go away.
   for(const name of inboxStep.answered()){askedAbout.delete(name);send('activity',{type:'whatsapp-done',name});}
-  if(!fresh.length||!alertsOn())return;
+  if(!fresh.length||!alertsOn()||!seen())return;
   for(const c of fresh)askedAbout.set(c.name,Date.now());
   const body=phrase(fresh);
   send('activity',{type:'whatsapp',count:fresh.length,unread:0,body,ask:fresh.map(c=>c.name),items:fresh.map(c=>({name:c.name,say:spoken(c.name),count:c.count,last:String(chats.find(o=>o.name===c.name)?.last||'').split(' · ').filter(l=>!/unread message|غير مقروء/i.test(l)&&!/^\d{1,2}:\d{2}\s?(?:[ap]m|ص|م)?$/i.test(l)).join(' · ')}))});
@@ -776,23 +821,71 @@ async function spectacle(){
   }catch{return [];}
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 }
+function screensShots(){
+  return new Promise(resolve=>{
+    execFile('/usr/bin/python3',['-I',path.join(__dirname,'screens.py')],
+      {timeout:18000,maxBuffer:32*1024*1024},(error,out)=>{
+        if(error)return resolve([]);
+        try{
+          const shots=JSON.parse(out);
+          resolve(Array.isArray(shots)?shots.filter(s=>s&&s.image&&s.name):[]);
+        }catch{resolve([]);}
+      });
+  });
+}
+function screensGridShot(name){
+  const raw=String(name||'').trim();
+  if(!raw)return Promise.resolve({ok:false,error:'A screen name is required.'});
+  return new Promise(resolve=>{
+    execFile('/usr/bin/python3',['-I',path.join(__dirname,'screens.py'),'--screen',raw,'--grid','100','--max-width','1280','--quality','82'],
+      {timeout:18000,maxBuffer:32*1024*1024},(error,out)=>{
+        try{
+          const parsed=JSON.parse(out);
+          if(parsed&&typeof parsed==='object'&&parsed.image)return resolve(parsed);
+          resolve({ok:false,error:parsed?.error||(error?String(error.message||error):'Screen capture failed.')});
+        }catch{
+          resolve({ok:false,error:error?String(error.message||error):'Screen capture failed.'});
+        }
+      });
+  });
+}
 async function screenPreview(client) {
   // Capture only after the user has agreed to a local preview.
   await new Promise(resolve=>setTimeout(resolve,300));
   if(client.destroyed) return {error:'Cancelled'};
-  let images=await spectacle();
-  if(!images.length){
-    const sources=await require('electron').desktopCapturer.getSources({
-      types:['screen'],thumbnailSize:{width:1600,height:1000},fetchWindowIcons:false
-    });
-    images=sources.filter(s=>!s.thumbnail.isEmpty()).slice(0,6)
-      .map(s=>'data:image/jpeg;base64,'+s.thumbnail.toJPEG(85).toString('base64'));
+  let images=[], labels=[];
+  const shots=await screensShots();
+  if(shots.length){
+    images=shots.map(s=>s.image);
+    labels=shots.map(s=>s.label||s.name);
+  }else{
+    images=await spectacle();
+    if(images.length){
+      labels=images.map((_,i)=>'Screen '+(i+1));
+    }else{
+      const sources=await require('electron').desktopCapturer.getSources({
+        types:['screen'],thumbnailSize:{width:1600,height:1000},fetchWindowIcons:false
+      });
+      for(const source of sources.slice(0,6)){
+        if(source.thumbnail.isEmpty())continue;
+        images.push('data:image/jpeg;base64,'+source.thumbnail.toJPEG(85).toString('base64'));
+        labels.push(source.name||('Screen '+(images.length)));
+      }
+    }
   }
   if(!images.length) return {error:'No screen available. Check desktop capture permission.'};
-  const result=await permissions.ask({title:'Share this screenshot?',images,confirm:'Share once',
+  const multiple=images.length>1;
+  const result=await permissions.ask({title:multiple?'Share screenshots?':'Share this screenshot?',images,labels,
+    ...(multiple?{detail:'Choose which screens to share with the current model.'}:{}),
+    confirm:multiple?'Share selected':'Share once',
     explanation:'Only the selected image goes to the current model. It may remain in conversation history. Check for private information first.'},client);
   if(!result || client.destroyed) return {error:'Screenshot not shared'};
-  return {image:images[result.choice]};
+  const indexes=Array.isArray(result.choices)?result.choices:(Number.isInteger(result.choice)?[result.choice]:[]);
+  const picked=[...new Set(indexes)].filter(i=>Number.isInteger(i)&&images[i]).sort((a,b)=>a-b);
+  if(!picked.length) return {error:'Screenshot not shared'};
+  const selected=picked.map(i=>({image:images[i],label:labels[i]}));
+  if(selected.length===1) return {image:selected[0].image,label:selected[0].label};
+  return {images:selected.map(s=>s.image),labels:selected.map(s=>s.label)};
 }
 function deviceInfo(){
   const os=require('node:os');
@@ -815,6 +908,253 @@ function busiest(){
     const rows=String(out||'').split(/^top - /m).at(-1).split('\n').map(line=>line.trim().split(/\s+/)).filter(c=>/^\d+$/.test(c[0])&&c.length>11&&c[11]!=='top');
     resolve(!error&&Number(rows[0]?.[8])>=40?rows[0].slice(11).join(' ').slice(0,40):'');
   }));
+}
+function controlPayload(req){
+  let params={};
+  if(typeof req.params==='string'&&req.params.trim()){
+    try{params=JSON.parse(req.params);}catch{return {error:'params must be a JSON object'};}
+  }else if(req.params&&typeof req.params==='object') params=req.params;
+  if(!params||typeof params!=='object'||Array.isArray(params))return {error:'params must be a JSON object'};
+  return {method:String(req.method||''),target:req.target==null?'':String(req.target),params};
+}
+function runControl(req){
+  const payload=controlPayload(req);
+  if(payload.error)return Promise.resolve(payload);
+  return new Promise(resolve=>{
+    const p=spawn('/usr/bin/python3',['-I',path.join(__dirname,'control.py')],{stdio:['pipe','pipe','pipe']});
+    let out='',err='',done=false;
+    const finish=value=>{if(done)return;done=true;clearTimeout(timer);resolve(value);};
+    const typed=payload.method==='type'?String(payload.params?.text??payload.params?.target??'').length:0;
+    const limit=Math.min(180000,22000+typed*40);
+    const timer=setTimeout(()=>{try{p.kill();}catch{}finish({error:'Control action timed out'});},limit);
+    p.stdout.setEncoding('utf8');p.stderr.setEncoding('utf8');
+    p.stdout.on('data',b=>{if(out.length<200000)out+=b;});
+    p.stderr.on('data',b=>{if(err.length<4000)err+=b;});
+    p.stdin.on('error',()=>{});
+    p.on('error',error=>finish({error:'Control failed: '+(error?.message||'spawn error')}));
+    p.on('close',()=>{
+      try{const parsed=JSON.parse(out);if(parsed&&typeof parsed==='object')return finish(parsed);}catch{}
+      finish({error:'Control failed'+(err.trim()?': '+err.trim().slice(-400):'')});
+    });
+    p.stdin.end(JSON.stringify(payload));
+  });
+}
+function controlLayout(){
+  return new Promise(resolve=>{
+    execFile('/usr/bin/python3',['-I',path.join(__dirname,'control.py'),'--layout'],
+      {timeout:8000,maxBuffer:65536},(error,out)=>{
+        if(error)return resolve(null);
+        try{resolve(JSON.parse(out));}catch{resolve(null);}
+      });
+  });
+}
+function runAx(request){
+  return new Promise(resolve=>{
+    const p=spawn('/usr/bin/python3',['-I',path.join(__dirname,'desktop_ax.py')],{stdio:['pipe','pipe','pipe']});
+    let out='',err='',done=false;
+    const finish=value=>{if(done)return;done=true;clearTimeout(timer);resolve(value);};
+    const timer=setTimeout(()=>{try{p.kill();}catch{}finish({ok:false,error:'Accessibility helper timed out.'});},18000);
+    p.stdout.setEncoding('utf8');p.stderr.setEncoding('utf8');
+    p.stdout.on('data',b=>{if(out.length<12000000)out+=b;});
+    p.stderr.on('data',b=>{if(err.length<4000)err+=b;});
+    p.stdin.on('error',()=>{});
+    p.on('error',error=>finish({ok:false,error:'Accessibility helper failed: '+(error?.message||'spawn error')}));
+    p.on('close',()=>{
+      try{const parsed=JSON.parse(out);if(parsed&&typeof parsed==='object')return finish(parsed);}catch{}
+      finish({ok:false,error:'Accessibility helper failed'+(err.trim()?': '+err.trim().slice(-400):'')});
+    });
+    try{p.stdin.end(JSON.stringify(request&&typeof request==='object'?request:{}));}catch{finish({ok:false,error:'Accessibility helper failed to start.'});}
+  });
+}
+async function* streamPilotServer(messages,{signal}={}){
+  const response=await fetch(home+'api/pilot',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({messages:Array.isArray(messages)?messages:[]}),signal,
+  });
+  if(!response.ok){
+    let detail='';try{detail=await response.text();}catch{}
+    throw new Error('Pilot model failed ('+response.status+')'+(detail?': '+detail.slice(0,240):''));
+  }
+  const handle=line=>{
+    if(!line.startsWith('data:'))return null;
+    const payload=line.slice(5).trim();
+    if(!payload||payload==='[DONE]')return null;
+    let chunk;try{chunk=JSON.parse(payload);}catch{return null;}
+    if(chunk.error)throw new Error(String(chunk.error));
+    return typeof chunk.delta==='string'?chunk.delta:null;
+  };
+  if(!response.body||typeof response.body.getReader!=='function'){
+    const text=await response.text();
+    for(const line of String(text).split(/\r?\n/)){
+      const delta=handle(line);if(delta)yield delta;
+    }
+    return;
+  }
+  const reader=response.body.getReader();
+  const decoder=new TextDecoder();
+  let buffer='';
+  try{
+    while(true){
+      const {value,done}=await reader.read();
+      if(done)break;
+      buffer+=decoder.decode(value,{stream:true});
+      let index;
+      while((index=buffer.indexOf('\n'))>=0){
+        const line=buffer.slice(0,index).replace(/\r$/,'');
+        buffer=buffer.slice(index+1);
+        const delta=handle(line);if(delta)yield delta;
+      }
+    }
+    buffer+=decoder.decode();
+    for(const line of buffer.split(/\r?\n/)){
+      const delta=handle(line);if(delta)yield delta;
+    }
+  }finally{try{reader.releaseLock?.();}catch{}}
+}
+function splitCommand(line){
+  const parts=[];let cur='',quote='',escaped=false;
+  for(const ch of String(line||'')){
+    if(escaped){cur+=ch;escaped=false;continue;}
+    if(ch==='\\'&&quote!=='\''){escaped=true;continue;}
+    if(quote){if(ch===quote)quote='';else cur+=ch;continue;}
+    if(ch==='"'||ch==='\''){quote=ch;continue;}
+    if(/\s/.test(ch)){if(cur){parts.push(cur);cur='';}continue;}
+    cur+=ch;
+  }
+  if(cur)parts.push(cur);
+  return parts;
+}
+function desktopEntryFor(query){
+  const want=String(query||'').trim().toLowerCase();
+  if(!want)return null;
+  const dirs=[path.join(process.env.HOME||'', '.local/share/applications'),'/usr/local/share/applications','/usr/share/applications'];
+  const entries=[];
+  const seen=new Set();
+  for(const dir of dirs){
+    let files=[];try{files=fs.readdirSync(dir);}catch{continue;}
+    for(const file of files){
+      if(!file.endsWith('.desktop'))continue;
+      const id=file.replace(/\.desktop$/,'');
+      if(seen.has(id))continue;
+      try{
+        const text=fs.readFileSync(path.join(dir,file),'utf8');
+        if(/^NoDisplay=true$/mi.test(text)||/^Hidden=true$/mi.test(text))continue;
+        if(/^Type=Application$/mi.test(text)===false&&!/^Exec=/mi.test(text))continue;
+        const name=(text.match(/^Name=(.+)$/mi)||[])[1]||'';
+        const generic=(text.match(/^GenericName=(.+)$/mi)||[])[1]||'';
+        const exec=(text.match(/^Exec=(.+)$/mi)||[])[1]||'';
+        if(!exec||!name)continue;
+        const lname=name.toLowerCase(),lgeneric=generic.toLowerCase(),lid=id.toLowerCase();
+        let rank=0;
+        if(lname===want)rank=6;
+        else if(lid===want)rank=5;
+        else if(lname.includes(want))rank=4;
+        else if(lid.includes(want))rank=3;
+        else if(lgeneric.includes(want))rank=2;
+        else if(want.includes(lname))rank=1;
+        if(!rank)continue;
+        seen.add(id);
+        entries.push({id,name,exec,file:path.join(dir,file),rank});
+      }catch{}
+    }
+  }
+  entries.sort((a,b)=>b.rank-a.rank||a.name.localeCompare(b.name));
+  return entries[0]||null;
+}
+function spawnDetached(commandLine){
+  try{
+    const cleaned=String(commandLine||'').replace(/%[fFuUdDnNickvm]/g,'').replace(/\s+/g,' ').trim();
+    const parts=splitCommand(cleaned);
+    if(!parts.length)return {ok:false,error:'The app has no command to run.'};
+    const child=spawn(parts[0],parts.slice(1),{detached:true,stdio:'ignore'});
+    child.on('error',()=>{});
+    child.unref();
+    return {ok:true};
+  }catch(error){return {ok:false,error:String(error?.message||error||'launch failed')};}
+}
+function launchDesktop(entry){
+  return new Promise(resolve=>{
+    let settled=false;
+    const finish=value=>{if(settled)return;settled=true;resolve(value);};
+    execFile('gtk-launch',[entry.id],{timeout:4000},error=>{
+      if(!error)return finish({ok:true});
+      finish(spawnDetached(entry.exec));
+    });
+  });
+}
+function axWindowList(){
+  return runAx({action:'windows',excludePids:[process.pid]})
+    .then(result=>Array.isArray(result?.windows)?result.windows:[])
+    .catch(()=>[]);
+}
+async function waitForWindow(match,{timeout=8000,interval=180}={}){
+  const deadline=Date.now()+timeout;
+  let seenWindow=null;
+  while(true){
+    const windows=await axWindowList();
+    const found=windows.find(match);
+    if(found){
+      seenWindow=found;
+      const focused=await runAx({action:'focus',windowId:found.id}).catch(()=>null);
+      if(focused?.ok!==false)return found;
+    }
+    if(Date.now()>=deadline)return seenWindow;
+    await new Promise(resolve=>setTimeout(resolve,interval));
+  }
+}
+function windowMatchesEntry(win,entry){
+  if(!win||!entry)return false;
+  const first=splitCommand(String(entry.exec||'').replace(/%[fFuUdDnNickvm]/g,'').replace(/\s+/g,' ').trim())[0]||'';
+  const base=path.basename(first).replace(/\.(?:desktop|sh)$/i,'');
+  const keys=[entry.name,entry.id,base,...String(entry.id||'').split('.')].filter(Boolean);
+  return keys.some(key=>windowMatchesApp(win,key));
+}
+async function openTarget(text){
+  const query=String(text??'').trim().slice(0,200);
+  if(!query)return "That isn't something I can open.";
+  if(isSite(query)){
+    const url=/^https?:\/\//i.test(query)?query:'https://'+query;
+    const before=await axWindowList();
+    const beforeIds=new Set(before.map(win=>String(win.id)));
+    const beforeTitles=new Map(before.map(win=>[String(win.id),String(win.title||'')]));
+    try{
+      const child=spawn('xdg-open',[url],{detached:true,stdio:'ignore'});
+      child.on('error',()=>{});child.unref();
+    }catch(error){return `I couldn't open ${query}: ${String(error?.message||error).slice(0,120)}`;}
+    let host='';
+    try{host=(new URL(url).hostname||'').replace(/^www\./,'');}catch{}
+    const label=host.split('.')[0]||query;
+    const browser=/^(?:firefox|chromium|chrome|brave|edge|opera|vivaldi|google-chrome)$/i;
+    await waitForWindow(win=>{
+      const id=String(win.id);
+      const changed=!beforeIds.has(id)||beforeTitles.get(id)!==String(win.title||'');
+      if(!changed)return false;
+      return windowMatchesApp(win,label)||windowMatchesApp(win,host)||
+        browser.test(String(win.app||''))||browser.test(String(win.class||''));
+    },{timeout:4500});
+    return `Opened ${query} in the browser.`;
+  }
+  try{
+    const list=await axWindowList();
+    const existing=list.find(win=>windowMatchesApp(win,query));
+    if(existing){
+      const focused=await runAx({action:'focus',windowId:existing.id}).catch(()=>null);
+      if(focused?.ok!==false)return `Switched to ${existing.title||query}.`;
+      const retry=await waitForWindow(win=>windowMatchesApp(win,query),{timeout:1000});
+      if(retry)return `Switched to ${retry.title||query}.`;
+    }
+  }catch{}
+  const entry=desktopEntryFor(query);
+  if(!entry)return `I couldn't find an app called “${query}”.`;
+  const before=await axWindowList();
+  const beforeIds=new Set(before.map(win=>String(win.id)));
+  const launched=await launchDesktop(entry);
+  if(!launched.ok)return `I couldn't open ${entry.name}: ${launched.error||'launch failed'}`;
+  await waitForWindow(win=>{
+    const id=String(win.id);
+    return windowMatchesEntry(win,entry)||(!beforeIds.has(id)&&windowMatchesApp(win,query));
+  },{timeout:8000});
+  return `Opened ${entry.name}.`;
 }
 async function tool(req,client) {
   if(req.action==='shell'){
@@ -845,8 +1185,24 @@ async function tool(req,client) {
       explanation:'Robin uses the remote keys and apps of your Sharp TV over the home network.'},client,'TV · control')||client.destroyed)return {error:'Denied or cancelled'};
     return tv(req);
   }
+  if(req.action==='dive'){
+    if(!dive)return {error:'Dive mode is unavailable.'};
+    return dive.tool(req,client);
+  }
   // Approval is shown in the window, so a closed one is never a reason to read it another way.
   if(!seen()) return {error:'Robin\'s window is closed, so this cannot be shown for approval. Ask the owner to open Robin, then repeat this call.'};
+  if(req.action==='control'){
+    if(dive?.active){
+      const payload=controlPayload(req);
+      if(payload.error)return payload;
+      return dive.act(payload,client);
+    }
+    if(!await ownerAskedToControl())return {error:'The owner did not ask to control the mouse or keyboard in this request.'};
+    const info=describe(req,0,'');
+    if(!info || info.detail.length>3000)return {error:'Invalid control request or description too long'};
+    if(!await permissions.ask(info,client,permissionKey(req)) || client.destroyed)return {error:'Denied or cancelled'};
+    return runControl(req);
+  }
   if(req.action==='whatsapp'){
     if(req.method==='find')return names.find(req.target);
     if(req.method==='progress'||req.method==='report'){
@@ -990,11 +1346,30 @@ async function start(){
     webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,autoplayPolicy:'no-user-gesture-required',preload:path.join(__dirname,'preload.cjs')}});
   const wc=win.webContents;
   bindKeys(wc);
+  dive=new DiveSession({
+    BrowserWindow,globalShortcut,home,
+    preload:path.join(__dirname,'dive-preload.cjs'),
+    icon:path.join(__dirname,'../robin.png'),
+    permissions,
+    captureScreens:screensShots,
+    captureGridScreen:screensGridShot,
+    readLayout:controlLayout,
+    runControl:payload=>runControl({action:'control',method:payload.method,target:payload.target||'',params:payload.params}),
+    getCursorPoint:()=>{try{const point=screen.getCursorScreenPoint();return {x:point.x,y:point.y};}catch{return null;}},
+    getMainWindow:()=>win,
+    revealMain:()=>reveal(true),
+    notifyMain:summary=>send('diveState',summary),
+    sendMain:(channel,value)=>send(channel,value),
+    streamPilot:(messages,options)=>streamPilotServer(messages,options),
+    runAx:request=>runAx(request),
+    openTarget:text=>openTarget(text),
+    ownPid:process.pid,
+  });
   wc.on('did-start-navigation',(_event,_url,inPlace,mainFrame)=>{if(mainFrame && !inPlace) permissions.clear();});
   wc.on('render-process-gone',()=>permissions.clear());
   win.on('resize',size);
   const present=open=>{send('present',open);worker?.stdin.write(JSON.stringify({present:open})+'\n');};
-  win.on('show',()=>{present(true);watchMouse(true);});
+  win.on('show',()=>{present(true);watchMouse(true);scheduleAutoWhatsapp();});
   if(win.isVisible())watchMouse(true);
   // The owner wants Robin on the external screen each time it opens.
   // Through X11 a window can think it fills the screen while the window manager never heard of it.
@@ -1008,7 +1383,7 @@ async function start(){
   const place=()=>setTimeout(()=>require('./external-screen.cjs').toExternalScreen().catch(()=>{}).then(()=>{if(!win.isDestroyed()&&win.isVisible())filled();}),400);
   win.on('show',()=>{if(!win.isMinimized())place();});
   if(win.isVisible())place();
-  win.on('hide',()=>{present(false);watchMouse(false);if(phone.watching)present(true);});
+  win.on('hide',()=>{present(false);watchMouse(false);if(phone.watching||dive?.active)present(true);releaseHiddenWhatsapp();});
   githubLogin=require('./github.cjs').loginController({electron:require('electron'),win,profile,send});
   ipc('githubControl',action=>githubLogin.control(action));
   win.on('close',event=>{
@@ -1046,6 +1421,49 @@ async function start(){
     } catch {return false;}
   });
   ipc('permissionDecision',(id,allow,choice,always)=>permissions.finish(id,allow===true,choice,always));
+  ipc('dive',async(action,value)=>{
+    if(!dive)return {error:'Dive mode is unavailable.'};
+    if(action==='start')return dive.start({source:String(value?.source||'button').slice(0,40)});
+    if(action==='stop')return dive.stop('owner');
+    if(action==='pause')return dive.pause();
+    if(action==='resume')return dive.resume();
+    if(action==='status')return dive.summary();
+    if(action==='pilot')return dive.pilot(value,null);
+    throw Error('Unknown Dive action');
+  });
+  ipc('divePrompt',request=>{
+    if(!dive?.active)return false;
+    dive.setApproval(request||null);
+    return true;
+  });
+  ipc('diveCaption',text=>{
+    if(!dive?.active)return false;
+    dive.caption(text);
+    return true;
+  });
+  const diveIpc=(name,fn,{bar=false}={})=>{
+    ipcMain.handle(name,(event,...args)=>{
+      const frame=event.senderFrame;
+      const allowed=!!dive&&dive.isDiveSender(event.sender)&&!!frame&&frame===event.sender.mainFrame&&
+        typeof frame.url==='string'&&frame.url.startsWith(home+'dive.html');
+      if(!allowed||(bar&&!dive.isBarSender(event.sender)))throw Error('Access denied');
+      return fn(event,...args);
+    });
+  };
+  diveIpc('diveInit',event=>dive.initFor(event.sender));
+  diveIpc('diveInput',(_event,text)=>dive.input(text),{bar:true});
+  diveIpc('diveStop',()=>dive.stop('bar'),{bar:true});
+  diveIpc('diveTakeover',()=>dive.stop('takeover'),{bar:true});
+  diveIpc('divePause',()=>dive.pause(),{bar:true});
+  diveIpc('diveResume',()=>dive.resume(),{bar:true});
+  diveIpc('diveResize',(_event,height)=>dive.resizeBar(height),{bar:true});
+  diveIpc('divePermissionDecision',(_event,id,allow,choice,always)=>permissions.finish(id,allow===true,choice,always===true),{bar:true});
+  diveIpc('diveApprovalDecision',(_event,id,allow,always)=>{
+    const approved=allow===true,remember=approved&&always===true;
+    const matched=dive.decideApproval(id,approved,remember);
+    if(matched)send('diveApprovalDecision',{id,allow:approved,always:remember});
+    return {ok:matched};
+  },{bar:true});
   ipc('accessRules',async(action,value)=>{
     if(action==='status')return access.snapshot();
     if(!seen()||permissions.queue.length)throw Error('Finish the current request first.');
@@ -1155,8 +1573,8 @@ async function start(){
       clearInterval(moving);stopVoice();startVoice();
     },3000);
   });
-  // WhatsApp opens quietly with Robin, so new messages are noticed without asking for it first.
-  setTimeout(async()=>{if(alertsOn()&&!tabs.has(whatsappTab)){await whatsappPage(true);if(active!==whatsappTab){resting=whatsappTab;update();}}},12000).unref();
+  // WhatsApp opens quietly while Robin is open, so new messages are noticed without asking for it first.
+  scheduleAutoWhatsapp(12000);
   setInterval(()=>watchInbox().catch(()=>{}),2500).unref();
   setTimeout(()=>{if(names.resume())send('notice','Continuing to save the WhatsApp names.');},20000).unref();
   const overheating=require('./heat.cjs').heatWatch(({text})=>warn('Too hot',text,'heat'));

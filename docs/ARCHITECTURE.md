@@ -20,6 +20,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
             ├─ voice.sh → voice.py     ← الميكروفون، Whisper، بصمة الصوت، الكلام (Kokoro)
             ├─ desktop.sock (UNIX)     ← المحرّك يطلب منه أفعال السطح المكتب
             ├─ WhatsApp / Gmail / YouTube Music / المواقع ← WebContentsView داخل النافذة
+            ├─ Dive (dive.cjs)         ← فوق كل الشاشات المختارة: overlay شفاف + شريط تحكم
             └─ phone/remote.cjs        ← واجهة الآيفون، TLS على 17443
 ```
 
@@ -29,6 +30,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 | السيرفر → المحرّك | HTTP بمفتاح `gateway.key`: `/v1/runs`، `/v1/runs/:id/events`، `/approval`، `/stop` |
 | المحرّك → Electron | `robin_workspace` يكتب سطر JSON في `desktop.sock`، و`main.cjs` يرد بسطر JSON |
 | Electron ↔ الواجهة | `preload.cjs` (`window.robinDesktop`) و IPC محمي (يقبل فقط من الصفحة الرئيسية) |
+| Electron ↔ Dive | `dive-preload.cjs` (`window.robinDive`)؛ صفحة `dive.html?mode=overlay` لكل شاشة مختارة و`mode=bar` للشريط، والروابط تمر على `DiveSession` |
 | Electron ↔ voice.py | stdin/stdout، سطر JSON لكل رسالة |
 
 ---
@@ -53,7 +55,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
    - `pre_llm_call / begin`: لو الطلب فيه أكثر من جزء → يفرض `todo_list` أولاً.
    - `pre_tool_call / guard`: يرفض أي أداة قبل الخطة (مرتين حد أقصى حتى لا يعلق)، ويعرض الأمر في التيرمنال على الشاشة، ويطلب موافقة على كل شيء لو المزوّد Instinct.
    - `post_tool_call / plan + terminal`: يرسل الخطة وناتج الأوامر (بعد إخفاء الأسرار) للواجهة.
-8. **أدوات السطح المكتب**: النموذج ينادي `robin_workspace` بـ `action` (open, read, mail, whatsapp, music, tv, board, google, github, screen, device, dictionary…). الطلب يذهب عبر `desktop.sock` إلى `tool()` في main.cjs، الذي يوزّعه على الوحدات (جدول §4). الأفعال الحساسة تمر على `Permissions` / `AccessRules` (نافذة موافقة على الشاشة).
+8. **أدوات السطح المكتب**: النموذج ينادي `robin_workspace` بـ `action` (open, read, mail, whatsapp, music, tv, board, google, github, screen, device, dictionary, control, dive…). الطلب يذهب عبر `desktop.sock` إلى `tool()` في main.cjs، الذي يوزّعه على الوحدات (جدول §4). الأفعال الحساسة تمر على `Permissions` / `AccessRules` (نافذة موافقة على الشاشة).
 9. **الأحداث** ترجع من المحرّك (`streamRun` يترجمها: token، tool_start/result، approval، subagent، done) → `emitTo(job)` → SSE للواجهة.
 10. **الرد**: الواجهة تعرضه في البطاقة وتنطقه (Kokoro `bf_emma` إنجليزي)، والمساعد يُغلق نافذته بعد ~6 ث من نطق تقريره (دقيقتان لو سأل سؤالاً).
 11. **النهاية**: `finishJob` يسجل المهمة في `memory.json` ويحفظ `jobs.json` (آخر 40).
@@ -65,8 +67,8 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 ## 3. النماذج والمزوّدون
 
 - الاختيار محفوظ في `agent/config.yaml` (ملف JSON صالح كـ YAML — المحرّك كان يحفظه YAML عادي فيكسر كل الطلبات، و`tools/runtime-entry.py` يصلح هذا).
-- **الآن**: `opencode-cli` / `opencode/deepseek-v4.1-flash-free` (اختيار المالك).
-- سلسلة البدائل عند انتهاء الحد (`CHAIN` في `lib/agent-runtime.mjs`): Codex `gpt-6.2-astra` → OpenCode deepseek free. **Claude برا Robin** بقرار المالك (2026-12-18): خطته للتطوير. المساعدين بيشتغلوا على النموذج المختار (`WORKER = null`)، وتحذيرات حد Claude مش بتتقال.
+- **الآن** (تحديث 2026-12-21): `nvidia` / `nvidia/nemotron-3.5-super-vl-120b-a12b` أساسي، والبدائل بالترتيب `nvidia/nemotron-3.5-lightning-30b-a3b` → Codex `gpt-6.2-astra` → OpenCode `opencode/deepseek-v4.1-flash-free` (قرار المالك).
+- سلسلة البدائل عند انتهاء الحد (`CHAIN` في `lib/agent-runtime.mjs`): NVIDIA Super VL → NVIDIA Lightning → Codex → OpenCode deepseek free. **Claude برا Robin** بقرار المالك (2026-12-18): خطته للتطوير. المساعدين بيشتغلوا على النموذج المختار (`WORKER = null`)، وتحذيرات حد Claude مش بتتقال.
 - Codex لو رصيده خلص (`credits`) مش بيتسأل تاني 3 ساعات؛ أي حد تاني 10 دقايق. اختياره باليد من لوحة النماذج بيلغي الحظر.
 - كل مزوّد = plugin بايثون يلف أداة CLI حقيقية، ويُبقي عملية النموذج مفتوحة ويرسل الجديد فقط (لا يعيد إرسال المحادثة كلها):
   - `claude-cli/client.py` — `claude -p` بدون أدوات Claude Code؛ النموذج «يطلب» أدوات Robin بصيغة `<tool_call>`. يكتشف الردود المشوهة والتكرار (`garbled`، `LOOP`)، ويعيد المحاولة بعد 45 ث صمت.
@@ -99,7 +101,10 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 | الملف | الدور |
 |---|---|
 | `main.cjs` | قلب التطبيق: النافذة، التبويبات، الصوت، الهاتف، socket الأدوات، كل IPC |
-| `preload.cjs` | الجسر الآمن `window.robinDesktop` للواجهة |
+| `preload.cjs` | الجسر الآمن `window.robinDesktop` للواجهة (منه `dive()` وأحداث Dive) |
+| `dive.cjs` / `dive-preload.cjs` | وضع Dive: `DiveSession`، اختيار الشاشات بصور مصغّرة، overlay شفاف لكل شاشة وشريط تحكم دايم فوق، تقييد الأفعال بالشاشات المختارة، تأكيدات الخطر، Pause/Resume/Stop، وربط Pilot |
+| `pilot.cjs` / `desktop_ax.py` | Pilot: بارسر الأوامر وسلامة الحماية و`PilotRunner` (جولات، drafts، إيقاف)؛ مساعد AT-SPI + KWin لقراءة عناصر النوافذ والتركيز وعمل minimal marks بالصور |
+| `control.py` / `screens.py` | تحكم ماوس/كيبورد مؤقت عبر uinput على تخطيط KWin المنطقي؛ تصوير كل الشاشات بدقة أصلية لصور المعاينة والاختيار |
 | `workspace.cjs` | تقسيم الشاشة، الصلاحيات (`Permissions`, `AccessRules`)، روابط Sheets/Gmail، لوحات الحالة |
 | `voice.sh` / `voice.py` | بيئة بايثون 3.13 + خط الصوت كاملاً (سمع، تقطيع، صدى، كلام، مقاطعة) |
 | `hearing_model.py`, `hear.py` | مكان تشغيل Whisper؛ تفريغ رسائل واتساب الصوتية |
@@ -129,8 +134,24 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 | `companion.js/.css` | تصميم المالك: الكرة، البطاقات، شريط الأوامر |
 | `assistant.js` | تصنيف الطلب: عمل لمساعد أم يد Robin نفسه |
 | `team.js` | المساعدون الصغار ونوافذ التيرمنال |
+| `neural-orb.js` | «سحابة الذرات»: الكرة الحية بـ WebGL2 (مأخوذة من neural orb بتاع OpenUltron، Apache-2.0) بألوان Robin الفضي، 12 حالة (sleep/idle/wake/listen/easy/normal/hard/tool/speak/success/alert/error). التفكير بيسخن مع طول المهمة، الأداة = حلقتين، أخضر عند النجاح، كهرماني عند السؤال/الخطأ. 34 ألف حبة، 30 إطار/ث كحد أقصى، 15 وهو هادي، 8 وهو نايم، وبتقف خالص لما النافذة تتقفل. الإعدادات ← «Robin's look» بيرجّع الكرة الكلاسيك (`robin.board.look`) |
 | `music.js` | بطاقة الموسيقى والموجات |
 | `canvas.js`, `sky.js`, `quota.js`, `coach.js`, `effects.js`, `intro.js` | البطاقات، لوحات الحالة، رسائل الحد، مدرب الإنجليزي، المؤثرات، الافتتاحية |
+| `dive.html` / `dive.css` / `dive.js` | صفحة Dive: overlay متجاهل للماوس (رفق/كلام/تظليل)، cursor وstatus pill بتاع Pilot، شريط تحكم بالصوت فقط (بدون حقل كتابة): نص مسموع، Caption، بطاقات صلاحيات وموافقات، Pause/Stop |
+
+### وضع Dive — الأمان والتشغيل
+
+- **البداية من المالك فقط**: زر `Dive` في الشاشة أو أمر واضح زي «Start Dive» / «Stop Dive» / «Pause Dive» / «Resume Dive» / «Test Dive»؛ النموذج نفسه لا يقدر يبدأ Dive.
+- **اختيار الشاشات**: `DiveSession.start()` يجيب صور من `screens.py` (أسماء الشاشات، الإحداثيات المنطقية من KWin، صور JPEG) ويسأل المالك عبر `permissions.ask` يعلّم على الشاشات المسموحة؛ الإلغاء أو انشغال الصلاحيات لا يخفي اللوحة.
+- **التنفيذ**: بعد الاختيار تختفي اللوحة الرئيسية (`win.hide()`)، الصوت يفضل شغال، وتتعمل نافذة overlay شفافة `setIgnoreMouseEvents` لكل شاشة مختارة + `BrowserWindow` صغير للشريط فوق الكل. `globalShortcut` يسجّل `Ctrl+Shift+Esc`، والشريط بيقبل ضغطتين `Esc` أو زر `Stop Dive`.
+- **وضع الاختبار والإلغاء الفوري**: أمر «Test Dive» (أو `source:'test'`) يفعّل `testMode`؛ كل overlay بيختار شاشته بيرسم بانر **TEST** واضح، والشريط بيظهر عليه شارة **TEST** وزر **«I'm using the device now — Cancel test»**. الزر ده بينادي `diveTakeover` → `dive.stop('takeover')` ويلغي الاختبار فوراً ويرجّع اللوحة. الزر ظاهر دايماً في الشريط باسم «I'm using the device now» حتى خارج وضع الاختبار.
+- **أداة النموذج `action:"dive"`**: `observe` (يخفي الـ overlays والشريط مؤقتاً، يصوّر الشاشات المختارة بس ويرجّعها كـ `_multimodal` مع لقطة الحالة)، `act` (move/click/drag/scroll/type/key بنفس عقد `control`)، `walk` و`say` و`annotate` و`clear` (رفيق ظاهر وفقاعات وتظليل)، `pause`/`resume`/`stop`. وكلها مرفوضة لو مش شغال أو متوقف مؤقتاً أو على شاشة مش مختارة.
+- **نطاق التحكم**: أي إحداثيات أو named screen لازم تقع على شاشة مختارة؛ النقر بدون إحداثيات بيستخدم مكان المؤشر الحقيقي ويتأكد إنه على شاشة مختارة؛ لو مفيش بيانات مؤشر مايسمحش. أثناء Dive تُرفض أدوات اللوحة المخفية والتبويبات والتحكم العادي عشان مايتلفّش عليها.
+- **تأكيدات محلية لكل فعل خطر**: إرسال/حذف/دفع/تثبيت/تشغيل... أو مفاتيح خطرة (`super`، `alt+f4`، `ctrl+q`، `ctrl+alt+delete`...) أو سطر جديد في النص أو كتابة بعدها Enter/click قريبة → `permissions.ask` على شريط Dive بمفتاح `null` (مش محفوظ كـ always allow). موافقات المحرّك نفسها بتتحوّل لنفس الشريط.
+- **الرجوع**: `stop()` يدمر الـ overlays والشريط، يفضّي الصلاحيات والمختارات والتخطيط، يلغي اختصار الكيبورد، ويظهر اللوحة الرئيسية تاني.
+- **Pilot (تشغيل الكمبيوتر خطوة بخطوة)**: مستوحى من Pilot في [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) ومبني على تصميم OpenJarvis، مع نسبة فكرة «أمر واحد في كل سطر» لـ Freefall. Robin بينفذه native في `pilot.cjs` + `desktop_ax.py` ويعرض cursor/status pill في `dive.js`. أوامر النموذج: `open`/`click`/`point`/`type`/`press`/`scroll`/`wait`/`say`/`done`، بتتstream من `/api/pilot` (SSE) لـ gateway، لغاية 8 جولات للطلب مع fast-path لـ «open X» البسيطة.
+- **أمان Pilot**: كل window/point/control لازم يكون على شاشة مختارة، `click`/`press` الخطرة أو `Enter` اللي ممكن يبعت أو يعمل submit بتظهر كـ draft على الشريط (`yes` للتأكيد، `no` للإلغاء، أو أمر جديد يلغي القديم). ممنوع كتابة passwords/PINs/OTP/CVV/أرقام بطاقات أو الكتابة في password field، وممنوع `point` يبعت screenshot لو فيه password field ظاهر. بيقف فوراً مع Pause/Stop/Takeover، أو تحريك الماوس أكثر من 40px، أو Esc مرتين على الشريط، أو `Ctrl+Shift+Esc` العام، وبيقفل لوحده بعد 5 دقايق سكون.
+- **نسبة العمل**: الفكرة ومشروع [DeskDive](https://github.com/lymvista/DeskDive) مفتوح المصدر (MIT OR Apache-2.0)، وPilot من Ultron/OpenUltron (Apache-2.0) ومبني على OpenJarvis مع نسبة لفكرة Freefall (MIT). التنفيذ هنا JavaScript/Electron أصلي ومفيش كود أو assets منسوخة. التفاصيل الكاملة في `NOTICE`.
 
 ### `tools/` و `test/`
 - `tools/runtime-entry.py` (يُنسخ إلى `entry.py` في الإصدار)، `wakeword.py`، `tts_kokoro.py`، `install-runtime.py`.
@@ -219,8 +240,11 @@ python3 -I ~/.local/share/robin/audit/report.py  # مراجعة السجل من 
 - **أدوات الجهاز**: التيرمنال (Konsole) → Windows Terminal، والإشعارات وkdotool والـ KWin scripts → بدائل ويندوز، والموسيقى والتلفزيون من غير تغيير تقريباً.
 - **الاختبار**: CI على `windows-latest` بنفس اختبارات Node، والتجربة الحقيقية على جهاز ويندوز عند المالك.
 
-## 13. NVIDIA في السلسلة (2026-12-19)
-- السلسلة بقت: Codex ← NVIDIA `nvidia/nemotron-3-ultra-550b-a55b` ← OpenCode (بقرار المالك). نفس طلب الأداة: 6 ثواني على Nemotron مقابل 100 على OpenCode؛ وطلب 23 ألف token في 4.6 ثانية.
+## 13. NVIDIA في السلسلة (تحديث 2026-12-21)
+- **2026-12-19**: السلسلة بقت Codex ← NVIDIA `nvidia/nemotron-3-ultra-550b-a55b` ← OpenCode (بقرار المالك). نفس طلب الأداة: 6 ثواني على Nemotron مقابل 100 على OpenCode؛ وطلب 23 ألف token في 4.6 ثانية.
+- **2026-12-21**: موديل `nvidia/nemotron-3-ultra-550b-a55b` بقى مكسور من ناحية NVIDIA: كل طلب — حتى محادثة عادية بدون أدوات — بيرجع `HTTP 400: {"status":400,"title":"Bad Request","detail":"Function id '...': DEGRADED function cannot be invoked"}`. ده مش من أدوات Robin.
+- السلسلة اتحدّثت لـ: `nvidia/nemotron-3.5-super-vl-120b-a12b` (أساسي) ← `nvidia/nemotron-3.5-lightning-30b-a3b` ← Codex ← OpenCode. الاتنين الجداد اتجربوا مباشر على NVIDIA NIM: Super VL نجح في الشات (~1.7 ث)، الـ streaming (~1.4 ث وأول token ~1.37 ث)، والـ tool calling (`get_weather(city="Cairo")` خلال ~1.37 ث) من غير rate limit؛ Lightning اتجرب قبل كده واستدعاء أداة كان حوالي 1.1 ث. Ultra 550B لسه DEGRADED (HTTP 400). `fallbackChain(provider, model)` بقى يتخطى الموديل المختار هو بس، فموديل NVIDIA التاني يبقى spare. Codex اتحط بعد NVIDIA لأن رصيده حاليًا خلص (credits-exhausted) فوجوده قبلهم كان هيأخّر الـ fallback.
+- `lib/limits.mjs` (`nvidiaRefusal`) بقى يتعرف برضه على رفض HTTP 400 `DEGRADED function cannot be invoked` ويعلّم في ملاحظات NVIDIA إن الموديل اتحوّل، واختبارات `test/limits.test.mjs` مغطّية ده.
 - مفتاح NVIDIA محفوظ في `agent/providers.json` (`nvidia`)، و`startGateway` بقى يدي المحرّك مفاتيح كل النماذج اللي في `CHAIN`، مش الأساسي بس.
 - موديلات NVIDIA التانية (GLM 5.3 Flash: حوالي 60 ثانية؛ Kimi K3.1 وMiniMax M3.1: ماردوش في دقيقتين) مش مناسبة.
 - **Gemini**: مفتاح المالك اشتغل لطلبين وبعدين رجّع 402 «prepayment credits are depleted» على كل الموديلات، والردود كانت بطيئة (39 و84 ثانية). مشروع جوجل ده مربوط بفوترة مسبقة الدفع، فمش داخل السلسلة.
