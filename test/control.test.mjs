@@ -9,7 +9,11 @@ const run=(args,request)=>spawnSync('/usr/bin/python3',['-I',script,...args],{
   input:request===undefined?undefined:JSON.stringify(request),encoding:'utf8',timeout:30000,
 });
 
-test('desktop control helper creates temporary devices, maps screens, and validates without injecting',{skip:!fs.existsSync('/dev/uinput')&&'/dev/uinput is unavailable'},()=>{
+// It maps real screens through KDE's kscreen-doctor, so it needs a KDE desktop as well as /dev/uinput.
+const onPath=name=>(process.env.PATH||'').split(':').some(dir=>dir&&fs.existsSync(path.join(dir,name)));
+const missing=!fs.existsSync('/dev/uinput')?'/dev/uinput is unavailable':!onPath('kscreen-doctor')?'kscreen-doctor (KDE) is not installed':'';
+
+test('desktop control helper creates temporary devices, maps screens, and validates without injecting',{skip:missing||false},()=>{
   const self=run(['--selftest']);
   assert.equal(self.status,0,self.stderr||self.stdout);
   const info=JSON.parse(self.stdout);
