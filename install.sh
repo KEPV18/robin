@@ -105,7 +105,14 @@ for (const [name, value] of [
     fallback_providers: [{ provider: 'opencode-cli', model: 'opencode/deepseek-v4.1-flash-free' }],
     gateway: { multiplex_profiles: false, platforms: { api_server: { enabled: true } } },
     agent: { max_turns: 60 },
-    compression: { threshold_tokens: 90000 },
+    // Summarise at 60K, trim big old tool results from 30K (originals kept in cache/pruned/),
+    // and compact a conversation resumed after 30 idle minutes: long chats stay fast.
+    compression: { threshold_tokens: 60000, proactive_prune_tokens: 30000, idle_compact_after_seconds: 1800 },
+    // Big, rarely used tools are found through tool_search instead of being sent on every call.
+    tools: { tool_search: { defer: ['computer_use', 'session_search', 'image_generate', 'process_manage', 'cronjob_manage',
+      'browser_vault', 'text_to_speech', 'drive_preview', 'gui_tour', 'desktop_preview', 'annotate_preview', 'manage_catalog',
+      'show_tip', 'desktop_project', 'close_terminal', 'set_theme', 'read_terminal', 'read_window_below', 'focus_pane',
+      'delegate_task', 'manage_connections', 'browser_exec', 'execute_code', 'web_extract'] } },
     delegation: { fallback_providers: [] },
     memory: { memory_enabled: true, user_profile_enabled: true },
     approvals: { mode: 'manual' },
