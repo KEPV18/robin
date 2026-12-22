@@ -109,7 +109,6 @@ html, body {
 .bg-sidebar div { padding: 3px 8px; border-radius: 6px; }
 .bg-sidebar .active-file { background: rgba(226, 228, 234, 0.09); color: #eaecf2; }
 .bg-code { padding: 18px 26px; color: #b4b6bc; white-space: pre; overflow: hidden; }
-.ck { color: #a2a3a8; opacity: 0.85; }
 .cs { color: #e0e2e7; opacity: 0.78; }
 .cf { color: #fcd34d; opacity: 0.8; }
 .cc { color: #7d7f84; }
@@ -327,16 +326,6 @@ html, body {
 .badge-warn { background: var(--warn-bg); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.25); }
 .badge-teal { background: rgba(202, 204, 209, 0.14); color: #eaecf2; border: 1px solid rgba(202, 204, 209, 0.25); }
 
-.field-row {
-  font-size: 11.5px;
-  padding: 5px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  display: flex;
-  gap: 8px;
-}
-.field-label { color: #717275; width: 52px; flex-shrink: 0; }
-.field-val { color: #e4e6ec; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 .draft-input {
   width: 100%;
   margin-top: 8px;
@@ -386,11 +375,6 @@ html, body {
   box-shadow: 0 3px 12px rgba(0, 0, 0, 0.36), inset 0 1px 0 #ffffff;
 }
 .btn-primary:hover { filter: brightness(1.07); }
-.btn-ok {
-  background: rgba(52, 211, 153, 0.18);
-  color: #6ee7b7;
-  border: 1px solid rgba(52, 211, 153, 0.35);
-}
 
 /* ROBIN — THE MINIMAL GLOWING ORB COMPANION */
 .orb-anchor {
@@ -785,7 +769,7 @@ button, input, textarea, select { font-family: inherit; }
 :is(.desktop, #hologram) :focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #orbCanvas { position: absolute; inset: 0; width: 100%; height: 100%; outline: none; pointer-events: none; }
-.desktop :is(#transcript, #heard, .field-val, #replyPreview, #issueText, .bg-code) { user-select: text; }
+.desktop :is(#transcript, #heard, #replyPreview, #issueText, .bg-code) { user-select: text; }
 
 /* Live activity behind everything */
 .bg-editor { inset: 66px 48px 150px; background: rgba(17, 18, 20, 0.6); }

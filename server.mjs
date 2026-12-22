@@ -10,7 +10,6 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { transcribe, ensureVoice } from './lib/voice.mjs';
@@ -601,17 +600,6 @@ export async function handleRequest(req, res) {
 
     if (url.pathname === '/api/metrics') {
       return json(res, 200, await readMetrics());
-    }
-
-    if (req.method === 'POST' && ['/api/approve', '/api/stop'].includes(url.pathname)) {
-      const body = await readBody(req);
-      const key = conversationKey(body.sessionId);
-      const job = key && [...jobs.values()].findLast((item) => item.conversationId === key && !item.ended);
-      if (!job) return json(res, 404, { error: 'No active Robin Agent job for this conversation.' });
-      const request = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
-        headers: req.headers, method: 'POST', url: `/api/jobs/${job.id}/${url.pathname.split('/').at(-1)}`,
-      });
-      return handleRequest(request, res);
     }
 
     if (url.pathname === '/api/transcribe' && req.method === 'POST') {

@@ -183,7 +183,6 @@ function screenListFromCapture(shots,layout){
 
 function validRect(s){return finite(s.x)&&finite(s.y)&&finite(s.width)&&finite(s.height)&&s.width>0&&s.height>0;}
 
-function nonce(){return Math.random().toString(36).slice(2,10);}
 
 class DiveSession {
   constructor(options={}){

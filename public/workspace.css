@@ -125,8 +125,6 @@ body.split-view{--robin-width:46vw}
 .usage-item{font-size:13px;line-height:1.6;border-radius:9px;background:#cdcfd412;padding:9px;overflow-wrap:anywhere}
 .usage-item summary{cursor:pointer}
 .workspace-pane{overflow:hidden;box-shadow:0 22px 68px #101111bd,0 0 0 1px #d2d4d950}
-.workspace-grip{cursor:grab;user-select:none;touch-action:none}
-.workspace-grip:active{cursor:grabbing}
 .page-tools select{min-width:70px;max-width:29%;text-overflow:ellipsis}
 .sheet-note{padding:7px 12px;color:#e8ebf1;background:#343436;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sheet-grid{height:calc(100% - 74px);overflow:auto;user-select:text;background:#1e1e1f}
