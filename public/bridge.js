@@ -2505,7 +2505,7 @@
         paintWake(next ? wk.phrase : null);
         refreshPanel();
       }, wk.enabled ? 'primary' : 'module');
-      panelContent().append(el('p', 'While this is on, the microphone stays open so she can hear the phrase. Off by default.'));
+      panelContent().append(el('p', 'While this is on, the microphone stays open so Robin can hear the phrase. Off by default.'));
       paintWake(wk.enabled ? wk.phrase : null);
 
       return;

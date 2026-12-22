@@ -15,4 +15,14 @@ assert not r.unplanned('todo_list', 't1', 'b') and not r.unplanned('terminal', '
 assert r.begin('t2', one[0], 'api_server') is None
 assert [r.unplanned('terminal', 't2', str(i)) for i in range(7)] == [False] * 3 + [True, True, False, False]
 assert r.begin('t3', many[0], 'cron') is None and not r.unplanned('terminal', 't3', 'a')
+# The engine is not needed here: only its config reader is asked, and an empty one will do.
+import sys, types
+sys.modules['hermes_cli'] = types.ModuleType('hermes_cli')
+sys.modules['hermes_cli.config'] = types.ModuleType('hermes_cli.config')
+sys.modules['hermes_cli.config'].load_config = dict
+for i, (text, kept) in enumerate({'Remember this for this chat: the count is 47.': True, 'افتكر للمحادثة دي بس إن العدد 47': True,
+                                  'Remember what we agreed in this chat.': False, 'Remember that the client is off on Sunday.': False}.items()):
+    r.begin(f'm{i}', text, 'api_server')
+    blocked = (r.guard('memory', {}, turn_id=f'm{i}') or {}).get('message') == r.KEEP_HERE
+    assert blocked is kept, text
 print('Requests with several parts need a plan; single ones do not; the reminder stops after two.')

@@ -892,6 +892,7 @@ button, input, textarea, select { font-family: inherit; }
 .eclipse-active .desktop { filter: brightness(0.6); }
 @media (max-width: 1500px) { .limit-bar { display: none; } }
 @media (max-width: 1100px) { .mood-bar, #clearBackdrop, #resetBoard { display: none; } #hologram { right: 18px; } }
+#hologram input { box-sizing: border-box; max-width: 100%; }
 /* A phone or a narrow window: one line of top bar, and a card the owner opened stays above the orb. */
 @media (max-width: 620px) {
   #clock { display: none; }
@@ -899,6 +900,7 @@ button, input, textarea, select { font-family: inherit; }
   .model-badge { min-width: 0; max-width: 44vw; }
   .model-badge .model-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .board-card:not(.is-hidden) { z-index: 36; }
+  #hologram { box-sizing: border-box; right: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .desktop *, .desktop *::before { animation: none !important; transition: none !important; } .ring-spinner-1 { transform: rotate(-19deg) scaleY(0.35); } .ring-spinner-2 { transform: rotate(24deg) scaleY(0.32); } }
 /* Resting: hold decorative CSS loops still until the next pointer, voice or card wakes Robin. */

@@ -75,6 +75,13 @@ out = json.loads(r.handle({'action': 'limits'}))
 assert out['model_in_use'] == 'gpt-x' and out['switched_to_spare'] is True, out
 assert out['providers'][0]['left_percent'] == 7 and out['providers'][0]['windows'][0]['hours'] == 5, out
 assert 'left_percent' not in out['providers'][1], 'OpenCode has no real percentage'
+import datetime
+soon = datetime.datetime.now().replace(hour=23, minute=59, second=30, microsecond=0)
+for days, word in ((0, 'today 23:59 (in '), (1, 'tomorrow 23:59 (in ')):
+    at = int((soon + datetime.timedelta(days=days)).timestamp())
+    urllib.request.urlopen = lambda url, timeout=5: Answer(json.dumps({"models": [{"id": "x", "left": 5, "resetsAt": at}]}).encode())
+    said = json.loads(r.handle({'action': 'limits'}))['providers'][0]['back_or_resets']
+    assert said.startswith(word), said
 def down(*a, **k): raise OSError('refused')
 urllib.request.urlopen = down
 assert 'Do not guess' in json.loads(r.handle({'action': 'limits'}))['error']

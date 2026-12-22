@@ -94,10 +94,6 @@
       return x >= screen.x && x < screen.x + screen.width && y >= screen.y && y < screen.y + screen.height;
     }
 
-    function visualCompanion() {
-      return { x: companion.x + follow.x, y: companion.y + follow.y };
-    }
-
     function updateGaze(x, y, now = performance.now()) {
       if (!Number.isFinite(Number(x)) || !Number.isFinite(Number(y))) return;
       gaze = { x: Number(x), y: Number(y), at: now };
