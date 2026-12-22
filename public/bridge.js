@@ -755,9 +755,8 @@
     }catch{}
   }
 
-  // Robin is the manager: jobs go to helpers, each with a name, a conversation of its own and a window on screen.
-  // Robin stays free to listen, passes on what is said to the right helper, and reports back. talk: who the owner spoke with last.
-  const HELPERS=['Nova','Atlas','Echo','Luna','Orion','Vega','Iris','Milo'];
+  // One chat outside, many subjects inside: each job has a conversation and memory of its own and a window on screen.
+  // Robin stays free to listen, puts new words with the right subject, and reports as himself. talk: the subject spoken about last.
   let talk={who:'robin',at:0};
   const beside=new Map(), approvals=[], learned=[];
   const mainLines=[];
@@ -1375,17 +1374,32 @@
         prompt += '\n[Use the robin_workspace tool for visible browser requests. Ask before reading the tab. If Google asks for verification, leave it for me. Do not change search engines or use a hidden browser. Report if the desktop tool is unavailable.]';
       }
     }
-    if(desktop&&!coach&&!supplied&&!diveActive&&beside.size+learned.length)prompt+='\n[Context: you are the manager of a team. '+[...beside.values()].filter(x=>x.live).map(x=>x.agent+' is working on '+JSON.stringify(x.name)+'.').join(' ')+(learned.length?' Already reported: '+learned.splice(0).map(x=>x.agent+' on '+JSON.stringify(x.prompt)+' → '+JSON.stringify(x.answer)).join('; '):'')+' Do not do their work again.]';
+    if(desktop&&!coach&&!supplied&&!diveActive&&beside.size+learned.length)prompt+='\n[Context: other jobs you do in parallel. '+[...beside.values()].filter(x=>x.live).map(x=>'Working on '+JSON.stringify(x.name)+'.').join(' ')+(learned.length?' You already told me: '+learned.splice(0).map(x=>JSON.stringify(x.prompt)+' → '+JSON.stringify(x.answer)).join('; '):'')+' Do not do them again here.]';
     // Busy with something else: do this one at the same time instead of stopping or delaying the first.
     if(desktop&&!coach&&!supplied&&!diveActive){
       const own=assistant.instinctOrder(originalPrompt);
       if(own)return startBeside(own,own,spoken,card,'instinct');
-      const last=helperInTalk();
-      // A helper that just asked something gets the next words, unless those are a question of their own.
-      const answers=last&&!last.live&&!last.gone&&/[?؟]\s*$/.test(last.result)&&originalPrompt.split(/\s+/).length<15&&!/[?؟]\s*$|^(?:what|how|why|when|where|who)\b/i.test(originalPrompt.trim());
-      const helper=(answers||assistant.followsUp(originalPrompt)||assistant.refersBack(originalPrompt))&&last;
-      if(helper)return tellHelper(helper,prompt,originalPrompt,spoken,card);
-      if(current||assistant.isWork(originalPrompt)&&!assistant.ownHands(originalPrompt))return startBeside(prompt,originalPrompt,spoken,card);
+      const parts=await sortWords(originalPrompt);
+      if(chatId!==conversationId)return;
+      if(parts){
+        const mine=[];
+        for(const part of parts){
+          const words=parts.length>1?part.text:originalPrompt,text=parts.length>1?part.text+(english?'\n[Reply in English]':'\n[Reply in my language]'):prompt,own=parts.length>1?undefined:card;
+          if(part.kind==='topic')void tellTopic(topicTask(part),text,words,spoken,own);
+          // Short orders such as one message stay in Robin's own conversation while it is free.
+          else if(part.kind==='new'&&(current||parts.length>1||!assistant.ownHands(words))||current)void startBeside(text,words,spoken,own,'helper',part.title);
+          else mine.push({text,words});
+        }
+        if(!mine.length)return;
+        if(parts.length>1){prompt=mine.map(x=>x.text).join('\n');}
+      }else{
+        // The sorting did not answer: fixed words decide.
+        const last=topicInTalk();
+        const answers=last&&!last.live&&!last.gone&&/[?؟]\s*$/.test(last.result)&&originalPrompt.split(/\s+/).length<15&&!/[?؟]\s*$|^(?:what|how|why|when|where|who)\b/i.test(originalPrompt.trim());
+        const topic=(answers||assistant.followsUp(originalPrompt)||assistant.refersBack(originalPrompt))&&last;
+        if(topic)return tellTopic(topic,prompt,originalPrompt,spoken,card);
+        if(current||assistant.isWork(originalPrompt)&&!assistant.ownHands(originalPrompt))return startBeside(prompt,originalPrompt,spoken,card);
+      }
       talk={who:'robin',at:Date.now()};
     }
     hush();
@@ -1647,7 +1661,43 @@
     approvals.length=0;pending=null;
     clearDiveApproval();
   }
-  const helperInTalk=()=>{const task=beside.get(talk.who);return task&&(task.live||Date.now()-talk.at<900000)?task:null;};
+  const topicInTalk=()=>{const task=beside.get(talk.who);return task&&(task.live||Date.now()-talk.at<900000)?task:null;};
+  // Which subject the words belong to. No answer in time means no sorting, never a lost request.
+  async function sortWords(text){
+    const chat=[...jobs.values()].filter(j=>!j.topic&&j.answer).at(-1);
+    try{
+      const r=await fetch('/api/route',{method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(5000),
+        body:JSON.stringify({prompt:text,talk:talk.who==='robin'?'':talk.who,chat:chat?String(chat.prompt).slice(0,120)+' → '+chat.answer.slice(0,160):''})});
+      const parts=r.ok?(await r.json()).parts:null;
+      return Array.isArray(parts)&&parts.length?parts:null;
+    }catch{return null;}
+  }
+  // A subject from before a restart, or one whose window closed, comes back with the conversation it had.
+  function topicTask(part){
+    let task=beside.get(part.id);
+    if(!task){
+      task={key:part.id,agent:part.title,worker:'helper',view:part.id,name:part.title,state:'done',rows:[],lines:[],session:'robin-'+part.id,live:false,result:'',at:Date.now(),gone:Date.now()};
+      beside.set(part.id,task);
+    }
+    return task;
+  }
+  // After the page was opened again: what is still running goes on in its window, and open questions are known.
+  async function loadTopics(){
+    if(!desktop)return;
+    try{
+      const [topics,list]=await Promise.all(['/api/topics','/api/jobs'].map(async url=>(await fetch(url)).json()));
+      for(const topic of topics.topics||[]){
+        if(beside.has(topic.id))continue;
+        const job=(list.jobs||[]).find(j=>j.conversation==='robin-'+topic.id&&['queued','running','waiting'].includes(j.status));
+        if(job){
+          const task=Object.assign(topicTask(topic),{live:true,gone:0,state:'running',id:job.id,name:topic.asked||topic.title});
+          jobs.set(job.id,{id:job.id,prompt:task.name,topic:task.key,status:'running',answer:'',at:Date.now()});
+          watchBeside(task,task.name);
+        }else if(topic.question&&Date.now()-topic.at<43200000)Object.assign(topicTask(topic),{result:topic.answer,at:topic.at});
+      }
+      showTeam();
+    }catch{}
+  }
   const showTeam=()=>window.robinTeam?.paint([...beside.values()].filter(x=>!x.gone));
   // Reports wait until nobody is speaking, so Robin never talks over the owner.
   function report(text,spoken,then,tries=0){
@@ -1656,69 +1706,64 @@
     desktopReply(text,spoken);
     then?.();
   }
-  // Questions and orders about the team are answered by Robin at once, from what is really happening.
+  const asksMe=task=>!task.live&&/[?؟]\s*$/.test(task.result||'');
+  const doing=task=>{
+    const step=task.rows.find(row=>row.state==='running'),done=task.rows.filter(row=>row.state==='done').length;
+    return task.state==='waiting'?`${task.agent} needs your approval on the screen.`
+      :task.live?`I am working on ${task.agent}`+(task.rows.length?`, ${done} of ${task.rows.length} steps done${step?', now: '+step.name:''}.`:'.')
+      :asksMe(task)?`${task.agent} waits for your answer: ${(task.result.match(/[^.!?؟\n]*[?؟]\s*$/)||[''])[0].trim()}`
+      :`${task.agent}: ${task.state==='done'?'finished':'not finished'}.`;
+  };
+  function sayHere(reply,spoken,card){if(card)card.reply=reply;setTranscript(reply);desktopReply(reply,spoken);}
+  // "What are you working on?" and "stop everything" are answered at once, from what is really happening.
   function teamOrder(prompt,spoken,card){
-    const all=[...beside.values()],order=assistant.teamIntent(prompt,all.map(x=>x.agent));
+    const order=assistant.teamIntent(prompt);
     if(!order)return false;
-    const picked=order.name?all.filter(x=>x.agent===order.name).slice(-1):all.filter(x=>!x.gone);
-    if(order.kind==='tell'){
-      const task=picked.at(-1);
-      const words=prompt.replace(new RegExp('^.*?\\b'+task.agent+'\\b[,،. ]*(?:to |that )?','i'),'').trim()||prompt;
-      void tellHelper(task,words,words,spoken,card);
-      return true;
-    }
-    let reply;
+    const shown=[...beside.values()].filter(x=>!x.gone||asksMe(x)),live=shown.filter(x=>x.live);
     if(order.kind==='stop'){
-      const live=picked.filter(x=>x.live);
       live.forEach(task=>void stopBeside(task));
-      reply=live.length?live.map(x=>x.agent).join(' and ')+' stopped.':'Nobody is working on that now.';
-    }else reply=!picked.length?'Nobody is working right now, Boss. Everything is done.':picked.map(x=>{
-      const step=x.rows.find(row=>row.state==='running'),done=x.rows.filter(row=>row.state==='done').length;
-      return x.state==='waiting'?`${x.agent} needs your approval on the screen.`
-        :x.live?`${x.agent} is on "${x.name.slice(0,60)}"`+(x.rows.length?`, ${done} of ${x.rows.length} steps done${step?', now: '+step.name:''}.`:'.')
-        :`${x.agent} ${x.state==='done'?'finished':'did not finish'} "${x.name.slice(0,60)}".`;
-    }).join(' ');
-    if(card)card.reply=reply;
-    setTranscript(reply);desktopReply(reply,spoken);
+      sayHere(live.length?'Stopped '+live.map(x=>x.agent).join(' and ')+'.':'Nothing is running now.',spoken,card);
+    }else sayHere(shown.length?shown.map(doing).join(' '):'Nothing is running now, Boss. Everything is done.',spoken,card);
     return true;
   }
-  async function startBeside(prompt,words,spoken,card,worker='helper'){
-    const key=`${conversationId}-b${Date.now().toString(36)}`.slice(-100);
+  async function startBeside(prompt,words,spoken,card,worker='helper',title=''){
+    const key=`${conversationId}-b${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`.slice(-100);
     // A helper that is finished takes the next job in the same window. A new window opens only when all of them are busy.
     const own=worker==='instinct',free=[...beside.values()].find(x=>!own&&x.worker!=='instinct'&&!x.live&&!x.gone&&!/[?؟]\s*$/.test(x.result));
-    const busy=new Set([...beside.values()].filter(x=>!x.gone).map(x=>x.agent));
-    const agent=own?(busy.has('Instinct')?'Instinct '+(busy.size+1):'Instinct'):free?.agent||HELPERS.find(n=>!busy.has(n))||'Helper '+(busy.size+1);
+    const name=words.replace(/\s+/g,' ').replace(/^(?:(?:so|hey|okay|ok),? )?(?:robin,? )?/i,'').slice(0,110);
+    const agent=own?'Instinct':title||name.split(' ').slice(0,7).join(' ');
+    const alongside=[...beside.values()].filter(x=>x.live).length;
     if(free){clearTimeout(free.leaving);free.gone=Date.now();}
     const earlier=[...jobs.values()].filter(j=>j.status==='done'&&j.answer).slice(-5).map(j=>'I asked '+JSON.stringify(String(j.prompt).slice(0,240))+', you answered '+JSON.stringify(j.answer.slice(0,400))).join('; ');
     const others=[mainTask&&current?mainTask.name:'',...[...beside.values()].filter(x=>x.live).map(x=>x.name)].filter(Boolean).map(n=>JSON.stringify(n)).join(', ');
-    if(!own)prompt+=`\n[Context: do only this job. ${others?'Others are working at the same time on '+others+'; do not do, repeat or report that. ':''}Your final answer is the report that Robin reads to me: the result first, two or three short sentences, and what is still open.${earlier?' Earlier in this conversation: '+earlier+'.':''}]`;
-    const task={key,agent,worker,view:free?free.view||free.key:key,name:words.replace(/\s+/g,' ').replace(/^(?:(?:so|hey|okay|ok),? )?(?:robin,? )?/i,'').slice(0,110),state:'queued',rows:[],lines:[],session:'robin-'+key,live:true,result:'',at:Date.now()};
+    if(!own)prompt+=`\n[Context: do only this job. ${others?'Others are working at the same time on '+others+'; do not do, repeat or report that. ':''}Your final answer is what you tell me out loud: the result first, two or three short sentences, and what is still open. Finish every step I asked for without stopping to ask, unless you truly need me. Stay one step ahead: do the safe reading and checking the next step needs, and when one useful next step is clear, end by offering it as one short question. Anything that sends, changes, deletes or buys beyond what I asked waits for my yes.${earlier?' Earlier in this conversation: '+earlier+'.':''}]`;
+    const task={key,agent,worker,view:free?free.view||free.key:key,name,state:'queued',rows:[],lines:[],session:'robin-'+key,live:true,result:'',at:Date.now()};
     beside.set(key,task);
-    const line=own?'Instinct will do that on its own computer.':[`${agent} is on it.`,`I gave that to ${agent}.`,`${agent} will take care of it.`][acknowledgementIndex++%3];
+    const line=own?'Instinct will do that on its own computer.':alongside?`On it: ${agent}. I am doing ${alongside+1} things now.`:[`On it: ${agent}.`,`Starting on ${agent}.`,`I will take care of ${agent}.`][acknowledgementIndex++%3];
     setTranscript(line);
     if(acknowledgements&&output&&spoken!==false&&!['off','failed'].includes(audioState))desktop.audio({say:line,followUp:false});
     await runHelper(task,prompt,words,spoken,card);
   }
-  // Something more for a helper who already knows the subject. A busy one hears it as soon as the present step allows.
-  async function tellHelper(task,prompt,words,spoken,card){
+  // Something more about a subject Robin already works on. A busy one takes it as soon as the present job is done.
+  async function tellTopic(task,prompt,words,spoken,card){
     talk={who:task.key,at:Date.now()};
-    if(task.state==='waiting'){const reply=`${task.agent} is waiting for the button on the screen.`;setTranscript(reply);desktopReply(reply,spoken);return;}
-    if(task.live&&/^(?:stop|cancel|never ?mind|وقف|الغي|خلاص)\b/i.test(words.trim())&&words.trim().split(/\s+/).length<5){
+    if(task.state==='waiting'){const reply=`${task.agent} needs your answer on the screen first.`;setTranscript(reply);desktopReply(reply,spoken);return;}
+    const said=words.trim();
+    if(task.live&&(/^(?:stop|cancel|never ?mind|وقف|الغي|خلاص)(?=\s|[.!،,]|$)/i.test(said)&&said.split(/\s+/).length<5||/^(?:please )?stop (?:working|looking|searching|doing)\b/i.test(said))){
       await stopBeside(task);
-      const reply=task.agent+' stopped.';setTranscript(reply);desktopReply(reply,spoken);return;
+      const reply='Stopped '+task.agent+'.';setTranscript(reply);desktopReply(reply,spoken);return;
     }
+    // Only asking how far it is: answered from the steps, the work is not disturbed.
+    if((task.live||asksMe(task))&&/^(?:(?:and |so )?(?:how(?:'s| is| are| far)|any (?:news|update)|status|where are (?:you|we)|did you finish|is .{2,60} (?:done|finished|ready))\b|وصلت|عملت ايه|اخبار|ايه اخبار|خلصت)/i.test(said)&&said.split(/\s+/).length<13)return sayHere(doing(task),spoken,card);
     if(task.live){
       task.next={prompt:(task.next?task.next.prompt+'\n':'')+prompt,words:(task.next?task.next.words+' ':'')+words,spoken,card};
-      const reply=`I will pass that to ${task.agent}.`;setTranscript(reply);desktopReply(reply,spoken);showTeam();return;
+      const reply=`Got it. I will add that to ${task.agent}.`;setTranscript(reply);desktopReply(reply,spoken);showTeam();return;
     }
-    // Its old window may have gone on to another job, with its name: then it comes back in one of its own.
+    // Its old window may have gone on to another job: then it comes back in one of its own.
     if(task.gone){
       const shown=[...beside.values()].filter(x=>!x.gone),id=x=>x.view||x.key,idle=shown.find(x=>!x.live&&!/[?؟]\s*$/.test(x.result));
-      if(idle){clearTimeout(idle.leaving);idle.gone=Date.now();Object.assign(task,{view:id(idle),agent:idle.agent});}
-      else if(shown.some(x=>x.agent===task.agent||id(x)===id(task))){
-        const names=new Set(shown.map(x=>x.agent));
-        Object.assign(task,{view:task.key+'-'+Date.now().toString(36),agent:HELPERS.find(n=>!names.has(n))||'Helper '+(shown.length+1)});
-      }
+      if(idle){clearTimeout(idle.leaving);idle.gone=Date.now();task.view=id(idle);}
+      else if(shown.some(x=>id(x)===id(task)))task.view=task.key+'-'+Date.now().toString(36);
     }
     Object.assign(task,{live:true,gone:0,state:'queued',result:'',rows:[],name:words.replace(/\s+/g,' ').slice(0,110)});
     await runHelper(task,prompt,words,spoken,card);
@@ -1728,26 +1773,26 @@
     clearTimeout(task.leaving);
     showTeam();
     try{
-      const r=await fetch('/api/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:task.worker==='instinct'?words:prompt,sessionId:task.key,worker:task.worker||'helper'})});
+      const r=await fetch('/api/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:task.worker==='instinct'?words:prompt,sessionId:task.key,worker:task.worker||'helper',title:task.agent,asked:words})});
       const data=await r.json();
       if(!r.ok||!data.job)throw Error(data.error||'job');
       task.id=data.job.id;
-      jobs.set(task.id,{id:task.id,prompt:words,status:'running',answer:'',at:Date.now()});
+      jobs.set(task.id,{id:task.id,prompt:words,topic:task.key,status:'running',answer:'',at:Date.now()});
     }catch{
       task.live=false;task.state='error';task.result='It could not be started.';
       card?.emit('error',{message:'Unable to start task'});
-      report(task.agent+' could not start. Please try again.',spoken,()=>leave(task,15000));
+      report('I could not start '+task.agent+'. Please try again.',spoken,()=>leave(task,15000));
       showTeam();return;
     }
     watchBeside(task,words,spoken,card);
   }
-  // The window closes; what the helper did is remembered a while, so "do that for Sara too" still reaches the same one.
+  // The window closes. The server keeps the subject, so it can go on days later; the page forgets it after a while.
   function dismiss(key){
     const task=beside.get(key);
     if(!task||task.live||task.gone)return;
     clearTimeout(task.leaving);
     task.gone=Date.now();
-    for(const [id,old] of beside)if(old.gone&&Date.now()-old.gone>900000)beside.delete(id);
+    for(const [id,old] of beside)if(old.gone&&!asksMe(old)&&Date.now()-old.gone>900000)beside.delete(id);
     showTeam();
   }
   // Finished and told: nothing is left to look at. Not while Robin still speaks, or the owner's mouse is reading there.
@@ -1768,11 +1813,17 @@
       if(over)return;
       over=true;
       const answer=String(result||'').trim();
-      task.live=false;task.state=state;task.result=answer.slice(0,1500);
+      task.live=false;task.state=state;task.result=answer.slice(-1500);task.at=Date.now();task.reminded=false;
       job.status=state==='done'?'done':state==='stopped'?'stopped':'failed';job.answer=answer||job.answer;
       approvalOver(task.id);
+      const open=state==='done'&&!/[?؟]\s*$/.test(answer)?task.rows.filter(row=>['next','running'].includes(row.state)).map(row=>row.name):[];
+      // Steps of its own plan are still open and nothing was asked: Robin goes on by himself, twice at most.
+      if(open.length&&!task.next&&(task.goesOn||0)<2){
+        task.goesOn=(task.goesOn||0)+1;
+        task.next={auto:true,prompt:'[You stopped with steps of your plan still open: '+open.join('; ').slice(0,600)+'. Go on with them now, or say plainly why one cannot be done. Do not repeat what was already sent, changed or deleted. Then give me the whole result.]',words:task.name,spoken,card:undefined};
+      }else if(!task.next?.auto)task.goesOn=0;
       step(state==='done'?'done':state==='stopped'?'stop':'error');
-      if(state!=='stopped')learned.push({agent:task.agent,prompt:words.slice(0,200),answer:answer.slice(0,500)});
+      if(state!=='stopped')learned.push({prompt:words.slice(0,200),answer:answer.slice(0,500)});
       while(learned.length>5)learned.shift();
       const next=task.next;task.next=null;
       if(next&&state==='done'){
@@ -1781,8 +1832,11 @@
       }else{
         if(answer)talk={who:task.key,at:Date.now()};
       }
-      if(answer){
-        const line=(state==='done'?/[?؟]\s*$/.test(answer)?task.agent+' has a question. ':task.worker==='instinct'?'Instinct says: ':task.agent+' is done. ':task.agent+' could not finish. ')+answer;
+      if(answer&&!next?.auto){
+        // Another subject still waits for an answer: said once, together with this news.
+        const open=[...beside.values()].find(x=>x!==task&&asksMe(x)&&!x.reminded&&Date.now()-x.at>120000);
+        if(open)open.reminded=true;
+        const line=(state==='done'?/[?؟]\s*$/.test(answer)?'About '+task.agent+'. ':task.worker==='instinct'?'Instinct says: ':'I finished '+task.agent+'. ':'I could not finish '+task.agent+'. ')+answer+(open?' And '+open.agent+' still waits for your answer.':'');
         if(!current)setTranscript(line);
         // A question stays until it is answered, for two minutes at most.
         report(line,spoken,()=>{if(!task.live)leave(task,/[?؟]\s*$/.test(answer)?120000:state==='done'?6000:20000);});
@@ -2737,6 +2791,7 @@
   async function wire() {
     window.robinCanvas?.session(conversationId);
     if(desktop?.manageChat)await manageChat('restore',conversationId);
+    void loadTopics();
     try { localStorage.removeItem('robin.lang'); } catch {}   // no language mode any more
 
     window.addEventListener('robin:panel', (e) => {

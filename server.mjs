@@ -20,13 +20,14 @@ import { loadSettings, saveSettings } from './lib/settings.mjs';
 import { WORKER, askInstinct, needsPlan, ownWords, plan, withPlan } from './lib/team.mjs';
 import { agentStatus, startRun, streamRun, approve as agentApprove, stopRun } from './lib/agent.mjs';
 import {
-  AGENT_HOME, agentText, gatewayFailure, providerSettings,
+  AGENT_HOME, agentText, gatewayFailure, providerSettings, providerKey, fallbackChain,
   restartGateway, saveProvider, startGateway, stopGateway,
   onEngineLine,
 } from './lib/agent-runtime.mjs';
 import { limitsReader, nvidiaWatch, nvidiaRefusal } from './lib/limits.mjs';
 import { loadJobs, saveJobs } from './lib/job-store.mjs';
 import { streamPilot } from './lib/pilot-model.mjs';
+import { topics, route, started as topicStarted, ended as topicEnded, forgotten as topicForgotten } from './lib/topics.mjs';
 
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -328,6 +329,14 @@ function hasActiveJobs() {
   return false;
 }
 
+const liveTopics = () => new Set([...jobs.values()].filter((j) => !j.ended && j.conversationId).map((j) => j.conversationId.slice(6)));
+// Sorting asks NVIDIA only when the owner's choice already runs on it or falls back to it. A local model stays local.
+async function routerKey() {
+  const { provider, model } = await providerSettings().catch(() => ({}));
+  if (provider !== 'nvidia' && !fallbackChain(provider, model).some((x) => x.provider === 'nvidia')) return '';
+  return providerKey('nvidia');
+}
+
 function persistJobs(ending) {
   const newest = [...jobs.values()].slice(-MAX_JOBS);
   const retained = new Set(newest.map((job) => job.id));
@@ -349,6 +358,7 @@ async function finishJob(job) {
   job.pendingApproval = null;
   try {
     await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer });
+    if (job.worker === 'helper' && job.conversationId) await topicEnded(job.conversationId.slice(6), { status: job.status, answer: agentText(job.answer) }).catch(() => {});
     if (job.worker !== 'instinct' && !job.check) {
       await learn({ prompt: ownWords(job.prompt), status: job.status,
         tools: job.steps.filter((s) => s.status === 'done').map((s) => s.name) }).catch(() => {});
@@ -685,10 +695,22 @@ export async function handleRequest(req, res) {
       const job = createJob({ prompt, lang: body.lang, conversationId: conversationKey(body.sessionId), worker: body.worker });
       // Checks and tests ask Robin things the owner never asked; they teach no habit.
       if (body.check === true) job.check = true;
+      else if (job.worker === 'helper' && job.conversationId) {
+        await topicStarted(job.conversationId.slice(6), { asked: String(body.asked || ownWords(prompt)), title: body.title }).catch(() => {});
+      }
       await persistJobs();
       queue.push(job);
       void pumpQueue();
       return json(res, 200, { job: publicJob(job) });
+    }
+
+    // The subjects Robin works on, and where new words belong.
+    if (url.pathname === '/api/topics' && req.method === 'GET') return json(res, 200, { topics: await topics(liveTopics()) });
+    if (req.method === 'DELETE' && url.pathname.startsWith('/api/topics/')) return json(res, 200, { forgotten: await topicForgotten(decodeURIComponent(url.pathname.slice(12))) });
+    if (url.pathname === '/api/route' && req.method === 'POST') {
+      const body = await readBody(req), prompt = String(body.prompt || '').trim();
+      if (!prompt) return json(res, 400, { error: 'Empty request.' });
+      return json(res, 200, await route(prompt, { talk: String(body.talk || ''), chat: String(body.chat || ''), live: liveTopics(), key: await routerKey() }));
     }
 
     const jobMatch = url.pathname.match(/^\/api\/jobs\/([\w-]+)(\/(stream|approve|stop))?$/);

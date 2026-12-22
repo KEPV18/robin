@@ -64,9 +64,9 @@ Hearing, the voice, memory and every desktop action run **on your machine**. Onl
 
 Plain questions never wait for the model. The time and date, "how much storage is left?", "is the laptop hot?", "when is Codex back?", "open WhatsApp", timers, music and small talk are answered on the computer itself in under a second — in English or Arabic, even when the words were misheard a little. Anything that is real work still goes to the model.
 
-## A manager with a team
+## One chat, many jobs at once
 
-Short jobs Robin does itself. Bigger jobs go to **named helpers** that work side by side — up to five at once — each with its own checklist and live terminal on the board. Ask "how is Nova doing?", tell a helper more while it works, or stop it by name. A request with several parts always gets a checklist before any tool runs, so you see the plan before the work.
+You talk to Robin in one place. Inside, every job is a **subject with its own conversation and memory**, up to five side by side, each with its own checklist and live terminal on the board. Robin works out which subject your words belong to: answer one, correct another, start a third, or put two jobs in one message. Subjects survive a restart, so you can pick one up days later. Robin finishes the open steps of his own plan without being asked and offers the next step; anything that sends, changes or deletes still waits for your yes. Ask "what are you working on?" or stop one by what it is about. A request with several parts always gets a checklist before any tool runs, so you see the plan before the work.
 
 ## Dive mode
 
@@ -154,7 +154,7 @@ Your data stays in `~/.local/share/robin` (`ROBIN_DATA`); the agent profile, wit
 
 ```
 voice.py ──► Electron (main.cjs) ──► bridge.js (the board) ──► server.mjs :17170
- Whisper, voiceprint,                 decides: Robin or a helper     job queue, 5 lanes
+ Whisper, voiceprint,                 sorts words into subjects      job queue, 5 lanes
  dictionary, Kokoro                                                    │
                                                                        ▼
                      desktop tools ◄── desktop.sock ◄── robin_workspace ◄── agent engine :8643

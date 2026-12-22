@@ -989,7 +989,7 @@ body:not(:is([data-mode="thinking"], [data-mode="executing"], [data-mode="scanni
 .helper[data-state="done"] { border-color: rgba(52, 211, 153, 0.45); }
 .helper[data-state="error"] { border-color: rgba(248, 113, 113, 0.5); }
 .helper header { display: flex; align-items: center; gap: 9px; padding: 8px 10px 8px 14px; background: #1d1e21; border-bottom: 1px solid rgba(210, 212, 218, 0.1); }
-.helper header b { color: #f3f4f8; font-size: 13.5px; font-weight: 600; }
+.helper header b { color: #f3f4f8; font-size: 13.5px; font-weight: 600; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .helper header span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #aeb0b6; font-size: 12px; }
 .helper header em { flex: none; padding: 1px 9px; border-radius: 999px; background: rgba(226, 228, 234, 0.12); color: #e4e6ec; font: 500 11px/18px var(--font-sans); }
 .helper[data-state="waiting"] header em { background: rgba(251, 191, 36, 0.18); color: #fde68a; }

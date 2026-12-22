@@ -98,13 +98,13 @@
       ||v.split(/\s+/).length<3;
   }
   const polite=/^(?:(?:so|well|okay|ok|and|now|then|hey|hi|please|also|يا|طيب|طب)[, ]+|(?:robin|روبن)[,،. ]+|(?:can|could|would|will) you (?:please |just )?|i(?:'d| would)? (?:just )?(?:like|want|need|wanted|ask(?:ed)?)(?: for)? you to |i(?:'d| would)? (?:just )?ask you to |ممكن |عايزك |عاوزك |لو سمحت )+/i;
-  // A job with something to do or look up goes to a helper. Talk, quick questions and opening things stay with Robin.
+  // A job with something to do or look up becomes a subject of its own. Talk, quick questions and opening things stay with Robin.
   function isWork(text){
     const v=text.trim().replace(/[\n\r]+/g,' ').replace(polite,'').toLowerCase();
     return /^(?:delete|remove|uninstall|install|download|update|upgrade|clean|empty|move|copy|rename|organi[sz]e|create|make|build|write|draft|reply|respond|send|message|text|inform|check|find|search|look (?:up|for|into)|research|compare|summari[sz]e|review|read|analy[sz]e|audit|run|schedule|fix|repair|save|add|change|edit|assign|reassign|fill|get|fetch|collect|prepare|convert|export|upload|translate|test|scan|monitor|finish|handle|do|go (?:to|through)|tell (?!me\b|us\b)\w+)\b/.test(v)
       ||/^(?:[إا]?مسح|[إا]?حذف|شيل|ثبت|نزل|حدث|نضف|فضي|انقل|[إا]نسخ|رتب|[إا]عمل|[إا]كتب|رد|[إا]بعت|بلغ|شوف|راجع|دور|[إا]بحث|قارن|لخص|[إا]قر|حلل|جدول|صلح|[إا]حفظ|ضيف|غير|عدل|جهز|حول|ترجم|جرب|كمل|هات|جيب|[إا]جمع)/.test(v);
   }
-  // Short orders about one message, song or page. Robin does these without a helper whenever nothing else is going on.
+  // Short orders about one message, song or page. Robin does these in the main conversation whenever nothing else is going on.
   function ownHands(text){
     const v=text.trim().replace(/[\n\r]+/g,' ').replace(polite,'').toLowerCase();
     if(v.split(/\s+/).length>60||/\b(?:everyone|everybody|all of them|each of|spreadsheet|sheet|list of|e-?mails?|gmail)\b|كلهم|لكل |الشيت|ميل/.test(v))return false;
@@ -123,13 +123,12 @@
       ||/^(?:خلي|خل|قول|قولي|اطلب من|اسال|اسأل|ابعت|ادي|كلم)\s+(?:ل|لـ)?\s*(?:انستكت|انستينكت|انستنكت|instinct)[،,: ]+([\s\S]+)$/i.exec(v);
     return m&&m[1].trim().length>2?m[1].trim():null;
   }
-  // Questions to the manager about the helpers.
-  function teamIntent(text,names){
-    const v=text.trim().toLowerCase().replace(/[.!?؟،,]+/g,' ').replace(/\s+/g,' ').trim().replace(/^(?:hey |so )?robin /,'');
-    const name=names.find(n=>new RegExp('\\b'+n+'\\b','i').test(v));
-    if(/^(?:stop|cancel|end|وقف|الغي)\b/.test(v)&&(name||/\b(?:all|everyone|everything|the team)\b/.test(v)))return {kind:'stop',name};
-    if(/^(?:what|how|where|is|any|give me|tell me)\b/.test(v)&&(name&&v.split(' ').length<=9||/\b(?:team|helpers|everyone|your agents|the agents)\b/.test(v))||/^(?:how(?: is|'s) it going|any (?:news|updates?)|status(?: report)?|report|وصلتوا لفين|وصلت لفين|الاخبار ايه|الفريق (?:عامل|بيعمل) ايه)$/.test(v))return {kind:'status',name};
-    return name?{kind:'tell',name}:null;
+  // Questions and orders about everything Robin is doing now.
+  function teamIntent(text){
+    const v=text.trim().toLowerCase().replace(/[.!?؟،,]+/g,' ').replace(/\s+/g,' ').trim().replace(/^(?:(?:hey |so )?robin |يا روبن |روبن )/,'');
+    if(/^(?:stop|cancel|end) (?:all|everything|all of (?:it|them)|all (?:the |your )?(?:jobs|tasks|work))(?: now)?$|^(?:وقف|الغي) (?:كل حاج[ةه]|كله|كل المهام|كل الشغل)$/.test(v))return {kind:'stop'};
+    if(/^(?:what are you (?:doing|working on|up to)(?: (?:right )?now)?|what(?:'s| is) (?:running|open|pending|still open|waiting for me)|what do you (?:have|need from me)|how(?: is|'s) (?:it|everything) going|any (?:news|updates?)|status(?: report)?|report|وصلتوا لفين|وصلت لفين|الاخبار ايه|(?:انت )?(?:بتعمل|شغال على|شغال علي) ايه(?: دلوقتي)?|ايه المفتوح|مستني مني ايه)$/.test(v))return {kind:'status'};
+    return null;
   }
   // Simple music orders are answered at once, without a model.
   // playing: a song is on now, so short words such as "pause" or "change it" are about it.
@@ -196,6 +195,9 @@
   function statusIntent(text){
     const t=text.trim().toLowerCase().replace(/[أإآ]/g,'ا').replace(/[.!?؟،,]+/g,' ').replace(/\s+/g,' ').trim()
       .replace(/^(?:(?:hey|hi|يا) )?(?:robin|روبن) /,'').replace(/ (?:يا )?(?:robin|روبن)$/,'');
+    // "Check the disk and find a dentist" holds a second job; answering the first here would lose it.
+    const parts=t.split(/ (?:and(?: then| also)?|then|also|وبعدين|وكمان) /);
+    if(parts.length>1&&parts.some(part=>!statusIntent(part)))return null;
     if(ACTION.test(t)||t.split(' ').length>8)return null;
     const ask=/^(?:(?:what(?:'s| is| isy)?|how(?:'s| is| much| are)?|check|show(?: me)?|tell me|give me|is) )?(?:my |the |our |this )?(?:computer'?s? |laptop'?s? |pc'?s? )?/;
     const kinds=[['disk',/(?:storage|storge|disk|hard drive|drive space|free space|space left|المساح[هة]|التخزين|الهارد|الديسك)/],

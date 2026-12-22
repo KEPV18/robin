@@ -1,4 +1,4 @@
-// Robin's helpers on the board: small orbs that take a job from Robin, stand beside their own window and come back with the report.
+// The subjects Robin works on at the same time: each has a small orb and a window, and the orb comes back to him with the result.
 (() => {
   const $ = (id) => document.getElementById(id);
   const team = $('team'), lines = $('teamLines'), desk = $('desktop');
@@ -49,7 +49,10 @@
       const was = view.task && view.shown;
       view.task = task; view.leaving = false;
       view.win.dataset.state = view.orb.dataset.state = task.state === 'stopped' ? 'stopped' : task.state;
-      same(view.job, task.name); view.job.title = task.name;
+      same(view.name, task.agent);
+      // The first request often is the title; saying it twice helps nobody.
+      const words = task.name === task.agent ? '' : task.name;
+      same(view.job, words); view.job.title = words;
       same(view.state, LABEL[task.state] || task.state);
       view.close.title = task.live ? 'Stop this job' : 'Close';
       view.close.setAttribute('aria-label', view.close.title + ': ' + task.agent);

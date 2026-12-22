@@ -280,7 +280,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   events.job_end();
   receive({text:'Find the latest news about product'});
   await tick();
-  assert.match(audio.at(-1).say,/Nova/,'work goes to a helper, and Robin says who has it');
+  assert.match(audio.at(-1).say,/latest news about product/,'work gets a conversation of its own, and Robin says what he took on');
   assert.equal(audio.at(-1).followUp,false);
   events.job_end();
   controls.find(item=>item.textContent==='Spoken acknowledgements · ON').click();
