@@ -56,6 +56,7 @@ Hearing, the voice, memory and every desktop action run **on your machine**. Onl
 - **Hearing.** Whisper `large-v3-turbo` on your own GPU (about ten times faster than on the CPU), with noise and distance checks.
 - **Only you.** A voiceprint made on your machine checks that the voice is yours before a request is accepted. No audio is stored or sent.
 - **Your words.** A personal dictionary fixes names and terms the recogniser usually mishears.
+- **Turns the computer off for you.** “Shut down in an hour”, “at 23:30”, “cancel the shutdown”. The system keeps the time, a warning shows five minutes before, and only your own words can start it.
 - **Speaking.** Kokoro, a natural local voice, with echo protection, so Robin never hears itself. Talk over it and it stops.
 
 ![Voice settings](docs/screens/voice.jpg)

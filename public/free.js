@@ -44,6 +44,19 @@
     const next = solid || holding ? 'all' : rects(), key = JSON.stringify(next);
     if (key !== sent) { sent = key; void desktop.free('shape', next).catch(() => { sent = ''; }); }
   }
+  // One panel beside Robin instead of bars at every edge: the buttons, the suggestions and the line to write in.
+  let anchor = null;
+  function dock(force) {
+    const o = window.robinOrbAt;
+    if (!on || solid || !o) return;
+    if (!force && anchor && Math.hypot(o.x - anchor.x, o.y - anchor.y) < 70 && anchor.w === innerWidth && anchor.h === innerHeight) return;
+    anchor = { x: o.x, y: o.y, w: innerWidth, h: innerHeight };
+    const wide = 440, gap = 8, away = o.r * 1.35 + 10, put = (name, value) => body.style.setProperty(name, Math.round(value) + 'px');
+    const bar = document.querySelector('.topbar').offsetHeight || 84, low = document.querySelector('.bottom-cluster').offsetHeight || 96, high = bar + gap + low;
+    const x = Math.max(12, Math.min(innerWidth - wide - 12, o.x > innerWidth / 2 ? o.x - away - wide : o.x + away));
+    const y = Math.max(12, Math.min(innerHeight - high - 12, o.y - high / 2));
+    put('--dock-x', x); put('--dock-y', y); put('--dock-low', y + bar + gap); put('--dock-menu', Math.max(12, Math.min(y + 46, innerHeight - 480)));
+  }
   const soon = () => { if (!timer) timer = setTimeout(shape, 30); };
 
   // Taking hold of something: the whole window listens until it is let go, so nothing is cut on the way.
@@ -51,7 +64,7 @@
   for (const name of ['pointerup', 'pointercancel']) addEventListener(name, () => { holding = false; soon(); }, true);
 
   // A click on Robin opens the bars; working in another program puts them away.
-  function bars(open) { body.classList.toggle('free-open', open); window.robinCompanion?.layout(); soon(); }
+  function bars(open = !body.classList.contains('free-open')) { body.classList.toggle('free-open', open); if (open) dock(true); window.robinCompanion?.layout(); soon(); }
   addEventListener('blur', () => { if (on && !$('commandInput').value.trim()) { bars(false); window.robinCompanion?.menu(false); } holding = false; });
   addEventListener('keydown', (e) => { if (on && e.key === 'Escape') bars(false); }, true);
 
@@ -59,7 +72,7 @@
   new MutationObserver(() => { answerAt = performance.now(); }).observe($('transcript'), { childList: true, characterData: true, subtree: true });
   setInterval(() => {
     if (!on || solid || document.hidden) return;
-    soon();
+    dock(); soon();
     const card = $('card-answer');
     if (card.matches(':hover') || body.dataset.mode !== 'idle' || body.classList.contains('free-open')) answerAt = Math.max(answerAt, performance.now() - 10000);
     else if (!card.classList.contains('is-hidden') && performance.now() - answerAt > 30000) card.querySelector('.card-close').click();
@@ -77,17 +90,24 @@
     const view = $('clearBackdrop');
     view.textContent = on ? 'Board view' : 'Free Robin';
     view.title = on ? 'The full board with its background' : 'Robin alone on the desktop, on any screen';
-    $('terminalButton').hidden = !on;
+    $('terminalButton').hidden = $('systemButton').hidden = !on;
+    if (on) $('card-system').classList.toggle('is-hidden', localStorage.getItem('robin.free.system') === 'off');
     window.robinCompanion?.layout();
-    if (on) lines();
+    if (on) { lines(); dock(true); }
     shape();
   }
   $('clearBackdrop').onclick = async () => { bars(false); paint(await desktop.free('mode', on ? 'board' : 'free')); };
   $('terminalButton').onclick = () => void desktop.free('terminal');
+  // Temperatures and usage stay on the screen until the owner closes them; the button brings them back.
+  const system = (show) => { localStorage.setItem('robin.free.system', show ? 'on' : 'off'); $('card-system').classList.toggle('is-hidden', !show); window.robinCompanion?.layout(); soon(); };
+  $('systemButton').onclick = () => system($('card-system').classList.contains('is-hidden'));
+  $('card-system').querySelector('.card-close').addEventListener('click', () => { if (on) system(false); });
   addEventListener('resize', soon);
 
   window.robinFree = {
     get on() { return on && !solid; },
+    // On the desktop, also while a page fills the window: Robin can still be taken to another screen.
+    get desktop() { return on; },
     bars,
     // Let go over another screen: Robin goes there. Gives back its place on that screen.
     async leaveBoard() { if (!on) paint(await desktop.free('mode', 'free')); },

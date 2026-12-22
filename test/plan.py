@@ -15,6 +15,10 @@ assert not r.unplanned('todo_list', 't1', 'b') and not r.unplanned('terminal', '
 assert r.begin('t2', one[0], 'api_server') is None
 assert [r.unplanned('terminal', 't2', str(i)) for i in range(7)] == [False] * 3 + [True, True, False, False]
 assert r.begin('t3', many[0], 'cron') is None and not r.unplanned('terminal', 't3', 'a')
+# An old sign-in failure in the conversation must not stop a new try; without one nothing is added.
+old = [{'role': 'tool', 'content': '{"error": "Google sign-in has expired or was revoked. Do not retry"}'}]
+assert r.begin('t4', one[0], 'api_server', conversation_history=old)['context'] == r.TRY_AGAIN
+assert r.begin('t5', one[0], 'api_server', conversation_history=[{'role': 'user', 'content': 'hello'}, {'role': 'assistant', 'content': None}]) is None
 # The engine is not needed here: only its config reader is asked, and an empty one will do.
 import sys, types
 sys.modules['hermes_cli'] = types.ModuleType('hermes_cli')

@@ -989,6 +989,10 @@ body:not(:is([data-mode="thinking"], [data-mode="executing"], [data-mode="scanni
 .helper[data-state="done"] header em { background: rgba(52, 211, 153, 0.16); color: #86efac; }
 .helper[data-state="error"] header em { background: rgba(248, 113, 113, 0.16); color: #fecaca; }
 .helper header button { padding: 2px 7px; border: 0; border-radius: 7px; background: none; color: #a6a8ad; font-size: 15px; line-height: 1; cursor: pointer; }
+.helper header { cursor: grab; touch-action: none; user-select: none; }
+.helper[hidden], .mini-orb[hidden] { display: none; }
+.helper.placed { position: fixed; z-index: 30; max-width: none; resize: both; overflow: hidden; }
+#team.narrow .helper.placed :is(pre, ol) { display: block; }
 .helper header button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .helper ol { flex: none; max-height: 34%; margin: 0; padding: 8px 14px; overflow: auto; list-style: none; border-bottom: 1px solid rgba(210, 212, 218, 0.08); scrollbar-width: thin; }
 .helper ol:empty { display: none; }
@@ -1082,7 +1086,20 @@ details.result p { white-space: pre-line; overflow-wrap: anywhere; }
 body.free, html:has(body.free) { background: transparent; }
 .free:not(.free-solid) .desktop { background: none; }
 .free:not(.free-solid) .desktop::before, .free .bg-editor, .free:not(.free-solid) :is(#orbCanvas, #musicWaves, .connector-layer, #teamLines) { display: none; }
-.free:not(.free-solid, .free-open) :is(.topbar, .mood-bar, #card-system, #quickChips, #commandBar, .orb-wave, .orb-status-pill) { display: none; }
+.free:not(.free-solid, .free-open) :is(.topbar, #quickChips, #commandBar, .orb-wave, .orb-status-pill), .free:not(.free-solid) :is(.mood-bar, #limitBar, #resetBoard, #orbMenu) { display: none; }
 /* The window is cut close around each part, so a wide shadow would end in a hard line. */
 .free:not(.free-solid) :is(.board-card, .mood-bar, #hologram, #orbMenu, .command-bar) { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
-.free:not(.free-solid) .topbar { border-radius: 0 0 14px 14px; }
+/* Everything a click on Robin brings out is one block beside him. free.js places it. */
+.free:not(.free-solid) .topbar { left: var(--dock-x); top: var(--dock-y); right: auto; width: 440px; height: auto; box-sizing: border-box; flex-wrap: wrap; justify-content: flex-start; gap: 4px; padding: 8px; border: 1px solid var(--border-glass); border-radius: 18px; }
+.free:not(.free-solid) .topbar-group { flex-wrap: wrap; width: 100%; }
+.free:not(.free-solid) .brand-mark { display: none; }
+.free:not(.free-solid) .topbar .top-btn { padding: 0 8px; font-size: 12px; }
+.free:not(.free-solid) #team { z-index: 30; }
+.free:not(.free-solid) #clock { margin-left: auto; padding-right: 6px; }
+.free:not(.free-solid) .bottom-cluster { left: var(--dock-x); top: var(--dock-low); bottom: auto; width: 440px; transform: none; }
+.free:not(.free-solid) .quick-chips { justify-content: flex-start; width: 100%; }
+.free:not(.free-solid) .chip { background: #232427; }
+.free:not(.free-solid) .command-bar { box-sizing: border-box; background: #1f2023; }
+.free:not(.free-solid) #moreMenu { left: var(--dock-x); top: var(--dock-menu); }
+.free:not(.free-solid):has(#hologram:not([hidden])) :is(.topbar, #quickChips, #commandBar) { display: none; }
+.free:not(.free-solid) #hologram { left: var(--dock-x); right: auto; }

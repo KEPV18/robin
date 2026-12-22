@@ -1738,11 +1738,12 @@
     showTeam();
   }
   // Finished and told: nothing is left to look at. Not while Robin still speaks, or the owner's mouse is reading there.
-  function leave(task,wait){
+  // Neither may keep it for ever: a hover can stick when the mouse goes to another program, and a voice can fail.
+  function leave(task,wait,until=Date.now()+wait+45000){
     clearTimeout(task.leaving);
     task.leaving=setTimeout(()=>{
       if(task.live||task.gone)return;
-      if(audioState==='speaking'||window.robinTeam?.reading?.(task.key))return leave(task,2500);
+      if(Date.now()<until&&(audioState==='speaking'||window.robinTeam?.reading?.(task.key)))return leave(task,2500,until);
       dismiss(task.key);
     },wait);
   }
@@ -1781,7 +1782,9 @@
         const line=(state==='done'?/[?؟]\s*$/.test(answer)?'About '+task.agent+'. ':task.worker==='instinct'?'Instinct says: ':'I finished '+task.agent+'. ':'I could not finish '+task.agent+'. ')+answer+(open?' And '+open.agent+' still waits for your answer.':'');
         if(!current)setTranscript(line);
         // A question stays until it is answered, for two minutes at most.
-        report(line,spoken,()=>{if(!task.live)leave(task,/[?؟]\s*$/.test(answer)?120000:state==='done'?6000:20000);});
+        // The window closes even when the words were never said (muted, or another answer came first).
+        if(!task.live)leave(task,/[?؟]\s*$/.test(answer)?180000:60000);
+        report(line,spoken,()=>{if(!task.live&&!task.gone)leave(task,/[?؟]\s*$/.test(answer)?120000:state==='done'?6000:20000);});
       }else if(!task.live)leave(task,3000);
       refreshPanel();
     };

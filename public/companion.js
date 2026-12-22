@@ -116,7 +116,7 @@
   function restPlace(w, h, rs) {
     if (document.body.classList.contains('sky-open')) return { x: w / 2, y: h * .46, free: 0 };
     // With helpers at work Robin stands in the middle, above all of them.
-    if (document.body.classList.contains('team-on')) return { x: w / 2, y: Math.max(170, h * .22), free: .3 };
+    if (document.body.classList.contains('team-on') && !loose()) return { x: w / 2, y: Math.max(170, h * .22), free: .3 };
     const r = near && rs.get(near);
     if (r) {
       const gap = size * at.k * .5 + 70;
@@ -279,6 +279,11 @@
       const dx = e.clientX - from.x, dy = e.clientY - from.y;
       if (!from.moved && Math.hypot(dx, dy) < 6) return;
       from.moved = true;
+      // Over the edge: Robin's window follows the mouse to the other screen while it is still held.
+      if (node === orb && !from.hop && window.robinFree?.desktop && (e.clientX < 0 || e.clientY < 0 || e.clientX >= innerWidth || e.clientY >= innerHeight)) {
+        const held = from; held.hop = true;
+        void window.robinFree.carry(e.screenX, e.screenY).catch(() => null).finally(() => { setTimeout(() => { held.hop = false; }, 120); });
+      }
       node.classList.add('dragging');
       if (node === orb) { at.drag = true; const e0 = loose() ? 60 : 80; at.x = clamp(from.left + dx, e0, area() - e0); at.y = clamp(from.top + dy, loose() ? e0 : 130, innerHeight - (loose() ? e0 : 180)); }
       else {
@@ -314,16 +319,18 @@
   }
   drag(orb, orb, async (e) => {
     at.drag = false; near = null;
-    if (loose()) {
+    if (window.robinFree?.desktop) {
       const there = await window.robinFree.carry(e.screenX, e.screenY).catch(() => null);
       if (there) { at.x = there.x; at.y = there.y; }
+    }
+    if (loose()) {
       freeHome = { x: clamp(at.x / area(), .02, .98), y: clamp(at.y / innerHeight, .04, .96) };
       remember('robin.free.orb', freeHome);
       return wake();
     }
     home = { x: at.x / area(), y: at.y / innerHeight };
     if (area() === innerWidth) remember('robin.board.orb', home);
-  }, () => { if (loose()) window.robinFree.bars(true); menu(); });
+  }, () => { if (loose() && !ui.sleeping()) window.robinFree.bars(); else menu(); });
   $('orbFace').addEventListener('keydown', (e) => { if (['Enter', ' '].includes(e.key)) { e.preventDefault(); e.stopPropagation(); menu(); } });
 
   // ---- The orb's own menu: Robin's modules.

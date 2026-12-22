@@ -84,7 +84,7 @@ fi
 # Keep the small Robin entry point upgradeable independently of the copied engine.
 cp "$app/tools/runtime-entry.py" "$engine/entry.py"
 mkdir -p "$profile/plugins/robin_workspace"
-cp -p "$app"/desktop/robin_workspace/{__init__.py,look_box.py,plugin.yaml} "$profile/plugins/robin_workspace/"
+cp -p "$app"/desktop/robin_workspace/{__init__.py,look_box.py,power.py,plugin.yaml} "$profile/plugins/robin_workspace/"
 mkdir -p "$profile/plugins/model-providers/claude-cli"
 cp -p "$app"/desktop/providers/claude-cli/{__init__.py,client.py,plugin.yaml} "$profile/plugins/model-providers/claude-cli/"
 mkdir -p "$profile/plugins/model-providers/codex-cli"

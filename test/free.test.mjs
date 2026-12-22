@@ -52,6 +52,21 @@ test('Robin goes to a screen by words, by hand and by an order, and remembers it
   assert.deepEqual(sent.at(-1),['freeWalk',{x:300,y:200}]);
 });
 
+test('while a page fills the window, Robin can still be taken to the other screen',()=>{
+  const {robin,calls}=setup();
+  robin.actions.solid(true);
+  assert.equal(robin.actions.carry({x:700,y:500}).number,1);
+  assert.deepEqual(last(calls,'bounds'),lap.workArea);
+});
+
+test('on the desktop the system panel stays, and helper windows can be moved, hidden and always leave',()=>{
+  const read=(f)=>fs.readFileSync(new URL('../public/'+f,import.meta.url),'utf8');
+  const hidden=read('companion.css').split('\n').filter(l=>l.startsWith('.free:not(.free-solid, .free-open)')&&l.includes('display: none')).join();
+  assert.ok(hidden.includes('.topbar'));assert.ok(!hidden.includes('card-system'));
+  assert.match(read('team.js'),/move\(view, head\)/);assert.match(read('team.js'),/Hide\. The work goes on/);
+  assert.match(read('bridge.js'),/Date\.now\(\)<until&&/);
+});
+
 test('Robin steps aside while it clicks or looks, and comes back as it was',async()=>{
   const {robin,calls}=setup();
   robin.actions.shape([[10,10,50,50]]);
