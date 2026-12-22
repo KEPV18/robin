@@ -486,7 +486,7 @@ def register(ctx):
             "link (target=link number from the message; opens it on screen and returns the page text), point (quotes=list of short exact sentences to highlight for the owner), draft (params JSON {body,to?,subject?,new?}; shows a "
             "reply for review), close. Nothing is sent until the owner approves it on screen. "
             "Status panels: action board shows items grouped by status in panels around Robin, no permission needed. params JSON "
-            "{title, groups:[{label, tone: done|active|waiting|problem|neutral, note?, items:[{name, note?}]}]}, up to 8 groups; method close hides them. "
+            "{title, groups:[{label, tone: done|active|waiting|problem|neutral, note?, items:[{name, note?}]}]}, up to 8 groups; method close hides them. Any other plan over days or list by priority is also shown this way, one group per day, without being asked. "
             "Easy Google commands, prefer them over raw methods: target=sheets with method read (rows of a tab), find, set, append or tabs; params JSON "
             "{sheet:link, tab?, where:{Column:value or [values]}, set:{Column:value}, expect:number of rows} (append uses row:{Column:value}); set reads every cell back, "
             "so report a change only when confirmed is true; find takes columns:[names] to keep the answer short, and for people it also matches part of a name or another spelling (answer has similar:true), so search the name as heard, once; a link with gid already names its tab. "

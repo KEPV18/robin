@@ -95,8 +95,14 @@ def show_rows(found, head, only, tab):
             break
         shown.append(item)
     rest = len(found)-len(shown)
+    # When the rows do not fit, the short columns are still counted over every row, so a total is never a guess.
+    totals = {}
+    for place, title in enumerate(head if rest else []):
+        values = [str(row[place]).strip() for _, row in found if place < len(row) and str(row[place]).strip()]
+        if title and 1 < len(set(values)) <= 15 and len(set(values))*3 <= len(values):
+            totals[str(title)] = {v: values.count(v) for v in dict.fromkeys(values)}
     return {'tab': tab, 'matches': len(found), 'rows': shown,
-            **({'notShown': rest, 'note': 'Ask for fewer columns with params.columns.'} if rest else {})}
+            **({'notShown': rest, 'totalsOfAllRows': totals, 'note': 'Counts are in totalsOfAllRows. For the other rows ask for fewer columns with params.columns, or choose rows with where.'} if rest else {})}
 
 
 def liked_music(api, most=500):
