@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('robinDive',{
   takeover:()=>ipc.invoke('diveTakeover'),
   pause:()=>ipc.invoke('divePause'),
   resume:()=>ipc.invoke('diveResume'),
+  drag:(phase,x,y)=>ipc.invoke('diveDrag',{phase,x,y}),
   resize:height=>ipc.invoke('diveResize',height),
   permissionDecision:(id,allow,choice,always)=>ipc.invoke('divePermissionDecision',id,allow,choice,always===true),
   approvalDecision:(id,allow,always)=>ipc.invoke('diveApprovalDecision',id,allow===true,always===true),

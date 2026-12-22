@@ -4,12 +4,43 @@
 
   const $ = id => document.getElementById(id);
   const api = window.robinDive;
-  const mode = new URLSearchParams(location.search).get('mode') === 'bar' ? 'bar' : 'overlay';
+  const mode = new URLSearchParams(location.search).get('mode') || 'overlay';
   const reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
 
-  if (mode === 'overlay') startOverlay();
-  else startBar();
+  if (mode === 'bar') startBar();
+  else if (mode === 'handle') startHandle();
+  else startOverlay();
+
+  /* The spot on top of Robin that the owner can take hold of. The overlay draws the movement. */
+  function startHandle() {
+    document.body.dataset.dive = 'handle';
+    let held = false, frame = 0, last = null;
+    const send = (phase, event) => api?.drag?.(phase, event.screenX, event.screenY)?.catch?.(() => {});
+    addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      held = true;
+      document.body.setPointerCapture(event.pointerId);
+      document.body.dataset.held = 'true';
+      send('start', event);
+    });
+    addEventListener('pointermove', event => {
+      if (!held) return;
+      last = event;
+      frame ||= requestAnimationFrame(() => { frame = 0; if (held && last) send('move', last); });
+    });
+    const release = event => {
+      if (!held) return;
+      held = false;
+      cancelAnimationFrame(frame); frame = 0;
+      delete document.body.dataset.held;
+      // A cancelled hold has no position of its own: let go at the last known one.
+      send('end', event.type === 'pointerup' ? event : last || event);
+      last = null;
+    };
+    addEventListener('pointerup', release);
+    addEventListener('pointercancel', release);
+  }
 
   /* ------------------------------ overlay ------------------------------ */
 
@@ -28,6 +59,7 @@
     let voiceAt = 0;
     let companion = { x: 120, y: 120 };
     let walk = null;
+    let here = true, hereTimer = 0, held = false, bounceAt = 0, stretch = { x: 0, y: 0 };
     let annotations = [];
     let speeches = [];
     let ripples = [];
@@ -487,6 +519,16 @@
       drawSpeech(box);
     }
 
+    // Held, Robin stretches along the pull; let go or landed, it wobbles and settles.
+    function squash(now) {
+      if (reducedMotion) return { x: 1, y: 1 };
+      if (held) return { x: 1.08 + Math.min(.16, Math.abs(stretch.x) / 260), y: 1.08 + Math.min(.16, Math.abs(stretch.y) / 260) };
+      const t = (now - bounceAt) / 1000;
+      if (!bounceAt || t > .8) return { x: 1, y: 1 };
+      const wave = Math.sin(t * 22) * Math.exp(-t * 6) * .2;
+      return { x: 1 + wave, y: 1 - wave };
+    }
+
     function drawNotch(box, now) {
       const width = Math.min(228, Math.max(168, box.width * 0.13));
       const height = 34;
@@ -924,9 +966,13 @@
       for (const a of annotations) drawAnnotation(a);
       drawRipples(now);
       ctx.restore();
-      ctx.save();
-      drawCompanion(now, box);
-      ctx.restore();
+      if (here) {
+        const by = squash(now);
+        ctx.save();
+        ctx.translate(companion.x, companion.y); ctx.scale(by.x, by.y); ctx.translate(-companion.x, -companion.y);
+        drawCompanion(now, box);
+        ctx.restore();
+      }
       ctx.save();
       drawNotch(box, now);
       ctx.restore();
@@ -966,7 +1012,7 @@
       const pilotFast = !!pilotFlight || (pilotRipple && now - pilotRipple.start < 480) || pilotTrail.some(item => now - item.at < 650);
       const pilotSlow = pilotWorking();
       const voiceLoop = !paused && !reducedMotion && (voiceState === 'speaking' || voiceState === 'transcribing' || now - voiceAt < 700);
-      const busy = !paused && (moving || ripplesActive || pilotFast || voiceLoop || pilotSlow);
+      const busy = !paused && (moving || held || now - bounceAt < 800 || ripplesActive || pilotFast || voiceLoop || pilotSlow);
       const idleLoop = !paused && !reducedMotion && !document.hidden;
       const interval = busy ? 16 : 33;
       if (busy || now - lastDraw >= interval) {
@@ -1019,6 +1065,7 @@
         updateGaze(pointer.x, pointer.y, performance.now());
       }
       if (init.companion) companion = { x: Number(init.companion.x) || 0, y: Number(init.companion.y) || 0 };
+      here = init.here !== false;
       if (init.pilot && typeof init.pilot === 'object') {
         pilot = {
           on: init.pilot.on !== false, status: String(init.pilot.status || ''),
@@ -1135,6 +1182,42 @@
           }
           break;
         }
+        case 'here': {
+          clearTimeout(hereTimer);
+          held = false;
+          const still = paused || reducedMotion;
+          const slide = (from, to, ms) => { walk = { from, to, start: performance.now(), end: performance.now() + ms, pauseAt: 0 }; companion = { ...from }; };
+          if (!event.on) {
+            if (event.exit && !still && here) {
+              slide({ ...companion }, event.exit, event.durationMs);
+              hereTimer = setTimeout(() => { here = false; walk = null; speeches = []; draw(performance.now()); }, event.durationMs);
+            } else { here = false; walk = null; speeches = []; }
+          } else {
+            walk = null;
+            if (event.enter && !still) {
+              here = false;
+              hereTimer = setTimeout(() => {
+                here = true;
+                slide(event.enter, event.to, event.durationMs);
+                hereTimer = setTimeout(() => { bounceAt = performance.now(); if (event.say) addSpeech(event.say, 1600); wake(); }, event.durationMs);
+                wake();
+              }, event.delayMs);
+            } else { here = true; companion = { ...event.to }; }
+          }
+          draw(performance.now());
+          if (!still) wake();
+          break;
+        }
+        case 'drag':
+          clearTimeout(hereTimer);
+          here = true; walk = null;
+          stretch = { x: stretch.x * .6 + (event.x - companion.x), y: stretch.y * .6 + (event.y - companion.y) };
+          companion = { x: event.x, y: event.y };
+          if (held && !event.held) { bounceAt = performance.now(); stretch = { x: 0, y: 0 }; }
+          held = !!event.held;
+          draw(performance.now());
+          if (!paused && !reducedMotion) wake();
+          break;
         case 'say':
           if (event.screen && screen && event.screen !== screen.name) return;
           addSpeech(event.text, event.durationMs);
@@ -1404,7 +1487,7 @@
           : 'Stop Robin immediately — you are using the device now';
       }
       if (screens.length) {
-        screenNames.textContent = screens.map(item => item.name).join(' + ');
+        screenNames.textContent = state.on ? `Screen ${state.on.number} · ${state.on.screen}` : screens.map(item => item.name).join(' + ');
         screenNames.title = screens.map(item => item.label || `${item.name} · ${item.width}×${item.height} at ${item.x},${item.y}`).join('\n');
       }
       pauseBtn.textContent = paused ? 'Resume' : 'Pause';

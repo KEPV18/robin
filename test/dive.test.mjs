@@ -4,7 +4,7 @@ import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  DiveSession,resolvePoint,validateSelected,composesLayout,unionBounds,pointInScreen,
+  DiveSession,screenCommand,resolvePoint,validateSelected,composesLayout,unionBounds,pointInScreen,
   findScreenForPoint,sanitizeControlParams,requiresConfirmation,walkDuration,initialPosition,
   screenListFromCapture,
 } from '../desktop/electron/dive.cjs';
@@ -377,7 +377,8 @@ test('Dive pause blocks every screen action until resume; input and approvals ri
   const bar=bars[0],overlay=overlays[0];
   assert.deepEqual(session.pause(),{ok:true,active:true,paused:true,test:false,source:'button',startedAt:session.startedAt,
     screens:[{name:'eDP-1',label:SHOTS[0].label,x:0,y:0,width:1200,height:800}],
-    companion:[{screen:'eDP-1',x:936,y:576,globalX:936,globalY:576}],annotations:0,permission:false,approval:false,shortcut:true,
+    companion:[{screen:'eDP-1',x:936,y:576,globalX:936,globalY:576}],
+    on:{screen:'eDP-1',number:1},allScreens:[{number:1,name:'eDP-1',chosen:true},{number:2,name:'HDMI-A-1',chosen:false}],annotations:0,permission:false,approval:false,shortcut:true,
     pilot:{on:false,status:'',step:0,since:0,took:0}});
   assert.equal(overlay.webContents.sent.filter(([,e])=>e.type==='status').at(-1)[1].paused,true);
   const blocked=[
@@ -758,4 +759,48 @@ test('Dive Pilot turns its indicator off after a quiet idle period',async()=>{
   const lastOverlayPilot=overlays[0].webContents.sent.filter(([,event])=>event.type==='pilot').at(-1)[1];
   assert.equal(lastOverlayPilot.on,false);
   await session.stop('owner');
+});
+
+test('Dive understands a sentence that only moves Robin, and nothing longer',()=>{
+  const want={'Go to screen 2.':2,'Robin, go to screen two':2,'move to the second screen':2,'go to screen to':2,'switch to the other monitor':'other','come here':'here','go to the laptop screen':'laptop',
+    'روح اسكرين ٢':2,'روح اسكرين ١':1,'يا روبن روح على الشاشة التانية':'other','اتنقل لشاشة 1':1,'تعالى هنا':'here'};
+  for(const [text,target] of Object.entries(want))assert.equal(screenCommand(text),target,text);
+  for(const text of ['go to screen 2 and close the browser','open the screen settings','go to gmail','what is on screen 2','روح افتح جوجل','move the window to screen 2','go to the constructor screen'])assert.equal(screenCommand(text),null,text);
+});
+test('Dive goes to another chosen screen without a question, and the bar goes along',async()=>{
+  const {session,permissions,overlays,bars}=await startedSession({selection:[0,1]});
+  assert.equal(session.summary().on.number,1);
+  assert.equal((await session.command('go to screen 2')).number,2);
+  assert.equal(session.summary().on.screen,'HDMI-A-1');
+  assert.ok(bars[0].bounds.x>=1200);assert.ok(session.handle.bounds.x>=1200);
+  assert.equal(permissions.calls.length,1);
+  const here=overlays.map(w=>w.webContents.sent.map(x=>x[1]).filter(e=>e.type==='here').map(e=>e.on));
+  assert.deepEqual(here,[[false],[true]]);
+  assert.equal((await session.tool({method:'go',params:{screen:'other'}})).number,1);
+  assert.match((await session.tool({method:'go',params:{screen:5}})).error,/no such screen/);
+  await session.stop();assert.equal(session.handle,null);
+});
+test('Dive asks before a screen the owner did not choose',async()=>{
+  const no=await startedSession({selection:[0],riskDecisions:[false]});
+  assert.match((await no.session.command('go to screen 2')).error,/did not allow/);
+  assert.equal(no.session.summary().screens.length,1);assert.equal(no.overlays.length,1);
+  const yes=await startedSession({selection:[0],riskDecisions:[true]});
+  assert.equal((await yes.session.command('go to screen 2')).number,2);
+  assert.equal(yes.session.summary().screens.length,2);assert.equal(yes.overlays.length,2);
+  await no.session.stop();await yes.session.stop();
+});
+test('Dive follows the mouse across screens, and asks when it is dropped on one that was not chosen',async()=>{
+  const {session}=await startedSession({selection:[0,1]});
+  const p=session.positions.get('eDP-1');
+  session.drag({phase:'start',x:p.x,y:p.y});
+  session.drag({phase:'move',x:1700,y:300});session.drag({phase:'end',x:1700,y:300});
+  assert.equal(session.at,'HDMI-A-1');assert.deepEqual(session.positions.get('HDMI-A-1'),{x:500,y:300});
+  assert.equal(session.drag({phase:'move',x:1,y:1}),false);
+  await session.stop();
+  const one=await startedSession({selection:[0],riskDecisions:[false]});
+  one.session.drag({phase:'start',x:900,y:500});one.session.drag({phase:'move',x:1700,y:300});
+  assert.equal(one.session.at,'eDP-1');assert.equal(one.permissions.calls.length,1);
+  one.session.drag({phase:'end',x:1700,y:300});await new Promise(setImmediate);
+  assert.equal(one.permissions.calls.length,2);assert.equal(one.session.at,'eDP-1');
+  await one.session.stop();
 });

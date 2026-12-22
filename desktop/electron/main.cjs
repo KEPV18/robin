@@ -226,6 +226,11 @@ function startVoice() {
       }
       if (msg.state === 'command') {
         if(dive?.active) dive.heard(msg.text);
+        const moving=dive?.active?dive.command(msg.text):null;
+        if(moving){
+          moving.then(r=>{if(!r.error&&worker===child)child.stdin.write(JSON.stringify({say:r.already?"I'm already here.":`Screen ${r.number}.`})+'\n');}).catch(()=>{});
+          return;
+        }
         const control=dive?.active?null:navigation(msg.text);
         const audioKey=require('node:crypto').randomUUID();
         if(msg.pcm){
@@ -1479,6 +1484,7 @@ async function start(){
   diveIpc('diveTakeover',()=>dive.stop('takeover'),{bar:true});
   diveIpc('divePause',()=>dive.pause(),{bar:true});
   diveIpc('diveResume',()=>dive.resume(),{bar:true});
+  diveIpc('diveDrag',(event,value)=>dive.isHandleSender(event.sender)&&dive.drag(value));
   diveIpc('diveResize',(_event,height)=>dive.resizeBar(height),{bar:true});
   diveIpc('divePermissionDecision',(_event,id,allow,choice,always)=>permissions.finish(id,allow===true,choice,always===true),{bar:true});
   diveIpc('diveApprovalDecision',(_event,id,allow,always)=>{

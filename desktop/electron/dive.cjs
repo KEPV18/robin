@@ -3,6 +3,7 @@
 const {EventEmitter}=require('node:events');
 const {PilotRunner,IDLE_MS,MOVED_PX}=require('./pilot.cjs');
 
+const HANDLE=84;
 const BAR_WIDTH=720, BAR_MIN=88, BAR_MAX=460, BAR_MARGIN=28;
 const MAX_ANNOTATIONS=50, MAX_TEXT=2000;
 const DEFAULT_COLOR='#7dd3fc';
@@ -181,6 +182,30 @@ function screenListFromCapture(shots,layout){
   }).filter(Boolean);
 }
 
+// "Go to screen 2", "come here", "روح اسكرين ٢": the owner moving Robin, in so many words and nothing else.
+// Returns a screen number, 'other', 'here', 'laptop' or 'external', or null for any other sentence.
+const NUMBER={1:1,one:1,first:1,2:2,two:2,to:2,too:2,second:2,3:3,three:3,third:3,4:4,four:4,fourth:4,
+  'واحد':1,'الاول':1,'الاولي':1,'اول':1,'اتنين':2,'اثنين':2,'تلاته':3,'ثلاثه':3,'التالته':3,'اربعه':4,'الرابعه':4};
+function screenCommand(text){
+  const said=String(text||'').toLowerCase().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[\u064b-\u0652]/g,'')
+    .replace(/[.,!?؟،]/g,' ').replace(/\s+/g,' ').trim()
+    .replace(/^(?:hey |ok |okay )?robin /,'').replace(/^(?:يا )?روبن /,'').replace(/^(?:can|could|would) you /,'').replace(/^please /,'').replace(/^(?:ممكن|لو سمحت) /,'')
+    .replace(/ (?:please|now|robin|يا روبن|روبن|دلوقتي|لو سمحت)$/,'');
+  if(/^(?:come|get|move|hop|jump) (?:over )?here$|^come to me$|^(?:تعالي?|تعاله) (?:هنا|عندي|جنبي)$/.test(said))return 'here';
+  const en=/^(?:go|move|jump|switch|hop|come|fly|walk)(?: over)?(?: back)?(?: to| on| onto)? (?:the |my )?(.+)$/.exec(said);
+  const ar=/^(?:روح|اطلع|انزل|انقل|اتنقل|اتحرك|تعالي?|امشي|ارجع|نط)(?: (?:علي|الي|في|ع|ل))? ?(.+)$/.exec(said);
+  const place=(en||ar)?.[1];
+  if(!place)return null;
+  const S='(?:screen|monitor|display)',A='(?:ل|ع)?(?:ال)?(?:اسكرينه?|سكرينه?|شاشه)';
+  let m=new RegExp(`^${S} (?:number )?(\\w+)$|^(\\w+) ${S}$|^${A} (?:رقم )?(\\S+)$`).exec(place);
+  if(!m)return null;
+  const word=m[1]||m[2]||m[3];
+  if(/^(?:other|next|التانيه|الثانيه|تانيه)$/.test(word))return 'other';
+  if(/^(?:laptop|main|اللاب|اللابتوب|لابتوب)$/.test(word))return 'laptop';
+  if(/^(?:external|big|الخارجيه|الكبيره)$/.test(word))return 'external';
+  return Object.hasOwn(NUMBER,word)?NUMBER[word]:null;
+}
+
 function validRect(s){return finite(s.x)&&finite(s.y)&&finite(s.width)&&finite(s.height)&&s.width>0&&s.height>0;}
 
 
@@ -213,6 +238,10 @@ class DiveSession {
     this.source='';
     this.startedAt=0;
     this.selected=[];
+    this.screens=[];
+    this.at='';
+    this.handle=null;
+    this.dragging=null;
     this.layout=null;
     this.overlays=new Map();
     this.bar=null;
@@ -245,6 +274,138 @@ class DiveSession {
     this.pilotWindow='';
     this.pointerTimer=null;
     this.pointerLast=null;
+  }
+
+  // The handle takes real clicks, so it steps aside while Robin itself uses the mouse.
+  async control(payload){
+    const on=this.handle&&!this.handle.isDestroyed?.()&&!this.dragging;
+    if(on){try{this.handle.setIgnoreMouseEvents(true);}catch{}await this.delay(50);}
+    try{return await this.runControl(payload);}
+    finally{if(on)try{if(!this.handle?.isDestroyed?.())this.handle?.setIgnoreMouseEvents(false);}catch{}}
+  }
+
+  number(screen){return this.screens.findIndex(s=>s.name===screen?.name)+1;}
+  current(){return this.selected.find(s=>s.name===this.at)||this.selected[0]||null;}
+
+  // Which of the owner's screens is meant: a number, a name, other, here, laptop or external.
+  whichScreen(target){
+    const want=String(target??'').trim(),low=want.toLowerCase(),here=this.current();
+    const inside=s=>/^(?:edp|lvds|dsi)/i.test(s.name);
+    if(low==='here'){let p=null;try{p=this.getCursorPoint?.();}catch{}return p&&finite(p.x)&&finite(p.y)?findScreenForPoint(this.screens,p.x,p.y):null;}
+    if(low==='other'||low==='next')return this.screens.length>1?this.screens[this.number(here)%this.screens.length]:null;
+    if(low==='laptop')return this.screens.find(inside)||null;
+    if(low==='external')return this.screens.find(s=>!inside(s))||null;
+    if(/^\d+$/.test(low))return this.screens[Number(low)-1]||null;
+    return this.screens.find(s=>s.name.toLowerCase()===low)||null;
+  }
+
+  async go(target,params={}){
+    if(!this.active)return {error:'Dive mode is not active. Ask the owner to start Dive first.'};
+    const screen=this.whichScreen(target);
+    if(!screen)return {error:`There is no such screen. Screens: ${this.screens.map((s,i)=>`${i+1} = ${s.name}`).join(', ')}.`};
+    const number=this.number(screen);
+    if(!this.selected.some(s=>s.name===screen.name)){
+      // The owner ticked the screens at the start. Another one is theirs to add, never Robin's.
+      const client=new EventEmitter();client.destroyed=false;
+      let yes=false;
+      try{yes=await this.permissions.ask({title:`Let Robin use screen ${number} too?`,detail:screen.label,
+        explanation:'You did not choose this screen when Dive started. If you allow it, Robin can see and control it until Dive stops.',confirm:'Allow this screen'},client,null);}catch{yes=false;}
+      if(!yes||!this.active)return {error:`Robin stayed where it was. The owner did not allow screen ${number}.`};
+      if(!this.selected.some(s=>s.name===screen.name)){
+        this.selected=this.screens.filter(s=>s.name===screen.name||this.selected.includes(s));
+        this.positions.set(screen.name,initialPosition(screen));
+        await this.createOverlays([screen]);
+        if(!this.active){this.closeDiveWindows();return {error:'Dive was stopped.'};}
+      }
+    }
+    const from=this.current();
+    if(from.name===screen.name){this.placeHandle();return {ok:true,screen:screen.name,number,already:true};}
+    const old=this.positions.get(from.name)||initialPosition(from);
+    let to=this.positions.get(screen.name)||initialPosition(screen);
+    if(finite(params.x)&&finite(params.y))to={x:clamp(params.x,0,screen.width-1),y:clamp(params.y,0,screen.height-1)};
+    // Out through the edge that faces the other screen, and in through the matching one.
+    const right=screen.x>=from.x+from.width,left=screen.x+screen.width<=from.x,down=screen.y>=from.y+from.height;
+    const exit=right?{x:from.width+70,y:old.y}:left?{x:-70,y:old.y}:{x:old.x,y:down?from.height+90:-90};
+    const enter=right?{x:-70,y:to.y}:left?{x:screen.width+70,y:to.y}:{x:to.x,y:down?-90:screen.height+90};
+    this.at=screen.name;this.positions.set(screen.name,to);
+    this.sendToOverlays({type:'here',on:false,exit,durationMs:380},from.name);
+    this.sendToOverlays({type:'here',on:true,enter,to,delayMs:300,durationMs:560,say:params.quiet?'':`Screen ${number}`},screen.name);
+    this.settle();
+    return {ok:true,screen:screen.name,number,x:to.x,y:to.y};
+  }
+
+  // A sentence that only moves Robin is done here at once, without a model.
+  command(text){
+    if(!this.active)return null;
+    const target=screenCommand(text);
+    return target===null||!this.whichScreen(target)?null:this.go(target);
+  }
+
+  settle(){this.resizeBar(this.barHeight);this.placeHandle();this.notify();}
+
+  placeHandle(){
+    const win=this.handle,screen=this.current();
+    if(!win||win.isDestroyed?.()||!screen||this.dragging)return;
+    const p=this.positions.get(screen.name)||initialPosition(screen);
+    try{win.setBounds({x:Math.round(screen.x+p.x-HANDLE/2),y:Math.round(screen.y+p.y-HANDLE/2),width:HANDLE,height:HANDLE});}catch{}
+  }
+
+  // A small unseen window on top of Robin, so the owner can take hold of it. The rest of the overlay stays click-through.
+  async createHandle(){
+    const win=new this.BrowserWindow({
+      width:HANDLE,height:HANDLE,frame:false,transparent:true,backgroundColor:'#00000000',hasShadow:false,resizable:false,movable:false,
+      minimizable:false,maximizable:false,fullscreenable:false,skipTaskbar:true,focusable:false,acceptFirstMouse:true,alwaysOnTop:true,show:false,
+      title:'Robin Dive Handle',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,preload:this.preload},
+    });
+    this.handle=win;
+    const wc=win.webContents;
+    try{wc?.setWindowOpenHandler?.(()=>({action:'deny'}));}catch{}
+    try{wc?.on?.('will-navigate',e=>e.preventDefault?.());}catch{}
+    try{win.setAlwaysOnTop(true,'screen-saver');}catch{}
+    try{win.setVisibleOnAllWorkspaces?.(true,{visibleOnFullScreen:true});}catch{}
+    win.on?.('closed',()=>{if(this.handle===win)this.handle=null;});
+    this.placeHandle();
+    try{await Promise.resolve(win.loadURL(this.home+'dive.html?mode=handle'));}catch{}
+    if(this.active&&!win.isDestroyed?.()){this.placeHandle();try{win.showInactive?.();}catch{}}
+  }
+
+  isHandleSender(sender){return !!this.handle&&!this.handle.isDestroyed?.()&&this.handle.webContents===sender;}
+
+  drag(event={}){
+    if(!this.active)return false;
+    const x=Number(event?.x),y=Number(event?.y),phase=event?.phase;
+    if(!finite(x)||!finite(y))return false;
+    if(phase==='start'){
+      const s=this.current(),p=this.positions.get(s.name)||initialPosition(s);
+      this.dragging={dx:s.x+p.x-x,dy:s.y+p.y-y,moved:false,wanted:''};
+      return true;
+    }
+    const d=this.dragging;
+    if(!d)return false;
+    if(phase==='move'||phase==='end'){
+      const gx=x+d.dx,gy=y+d.dy;
+      const over=findScreenForPoint(this.screens,x,y);
+      const allowed=over&&this.selected.some(s=>s.name===over.name);
+      const screen=allowed?over:this.current();
+      d.wanted=over&&!allowed?over.name:'';
+      if(phase==='move'||d.moved){
+        d.moved=true;
+        const to={x:clamp(Math.round(gx-screen.x),20,screen.width-20),y:clamp(Math.round(gy-screen.y),20,screen.height-20)};
+        if(screen.name!==this.at){
+          this.sendToOverlays({type:'here',on:false},this.at);
+          this.at=screen.name;
+          this.sendToOverlays({type:'here',on:true,to},screen.name);
+        }
+        this.positions.set(screen.name,to);
+        this.sendToOverlays({type:'drag',held:phase==='move',...to},screen.name);
+      }
+    }
+    if(phase!=='move'){
+      this.dragging=null;
+      this.settle();
+      if(d.wanted)void this.go(d.wanted);
+    }
+    return true;
   }
 
   pilotSummary(){
@@ -361,7 +522,7 @@ class DiveSession {
     }
     const safe=sanitizeControlParams(params);
     let result;
-    try{result=await Promise.resolve(this.runControl({method,target:'',params:safe}));}
+    try{result=await this.control({method,target:'',params:safe});}
     catch(error){return {error:'Control failed: '+String(error?.message||error||'unknown error').slice(0,200)};}
     if(!result||typeof result!=='object')return {error:'Control failed without a result.'};
     return result;
@@ -543,7 +704,10 @@ class DiveSession {
     });
     return {
       active:this.active,paused:this.paused,test:this.testMode,source:this.source,startedAt:this.startedAt,
-      screens:selected,companion,annotations:this.annotations.length,
+      screens:selected,companion,
+      on:this.active&&this.current()?{screen:this.current().name,number:this.number(this.current())}:null,
+      allScreens:this.screens.map((s,i)=>({number:i+1,name:s.name,chosen:this.selected.includes(s)})),
+      annotations:this.annotations.length,
       permission:!!this.permissionRequest,approval:!!this.approvalRequest,
       shortcut:this.shortcutRegistered,pilot:this.pilotSummary(),
     };
@@ -579,7 +743,7 @@ class DiveSession {
   }
 
   isDiveSender(sender){
-    if(this.isBarSender(sender))return true;
+    if(this.isBarSender(sender)||this.isHandleSender(sender))return true;
     for(const win of this.overlays.values())if(win?.webContents===sender)return true;
     return false;
   }
@@ -592,6 +756,7 @@ class DiveSession {
         pilot:this.pilotSummary(),pilotLog:this.pilotLog.slice(-20),
       };
     }
+    if(this.isHandleSender(sender))return {kind:'handle'};
     for(const [name,win] of this.overlays){
       if(win?.webContents!==sender)continue;
       const screen=this.selected.find(s=>s.name===name);
@@ -609,6 +774,7 @@ class DiveSession {
         pilot:this.pilotSummary(),
         pilotCursor:this.pilotCursor?{...this.pilotCursor}:null,
         companion:pos,
+        here:name===this.at,
         annotations:this.annotations.filter(a=>a.screen===name).map(a=>({...a})),
         speech,
       };
@@ -641,6 +807,9 @@ class DiveSession {
     if(!indexes.length)return {cancelled:true};
     const chosen=indexes.map(i=>screens[i]);
     this.selected=chosen;
+    this.screens=screens;
+    this.at=chosen[0].name;
+    this.dragging=null;
     this.layout=layout;
     this.source=source;
     this.testMode=testMode;
@@ -675,6 +844,7 @@ class DiveSession {
     try{
       try{main.hide?.();}catch{}
       await Promise.all([this.createOverlays(chosen),this.createBar(chosen)]);
+      await this.createHandle();
       this.registerShortcut();
     }catch(error){
       this.active=false;
@@ -789,6 +959,8 @@ class DiveSession {
       try{if(!win.isDestroyed?.())win.destroy?.();}catch{}
     }
     this.overlays.clear();
+    try{if(this.handle&&!this.handle.isDestroyed?.())this.handle.destroy?.();}catch{}
+    this.handle=null;this.dragging=null;
     if(this.bar){
       try{if(!this.bar.isDestroyed?.())this.bar.destroy?.();}catch{}
     }
@@ -824,7 +996,7 @@ class DiveSession {
     this.pilotRun=false;this.pilotRunner=null;this.pilotAbort=null;
     this.pilotStoppedReason='';
     this.pilotWindow='';
-    this.selected=[];
+    this.selected=[];this.screens=[];this.at='';
     this.positions=new Map();
     this.layout=null;
     try{this.permissions?.clear?.();}catch{}
@@ -881,6 +1053,7 @@ class DiveSession {
     const value=String(text??'').replace(/\r/g,'').trim().slice(0,MAX_TEXT);
     if(!value)return {error:'Type an instruction first.'};
     this.heard(value);
+    if(this.command(value))return {ok:true,moved:true};
     try{this.sendMain('diveInput',{text:value});}catch{}
     return {ok:true};
   }
@@ -943,7 +1116,7 @@ class DiveSession {
 
   resizeBar(height){
     if(!this.bar||this.bar.isDestroyed?.()||!this.selected.length)return false;
-    const anchor=this.selected[0];
+    const anchor=this.current();
     const width=Math.min(BAR_WIDTH,Math.max(360,anchor.width-24));
     const h=Math.round(clamp(asNumber(height)??BAR_MIN,BAR_MIN,BAR_MAX));
     this.barHeight=h;
@@ -980,12 +1153,14 @@ class DiveSession {
     const barWasFocused=!!this.bar&&!this.bar.isDestroyed?.()&&this.bar.isFocused?.()===true;
     for(const win of this.overlays.values()){try{win.hide?.();}catch{}}
     try{this.bar?.hide?.();}catch{}
+    try{this.handle?.hide?.();}catch{}
     await this.delay(140);
     try{
       return await fn();
     }finally{
       if(this.active&&!this.paused){
         for(const win of this.overlays.values()){try{if(!win.isDestroyed?.())win.showInactive?.();}catch{}}
+        try{if(this.handle&&!this.handle.isDestroyed?.())this.handle.showInactive?.();}catch{}
         try{
           if(this.bar&&!this.bar.isDestroyed?.()){
             if(barWasFocused){this.bar.show();this.bar.focus?.();}
@@ -1115,7 +1290,7 @@ class DiveSession {
     }
     const safe=sanitizeControlParams(params);
     let result;
-    try{result=await Promise.resolve(this.runControl({method,target:'',params:safe}));}
+    try{result=await this.control({method,target:'',params:safe});}
     catch(error){return {error:'Control failed: '+String(error?.message||error||'unknown error').slice(0,200)};}
     if(!result||typeof result!=='object')return {error:'Control failed without a result.'};
     if(result.error)return result;
@@ -1165,6 +1340,10 @@ class DiveSession {
     const point=resolvePoint(p,this.selected);
     if(point.error)return {error:point.error};
     const screen=point.screen;
+    if(screen.name!==this.at)return this.go(screen.name,{x:point.localX,y:point.localY,quiet:true}).then(r=>{
+      if(!r.error&&typeof p.say==='string'&&p.say.trim())this.say({text:p.say,durationMs:p.speechMs});
+      return r.error?r:{...r,globalX:point.globalX,globalY:point.globalY};
+    });
     const from=this.positions.get(screen.name)||initialPosition(screen);
     const to={x:point.localX,y:point.localY};
     const durationMs=walkDuration(from,to,p.durationMs);
@@ -1175,6 +1354,7 @@ class DiveSession {
       type:'walk',screen:screen.name,from,to,durationMs,paused:false,
       ...(speech?{speech:{text:speech.text,durationMs:speech.durationMs}}:{}),
     },screen.name);
+    this.placeHandle();
     this.notify();
     return {ok:true,screen:screen.name,x:to.x,y:to.y,globalX:point.globalX,globalY:point.globalY,durationMs,...(speech?{said:speech.text}:{})};
   }
@@ -1190,6 +1370,8 @@ class DiveSession {
       screen=this.selected.find(s=>s.name===String(p.screen).trim());
       if(!screen)return {error:`Screen ${p.screen} is not selected for Dive.`};
     }
+    // Robin is on one screen at a time, so it goes to the screen it talks on.
+    if(screen&&screen.name!==this.at)void this.go(screen.name,{quiet:true});
     const speech=this.addSpeech(screen,text,p.durationMs);
     this.sendToOverlays({type:'say',screen:screen?screen.name:null,text:speech.text,durationMs:speech.durationMs},screen?screen.name:null);
     return {ok:true,shown:true,...(screen?{screen:screen.name}:{}),text:speech.text};
@@ -1265,6 +1447,7 @@ class DiveSession {
         const target=params.target==null?'':String(params.target);
         return this.act({method:inner,target,params:innerParams},client);
       }
+      case 'go':return this.go(params.screen??req.target);
       case 'walk':return this.walk(params);
       case 'say':return this.say(params);
       case 'annotate':return this.annotate(params);
@@ -1274,13 +1457,13 @@ class DiveSession {
       case 'stop':
         if(!this.active)return {ok:true,alreadyStopped:true};
         return this.stop('assistant',{show:true});
-      default:return {error:'Dive method must be status, observe, act, walk, say, annotate, clear, pause, resume or stop.'};
+      default:return {error:'Dive method must be status, observe, act, go, walk, say, annotate, clear, pause, resume or stop.'};
     }
   }
 }
 
 module.exports={
-  DiveSession,unionBounds,pointInScreen,findScreenForPoint,composesLayout,validateSelected,
+  DiveSession,screenCommand,unionBounds,pointInScreen,findScreenForPoint,composesLayout,validateSelected,
   resolvePoint,sanitizeControlParams,requiresConfirmation,actionDetail,walkDuration,
   initialPosition,screenListFromCapture,validRect,BAR_WIDTH,BAR_MIN,BAR_MAX,BAR_MARGIN,
 };

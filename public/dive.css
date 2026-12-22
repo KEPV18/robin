@@ -372,3 +372,7 @@ button.takeover:hover:not(:disabled) {
   .dive-pilot[data-mood="busy"] .pilot-reticle { animation: none; }
   body[data-idle="true"] #diveBar[data-collapsed="true"] { transform: none; }
 }
+
+/* The unseen spot over Robin: hold it to carry Robin to another place or screen. */
+body[data-dive="handle"] { width: 100vw; height: 100vh; border-radius: 50%; background: rgba(255,255,255,.004); cursor: grab; touch-action: none; user-select: none; }
+body[data-dive="handle"][data-held] { cursor: grabbing; }
