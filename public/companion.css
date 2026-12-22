@@ -772,7 +772,7 @@ button, input, textarea, select { font-family: inherit; }
 .desktop :is(#transcript, #heard, #replyPreview, #issueText, .bg-code) { user-select: text; }
 
 /* Live activity behind everything */
-.bg-editor { inset: 66px 48px 150px; background: rgba(17, 18, 20, 0.6); }
+.bg-editor { inset: 58px 48px 150px; background: rgba(17, 18, 20, 0.6); }
 .desktop.clear-bg .bg-editor { pointer-events: auto; background: rgba(25, 25, 26, 0.82); z-index: 2; }
 .bg-sidebar { overflow: hidden; }
 .bg-sidebar button { display: block; width: 100%; padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: #808185; font: inherit; line-height: 1.5; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
@@ -798,7 +798,7 @@ button, input, textarea, select { font-family: inherit; }
 #moreMenu { position: fixed; top: 50px; left: 18px; z-index: 62; }
 
 /* Cards */
-.board-card { left: 60px; top: 90px; display: flex; flex-direction: column; max-height: calc(100vh - 210px); }
+.board-card { left: 60px; top: 90px; display: flex; flex-direction: column; max-height: calc(100vh - 222px); }
 .board-card .card-body { min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: #4e4f51 transparent; }
 .icon-badge svg, .mic-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .mic-btn svg { width: 17px; height: 17px; }
@@ -1037,3 +1037,44 @@ body.orb-look-atoms .orb-atoms { display: block; }
 body.orb-look-atoms .orb-sphere { background: transparent; box-shadow: none; }
 body.orb-look-atoms :is(.orb-halo, .orb-ring-svg) { display: none; }
 body.orb-look-atoms .orb-anchor[data-mood="sleep"] .eye { opacity: 0.55; }
+
+/* ---- One quiet system for the top bar, the states and the panels ---- */
+/* Top bar: a button is plain text until the pointer reaches it; only a state worth seeing keeps a colour. */
+.topbar { padding: 0 16px; background: rgba(23, 24, 27, 0.94); }
+.topbar-group { gap: 4px; }
+.top-btn { height: 28px; padding: 0 11px; border-color: transparent; border-radius: 9px; background: none; font-size: 12.5px; color: #b6bac3; }
+.top-btn:is(:hover, [aria-expanded="true"]) { border-color: transparent; background: rgba(226, 230, 238, 0.11); color: #fff; }
+.top-btn[aria-pressed="true"]:not(#micToggle, #soundToggle) { background: rgba(226, 230, 238, 0.16); color: #fff; }
+#micToggle[aria-pressed="true"] { border-color: transparent; background: rgba(52, 211, 153, 0.12); }
+#micToggle[aria-pressed="false"] { border-color: transparent; }
+.status-pill { height: 28px; padding: 0 12px; font-size: 12.5px; }
+.brand-mark { font-size: 13.5px; margin-right: 10px; }
+.model-badge { margin-right: 6px; }
+#clock { margin-left: 8px; font-size: 12.5px; }
+
+/* Robin's states: one rail, and the live one is lit */
+.mood-bar { gap: 2px; padding: 4px; border: 1px solid var(--border-glass); border-radius: 14px; background: rgba(33, 35, 39, 0.94); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.32); }
+.mood-btn { display: flex; align-items: center; gap: 9px; padding: 7px 14px 7px 11px; border: 0; background: none; font-size: 12.5px; }
+.mood-btn::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: #5d616b; }
+.mood-btn:hover { background: rgba(226, 230, 238, 0.08); }
+.mood-btn.active { background: rgba(226, 230, 238, 0.15); }
+.mood-btn.active::before { background: var(--mood, #f1f3f7); box-shadow: 0 0 8px var(--mood, #f1f3f7); }
+
+/* A panel hangs from the top bar and ends above the command bar, so nothing is drawn over it */
+body #hologram { top: 58px; transform: none; max-height: calc(100vh - 212px); padding: 0 18px 18px; animation-name: panel-in; }
+body.has-sites:not(.split-view, .mail-view) #hologram { top: 104px; max-height: calc(100vh - 258px); }
+@keyframes panel-in { from { opacity: 0; translate: 0 -8px; } }
+#hologram header { position: sticky; top: 0; z-index: 3; margin: 0 -18px 14px; padding: 16px 18px 13px; background: #1c1c1e; }
+#hologram .eyebrow { margin-bottom: 3px; font: 500 11.5px var(--font-sans); letter-spacing: 0; text-transform: lowercase; color: #9ea3ad; }
+#hologram .eyebrow::first-letter { text-transform: uppercase; }
+#panelTitle { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+#panelContent .eyebrow { margin: 0; }
+#hologram :is(.tagline, #panelContent .eyebrow) { font: 600 12.5px/1.4 var(--font-sans); letter-spacing: 0; color: #e3e6ec; }
+#hologram :is(.tagline, #panelContent .eyebrow):not(:first-child) { margin-top: 13px; }
+#hologram p { font-size: 13px; line-height: 1.55; }
+#hologram :is(.metricbox small, .timeline small) { font: 500 11.5px var(--font-sans); letter-spacing: 0; color: #a6abb4; }
+#hologram .metricbox strong { font: 600 24px var(--font-sans); font-variant-numeric: tabular-nums; }
+#hologram .metricbox { border-radius: 12px; }
+#hologram :is(input:not([type=checkbox], [type=radio], [type=range]), textarea) { border-radius: 10px; }
+#panelContent > button.primary:not([aria-pressed]) { background: var(--silver); border-color: transparent; color: #17181b; font-weight: 600; text-align: center; }
+#panelContent > button.primary:not([aria-pressed])::after { content: none; }

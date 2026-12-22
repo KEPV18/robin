@@ -65,9 +65,9 @@
     const show=$('microAlert'),now=show?.matches('.show,.visible')?show.textContent.trim():'';
     if(now&&now!==toast)toasts++;
     toast=now;
-    let chatId='';try{chatId=localStorage.getItem('robin.conversation')||'';}catch{}
+    let chatId='',look='atoms';try{chatId=localStorage.getItem('robin.conversation')||'';if(/classic/.test(localStorage.getItem('robin.board.look')||''))look='classic';}catch{}
     const stop=$('quietNow'),panel=$('hologram'),song=$('musicTitle');
-    return {mode:document.body.dataset.mode||'idle',mood:$('orb')?.dataset.mood||'idle',status:text('wakeBadge'),
+    return {mode:document.body.dataset.mode||'idle',mood:$('orb')?.dataset.mood||'idle',look,status:text('wakeBadge'),
       model:document.querySelector('#modelBadge .model-name')?.textContent||'',online:$('modelBadge')?.dataset.state==='online',
       mic:$('micToggle')?.getAttribute('aria-pressed')!=='false',sound:$('soundToggle')?.getAttribute('aria-pressed')!=='false',
       chat:text('currentChatName'),chatId,unread:$('moreButton')?.dataset.unread||'',

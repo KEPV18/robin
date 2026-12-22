@@ -47,6 +47,7 @@ function go(id){
   if(id!=='screen'){whole=false;$('none').hidden=!!state.site;}
   tab=id;document.activeElement?.blur?.();
   if(id==='screen'){place();wakeLook();}
+  drift();
 }
 
 // ---- parts of Robin's window: kept in step with the laptop without drawing them anew
@@ -116,6 +117,7 @@ function paint(name){
   if(name==='music'){slot('musicWords');slot('musicList');}
   if(name==='log'){const log=document.querySelector('[data-id=logLines]');if(log)log.scrollTop=log.scrollHeight;}
   if(name==='dialog'||name==='mail')sheets();
+  home();
   if(name==='plan'||name==='team')$('calm').hidden=!!document.querySelector('#work [data-part=plan] li,#work [data-part=team] article');
   if(follow)latest();
 }
@@ -215,11 +217,12 @@ function converse(fresh=true){
   for(const m of mine)want.set('m'+m.at,bubble('m'+m.at,'user',m.text,true));
   if(state.said&&!has(state.said,'assistant'))want.set('said',bubble('said','assistant',state.said,fresh));
   else if(/thinking|executing|scanning/.test(state.mode)||mine.length)want.set('dots',made('dots',()=>{const d=el('div','','dots');d.append(el('i'),el('i'),el('i'));return d;}));
-  if(!want.size)want.set('hi',made('hi',()=>el('div','Say something, or write to me.','when')));
+  if(!want.size)want.set('hi',made('hi',()=>el('div','Say something, or write to me.','when hi')));
   let i=0;
   for(const n of want.values()){if(lines.children[i]!==n)lines.insertBefore(n,lines.children[i]||null);i++;}
   while(lines.children.length>i)lines.lastChild.remove();
   for(const id of drawn.keys())if(!want.has(id))drawn.delete(id);
+  home();
   if(follow)latest();
 }
 let reading=false;
@@ -263,9 +266,9 @@ $('mini').onclick=e=>{if(e.target.closest('span'))press('musicPlay');else go('mu
 
 // ---- control
 $('rows').append(...[
-  ['voice','mic','Voice and microphone','Your voice, strictness, spoken replies, saved names'],['models','model','Model','Which model answers, and what is left of each plan'],
-  ['security','lock','Accounts and permissions','Google, GitHub and what Robin may do alone'],['activity','bell','Notifications','Messages, calendar and scheduled tasks'],
-  ['sessions','past','Chats','Open, rename, pin or delete a conversation'],['quick','clock','To do and timers','Tasks of your own and countdowns'],
+  ['voice','mic','Voice and microphone','Your voice and spoken replies'],['models','model','Model','Which one answers, and its limits'],
+  ['security','lock','Accounts and permissions','Google, GitHub and what needs you'],['activity','bell','Notifications','Messages and scheduled tasks'],
+  ['sessions','past','Chats','Open, rename, pin or delete'],['quick','clock','To do and timers','Tasks of your own and countdowns'],
   ['memory','brain','Memory','What Robin remembers about you'],['usage','chart','Token usage','What each conversation used'],['capabilities','info','What Robin can do','Abilities and limits']
 ].map(([name,icon,title,about])=>{
   const b=el('button');b.dataset.panel=name;b.setAttribute('aria-label',title);
@@ -275,6 +278,29 @@ $('rows').append(...[
 }));
 const board=el('button');board.innerHTML='<svg class="i"><use href="#i-canvas"/></svg><div>Canvas<small>Your conversations as a map</small></div>';
 board.onclick=()=>{press('boardLaunch');go('screen');};$('rows').append(board);
+
+// ---- the atom cloud, the same one as on the laptop. The solid ball stays where it cannot be drawn.
+let cloud=null,cloudAt=-1e9;
+function drift(){
+  const wanted=state.look!=='classic',seen=wanted&&!off&&!document.hidden&&tab==='chat';
+  if(seen&&!cloud&&performance.now()-cloudAt>5000){
+    cloudAt=performance.now();
+    try{cloud=window.RobinAtomCloud?.mount($('cloud'),{size:200,maxPx:600,grains:30000,fps:30})||null;}catch{cloud=null;}
+    // iOS takes the drawing away from an app in the background: a new canvas is made on the way back.
+    if(cloud)$('cloud').addEventListener('robin-orb-lost',e=>{cloud=null;const fresh=e.target.cloneNode();e.target.replaceWith(fresh);$('orb').classList.remove('cloud');setTimeout(drift,300);},{once:true});
+  }
+  $('orb').classList.toggle('cloud',wanted&&!!cloud);
+  if(!cloud)return;
+  cloud.mood(state.mood==='sleep'?'sleep':state.mode||'idle');
+  cloud.quiet(!state.mode||state.mode==='idle');
+  if(seen)cloud.start();else cloud.stop();
+}
+// Nothing said and nothing waiting: Robin stands in the middle of the screen.
+function home(){
+  const empty=lines.children.length<2&&!!lines.querySelector('.hi')&&!document.querySelector('#now .mirror:not(:empty)');
+  if(empty){const hour=new Date().getHours();$('greet').textContent=hour<5?'Good night':hour<12?'Good morning':hour<18?'Good afternoon':'Good evening';}
+  app.classList.toggle('home',empty);
+}
 
 // ---- what Robin is doing
 const MOOD={idle:'#e2e4ea',listening:'#f4f6fa',thinking:'#c4c6cb',speaking:'#dfe6f2',happy:'#34d399',alert:'#fbbf24',sleep:'#717275'};
@@ -286,6 +312,7 @@ function paintState(was){
     else if(s.mood==='happy')native?.postMessage({do:'buzz',kind:'success'});
     else if(s.mood==='alert')native?.postMessage({do:'buzz',kind:'warning'});
   }
+  drift();
   $('orb').dataset.mood=s.mood;app.style.setProperty('--mood',MOOD[s.mood]||MOOD.idle);
   $('status').textContent=s.mood==='listening'&&s.mic?'Listening. Tap me when you finish.':s.status||'';
   $('model').classList.toggle('on',!!s.online);$('model').querySelector('span').textContent=String(s.model||'').split(' · ')[0];
@@ -314,7 +341,7 @@ function paintState(was){
 let level=0,aim=0,bars=[],goal=[],heard=-9e9,running=false;
 const beats=$('beats'),pen=beats.getContext('2d');beats.width=beats.height=424;
 function beat(row){
-  if(row.level!==undefined)aim=Math.min(1,row.level*1.3);
+  if(row.level!==undefined){aim=Math.min(1,row.level*1.3);cloud?.level(aim);}
   if(row.music){const top=Math.max(.12,...row.music);goal=row.music.map(v=>Math.min(1,v/top));heard=performance.now();}
   if(!running&&tab==='chat'&&!off){running=true;requestAnimationFrame(move);}
 }
@@ -539,7 +566,7 @@ if(vv){vv.addEventListener('resize',room);vv.addEventListener('scroll',room);}
 // ---- the app around this page
 window.robinProblem=text=>toast(text,6000);
 window.robinAway=away=>{
-  if(off===away)return;off=away;
+  if(off===away)return;off=away;drift();
   if(away){void call('/bye',{method:'POST',keepalive:true}).catch(()=>{});line?.abort();}else{have=0;failures=0;}
 };
 document.addEventListener('visibilitychange',()=>window.robinAway(document.hidden));

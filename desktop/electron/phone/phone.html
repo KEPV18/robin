@@ -30,10 +30,10 @@
     <button data-panel="sessions" aria-label="Chats"><svg class="i"><use href="#i-past"/></svg></button>
     <button data-click="newChatButton" aria-label="New chat"><svg class="i"><use href="#i-new"/></svg></button>
     <button data-panel="settings" aria-label="Settings"><svg class="i"><use href="#i-set"/></svg></button></div>
-   <div id="hero"><div id="orb" role="button" aria-label="Robin. Listen now." data-mood="idle"><div class="glow"></div><canvas id="beats"></canvas>
+   <div id="hero"><div id="orb" role="button" aria-label="Robin. Listen now." data-mood="idle"><div class="glow"></div><canvas id="beats"></canvas><canvas id="cloud" aria-hidden="true"></canvas>
      <div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="48.5" stroke-width="2" stroke-dasharray="220 85"/></svg><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="49" stroke-width="1" stroke-dasharray="84 224"/></svg></div>
      <div class="ball"><i></i><i></i></div></div>
-    <div id="status" role="status">Connecting…</div><div id="limits" class="mirror" data-part="limits"></div></div>
+    <div id="greet"></div><div id="status" role="status">Connecting…</div><div id="limits" class="mirror" data-part="limits"></div></div>
    <div class="scroll" id="talk"><div id="lines"></div><div id="now" class="stack">
      <div class="mirror" data-part="sky"></div><div class="mirror card" data-part="plan"></div><div class="mirror team" data-part="team"></div>
      <div class="mirror card" data-part="reply"></div><div class="mirror card" data-part="email"></div><div class="mirror card" data-part="ask"></div><div class="mirror card warn" data-part="alerts"></div></div></div>
@@ -50,7 +50,7 @@
     <h2 class="sec">Recent</h2><div class="mirror recent" data-part="recent"></div><h2 class="sec">Live activity</h2><div class="mirror log" data-part="log"></div></div></section>
   <section class="tab" id="music"><div class="scroll"><div class="mirror" data-part="music"></div></div></section>
   <section class="tab" id="screen"><div id="screenBar"><div class="mirror" data-part="sites"></div><div class="line"><div class="mirror" data-part="page"></div><button id="type" aria-label="Keyboard"><svg class="i"><use href="#i-key"/></svg></button></div></div>
-   <div id="sheetHold" class="mirror" hidden></div><div id="view"><div id="stage"></div><div id="dot"></div><div id="none"><b>No page is open</b><p>What Robin opens on the laptop appears here.</p><button data-open="Open WhatsApp">WhatsApp</button><button data-open="Open Gmail">Gmail</button><button id="whole">Show the laptop window</button></div></div>
+   <div id="sheetHold" class="mirror" hidden></div><div id="view"><div id="stage"></div><div id="dot"></div><div id="none"><svg class="i"><use href="#i-screen"/></svg><b>No page is open</b><p>What Robin opens on the laptop appears here.</p><button data-open="Open WhatsApp">WhatsApp</button><button data-open="Open Gmail">Gmail</button><button id="whole">Show the laptop window</button></div></div>
    <form id="write" hidden><button type="button" id="shut" aria-label="Close">✕</button><textarea id="typed" rows="1" dir="auto" placeholder="Type here"></textarea><button type="button" id="back" aria-label="Delete">⌫</button><button type="button" id="put">Insert</button><button class="main">Send</button></form></section>
   <section class="tab" id="control"><h1 class="big">Control</h1><div class="scroll">
     <div class="tiles"><button id="tMic"><svg class="i"><use href="#i-mic"/></svg>Mic</button><button id="tSound"><svg class="i"><use href="#i-sound"/></svg>Voice</button><button id="tListen"><svg class="i"><use href="#i-ear"/></svg>Listen</button><button id="tSleep"><svg class="i"><use href="#i-sleep"/></svg>Sleep</button></div>
@@ -65,4 +65,4 @@
  <section class="sheet high" id="dialog"><header></header><div class="scroll"><div class="mirror" data-part="dialog"></div><div id="pick"></div></div></section>
  <div id="toast" role="status"></div>
 </div>
-<script>/*SCRIPT*/</script></body></html>
+<script>/*CLOUD*/</script><script>/*SCRIPT*/</script></body></html>

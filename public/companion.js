@@ -111,7 +111,7 @@
       const x = r.left + r.width / 2 < w / 2 ? r.right + gap : r.left - gap;
       return { x: clamp(x, 110, w - 110), y: clamp(r.top + r.height / 2, 170, h - 250), free: .25 };
     }
-    if (w < 1000) return { x: w / 2, y: h * .27, free: .4 };
+    if (w < 1250) return { x: w / 2, y: Math.max(170, h * .27), free: .3 };
     return home ? { x: home.x * w, y: home.y * h, free: 1 } : { x: w * .5, y: h * .38, free: 1 };
   }
   function place() {
@@ -210,9 +210,9 @@
   function usual(card, w, h) {
     const wide = w >= 1250, left = wide ? Math.max(56, w * .05) : 16;
     const put = {
-      'card-system': [left, 84], 'card-error': [left, 396], taskList: [wide ? left + 330 : left, wide ? 84 : 96],
+      'card-system': [left, 102], 'card-error': [left, 414], taskList: [wide ? left + 330 : left, wide ? 102 : 114],
       'card-email': [wide ? left + 330 : 16, wide ? h * .42 : 96],
-      'card-answer': [wide ? Math.min(w - 600, w * .5 + 240) : Math.max(16, w / 2 - 215), wide ? 84 : h * .46],
+      'card-answer': [wide ? Math.min(w - 600, w * .5 + 240) : Math.max(16, w / 2 - 215), wide ? 102 : h * .55],
       'card-reply': [wide ? Math.min(w - 470, w * .5 + 290) : Math.max(16, w - 320), wide ? h * .58 : h * .5],
       'card-music': [left, wide ? h * .36 : h * .3]
     }[card.id] || [left, 90];

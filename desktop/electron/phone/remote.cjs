@@ -113,7 +113,9 @@ class Phone{
   constructor(robin,dir){
     Object.assign(this,{robin,pairing:new Pairing(dir),layers:new Map(),waiting:new Set(),viewers:new Set(),notes:[],watching:false,seen:0,size:{part:1,quality:62},streams:new Set(),parts:{},state:{},chat:{id:'',rows:[]},held:null,last:null,turn:Promise.resolve()});
     const file=name=>fs.readFileSync(path.join(__dirname,name),'utf8');
-    this.page=()=>file('phone.html').replace('/*STYLE*/',()=>file('phone.css')).replace('/*SCRIPT*/',()=>file('phone.js'));
+    // The atom cloud is the laptop's own file, so both screens always show the same Robin.
+    const cloud=()=>{try{return fs.readFileSync(path.join(__dirname,'../../../public/neural-orb.js'),'utf8');}catch{return '';}};
+    this.page=()=>file('phone.html').replace('/*STYLE*/',()=>file('phone.css')).replace('/*CLOUD*/',cloud).replace('/*SCRIPT*/',()=>file('phone.js'));
   }
   start(){
     const saved=this.pairing.read();
