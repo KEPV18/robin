@@ -65,17 +65,25 @@
   const waitingForOwner = () => !!(deskPermission || document.querySelector?.('.mail-draft[data-waiting]'));
   // The top bar says one thing: what Robin is doing now, or what stops it.
   function paintStatus() {
-    const badge = desktop && $('wakeBadge');
+    const badge = $('wakeBadge');
     if (!badge) return;
+    const mode = {listening:'Listening',thinking:'Thinking',scanning:'Working',executing:'Working',speaking:'Speaking',
+      permission:'Waiting for your approval',error:'Something went wrong',success:'Done'}[shownMode];
+    // A browser or the phone has no voice here: it only says what Robin is doing.
+    if (!desktop) {
+      const label = badge.querySelector('span:last-child');
+      if (label) label.textContent = !gatewayUp ? 'Offline' : mode || 'Ready';
+      return;
+    }
     const voice = {packages:'Installing voice','wake-model':'Loading voice','speech-model':'Loading voice',
       speaker:'Loading voice',microphone:'Opening microphone',failed:'Voice failed · click to retry',
       'speaker-error':'Voice output failed',transcribing:'Understanding…'}[audioState];
-    const mode = {listening:'Listening',thinking:'Thinking',scanning:'Working',executing:'Working',speaking:'Speaking',
-      permission:'Waiting for your approval',error:'Something went wrong',success:'Done'}[shownMode];
     const label = badge.querySelector('span:last-child');
     if (label) label.textContent = !gatewayUp ? 'Offline' : shownMode === 'permission' ? mode : voice || mode ||
       (micMuted ? 'Ready · microphone off' : 'Ready · say “Hey Robin”');
   }
+  // The script has run in full by then, so every value the badge reads exists.
+  queueMicrotask(paintStatus);
   const setTranscript = (text) => window.robinSetTranscript && window.robinSetTranscript(text);
   const openPanel = (key) => window.robinOpenPanel && window.robinOpenPanel(key);
 
