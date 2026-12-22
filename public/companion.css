@@ -1078,3 +1078,6 @@ body.has-sites:not(.split-view, .mail-view) #hologram { top: 104px; max-height: 
 #hologram :is(input:not([type=checkbox], [type=radio], [type=range]), textarea) { border-radius: 10px; }
 #panelContent > button.primary:not([aria-pressed]) { background: var(--silver); border-color: transparent; color: #17181b; font-weight: 600; text-align: center; }
 #panelContent > button.primary:not([aria-pressed])::after { content: none; }
+
+/* The glow fades out before the edge of its square */
+#orbAtoms { -webkit-mask-image: radial-gradient(closest-side, #000 68%, transparent); mask-image: radial-gradient(closest-side, #000 68%, transparent); }

@@ -366,7 +366,7 @@ void main() {
       this.yaw = 0; this.field = 0; this.pulse = 0; this.ringspin = 0; this.swirl = 0;
       this.web = makeWeb(mulberry32(7));
       this.pointData = new Float32Array(4 * 60000);
-      canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
+      canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; canvas.dispatchEvent(new Event('robin-orb-lost')); });
       this.grainProg = this.program(GRAIN_VS, ADD_FS);
       this.pointProg = this.program(POINT_VS, ADD_FS);
       this.copyProg = this.program(QUAD_VS, COPY_FS);
@@ -660,7 +660,7 @@ void main() {
       let moving = 0;
       for (let j = 0; j < v.length; j++) { const d = target[j] - v[j]; v[j] += d * k; moving = Math.max(moving, Math.abs(d)); }
       if (now - levelAt > 300) { amp *= 0.85; listen *= 0.85; }
-      if (renderer.contextLost) { stop(); canvas.dispatchEvent(new Event('robin-orb-lost')); return; }
+      if (renderer.contextLost) { stop(); return; }
       renderer.render({
         t: still.matches ? 0 : (now - t0) / 1000, dt: still.matches ? 0 : dt, params: v, stateAge: (now - stateAt) / 1000,
         amp: mood === 'speaking' ? (amp < 0.05 ? 0.3 + 0.25 * Math.abs(Math.sin(now / 130) * Math.sin(now / 310)) : amp) : 0,

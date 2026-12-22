@@ -42,18 +42,28 @@
 
   // ---- The atom cloud: Ultron-style live orb in Robin's silver. The classic sphere stays when it is off or unsupported.
   const LOOK = 'robin.board.look';
-  let atoms = null, atomsTried = false;
+  let atoms = null, atomsAt = -1e9, atomsMisses = 0;
   function atomMood() { return ui.sleeping() ? 'sleep' : mode || 'idle'; }
   function look(name = recall(LOOK, 'atoms')) {
-    if (name === 'atoms' && !atomsTried) {
-      atomsTried = true;
+    if (name === 'atoms' && !atoms && atomsMisses < 6 && performance.now() - atomsAt > 1500) {
+      atomsAt = performance.now();
       atoms = window.RobinAtomCloud?.mount($('orbAtoms'), { size: 300 }) || null;
-      $('orbAtoms').addEventListener('robin-orb-lost', () => { atoms = null; document.body.classList.remove('orb-look-atoms'); });
+      if (atoms) $('orbAtoms').addEventListener('robin-orb-lost', redraw, { once: true });
+      else { atomsMisses++; redraw(); }
     }
     const on = name === 'atoms' && !!atoms;
     document.body.classList.toggle('orb-look-atoms', on);
     if (on) { atoms.mood(atomMood()); if (!document.hidden) atoms.start(); } else atoms?.stop();
     return on ? 'atoms' : 'classic';
+  }
+  // Sleep or a switched graphics card takes the drawing away: a new canvas brings the atoms back by itself.
+  function redraw() {
+    if (atoms && performance.now() - atomsAt < 60000) atomsMisses++; else if (atoms) atomsMisses = 0;
+    atoms = null;
+    document.body.classList.remove('orb-look-atoms');
+    const old = $('orbAtoms');
+    old.replaceWith(old.cloneNode());
+    if (atomsMisses < 6) setTimeout(() => look(), 2000 * (atomsMisses + 1));
   }
   function setLook(name) { remember(LOOK, name); return look(name); }
 

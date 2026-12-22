@@ -377,3 +377,4 @@ li[data-state=done] .step-meta .step-state{display:none}
   .sheet{left:calc(var(--l) + 8%);right:calc(var(--r) + 8%)}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition-duration:.01s!important}}
+#cloud{-webkit-mask-image:radial-gradient(closest-side,#000 68%,transparent);mask-image:radial-gradient(closest-side,#000 68%,transparent)}
