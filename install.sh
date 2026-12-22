@@ -113,6 +113,10 @@ for (const [name, value] of [
       'browser_vault', 'text_to_speech', 'drive_preview', 'gui_tour', 'desktop_preview', 'annotate_preview', 'manage_catalog',
       'show_tip', 'desktop_project', 'close_terminal', 'set_theme', 'read_terminal', 'read_window_below', 'focus_pane',
       'delegate_task', 'manage_connections', 'browser_exec', 'execute_code', 'web_extract'] } },
+    // Skills that teach another way to do what Robin's own tools do (Google, GitHub, desktop),
+    // or that only work on macOS: hidden so the model goes straight to the right tool.
+    skills: { disabled: ['apple-notes', 'apple-reminders', 'findmy', 'imessage', 'google-workspace', 'himalaya',
+      'email-inbox-triage', 'computer-use', 'github', 'inspecting-hermes-desktop-dom', 'hermes-agent-skill-authoring'] },
     delegation: { fallback_providers: [] },
     memory: { memory_enabled: true, user_profile_enabled: true },
     approvals: { mode: 'manual' },
