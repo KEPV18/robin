@@ -83,7 +83,7 @@
       (micMuted ? 'Ready · microphone off' : 'Ready · say “Hey Robin”');
   }
   // The script has run in full by then, so every value the badge reads exists.
-  queueMicrotask(paintStatus);
+  Promise.resolve().then(paintStatus);
   const setTranscript = (text) => window.robinSetTranscript && window.robinSetTranscript(text);
   const openPanel = (key) => window.robinOpenPanel && window.robinOpenPanel(key);
 
