@@ -388,7 +388,7 @@ def register(ctx):
     schema = {
         "name": name,
         "description": (
-            "Use Robin desktop for screen (sees the owner's monitors after approval; the owner ticks which labeled screens to share, and labels show each monitor's name and logical geometry) and device (system, storage, memory and battery). "
+            "Use Robin desktop for screen (sees the owner's monitors after approval; the owner ticks which labeled screens to share, and labels show each monitor's name and logical geometry) and device (system, storage, memory, battery, processor load and temperature, graphics card, Wi-Fi signal, uptime and the busiest program, all in one call). "
             "Supply a short reason in target for screen/device, never bypass with shell. Use for websites, Google and GitHub. Tabs: open (target=https URL, shown on the right beside Robin; method=brave opens it in the owner's own signed-in "
             "Brave instead, which you cannot read; when the owner says to open an email, use this with target https://mail.google.com/mail/#all/MESSAGE_ID), list, "
             "select, close, back, forward, reload, scroll, read, click. For tab operations use tab ID "

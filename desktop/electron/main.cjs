@@ -904,6 +904,22 @@ function deviceInfo(){
   } catch {}
   return info;
 }
+// Device info plus what the board's System Check already measures (load, temperatures, graphics card),
+// so "how is the laptop" is one call instead of a terminal detour.
+async function deviceStatus(){
+  const info=deviceInfo();
+  const gb=n=>Math.round(n/1e8)/10;
+  Object.assign(info,{freeMemoryGB:gb(info.freeMemory),totalMemoryGB:gb(info.totalMemory),availableDiskGB:gb(info.availableDisk)});
+  try{
+    const m=await (await fetch(home+'api/metrics',{signal:AbortSignal.timeout(4000)})).json();
+    Object.assign(info,{cpuPercent:m.cpuPct,cpuTempC:m.cpuTemp,cores:m.cores,memoryUsedPercent:m.memPct,diskUsedPercent:m.diskPct,
+      gpu:m.gpu&&{percent:m.gpu.util,tempC:m.gpu.temp,usedMB:m.gpu.usedMb,totalMB:m.gpu.totalMb},
+      wifiSignalPercent:m.wifi?.pct,uptimeHours:Math.round(m.uptime/360)/10,hotAboveC:m.thermalLimit});
+  }catch{}
+  const top=await busiest();
+  if(top)info.busiestProgram=top;
+  return info;
+}
 // The program using the most processor time, by its short name.
 function busiest(){
   return new Promise(resolve=>require('node:child_process').execFile('top',['-bn2','-d0.5','-o%CPU','-w200'],{timeout:5000,env:{...process.env,LC_ALL:'C'}},(error,out)=>{
@@ -1301,7 +1317,7 @@ async function tool(req,client) {
   if(pageAction && !permissions.queue.length) select(tab);
   if(!await permissions.ask(info,client,permissionKey(req,pageAction?new URL(url).origin:'')) || client.destroyed) return {error:'Denied or cancelled'};
   if(action==='screen') return screenPreview(client);
-  if(action==='device') return deviceInfo();
+  if(action==='device') return deviceStatus();
   if(action==='google'||action==='github') return account(req);
   if(action==='open') return req.method==='brave'?brave(target):open(target);
   if(action==='list') return [...tabs].filter(([id])=>id!==resting).map(([id,v])=>({id,title:titleOf(v)}));

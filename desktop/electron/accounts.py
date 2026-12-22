@@ -487,6 +487,9 @@ def run(data):
         args = ["gh", "api", "--hostname", "github.com", "--method", method, service]
         if method == "GET":
             from urllib.parse import urlencode
+            # "Which repo was pushed last" is the usual question; GitHub's default order is by name.
+            if re.fullmatch(r"/(?:user|users/[\w.-]+|orgs/[\w.-]+)/repos", service) and "sort" not in params:
+                params = {**params, "sort": "pushed"}
             if params:
                 args[-1] += "?" + urlencode(params, doseq=True)
         elif params:
@@ -495,7 +498,8 @@ def run(data):
                                 timeout=45, env={**os.environ, "GH_CONFIG_DIR": str(github)})
         if result.returncode:
             return {"error": "GitHub request failed. Check permissions, path and sign-in."}
-        return {"result": result.stdout[:10000], "truncated": len(result.stdout) > 10000}
+        text = slim_github(result.stdout)
+        return {"result": text[:10000], "truncated": len(text) > 10000}
     if action=='connect':
         return connect(data['client'],service if isinstance(service,list) else [service])
     if not isinstance(service,str) or service not in services:
@@ -551,6 +555,47 @@ def run(data):
     save(path, creds)
     text = json.dumps(response, ensure_ascii=False)
     return {"result": text[:10000], "truncated": len(text) > 10000}
+
+
+GITHUB_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+
+
+def slim_github(raw):
+    """GitHub's answers are mostly API links: keep the facts, and give times in local time.
+    A repository list drops from ~6 KB to ~0.5 KB per repository, so a whole page fits."""
+    import datetime
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return raw
+
+    def local(value):
+        at = datetime.datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc).astimezone()
+        return at.strftime("%Y-%m-%d %H:%M local time")
+
+    def walk(value):
+        if isinstance(value, dict):
+            out = {}
+            for key, item in value.items():
+                if key in ("node_id", "gravatar_id", "permissions", "topics") or (key.endswith("_url") and key != "html_url") or key == "url":
+                    continue
+                if key in ("owner", "user", "author", "committer", "actor", "assignee") and isinstance(item, dict) and "login" in item:
+                    out[key] = item["login"]
+                    continue
+                if key == "license" and isinstance(item, dict):
+                    out[key] = item.get("spdx_id")
+                    continue
+                if item in (None, "", [], {}) or item is False or key.startswith(("has_", "allow_")):
+                    continue
+                out[key] = walk(item)
+            return out
+        if isinstance(value, list):
+            return [walk(item) for item in value]
+        if isinstance(value, str) and GITHUB_TIME.fullmatch(value):
+            return local(value)
+        return value
+
+    return json.dumps(walk(data), ensure_ascii=False, separators=(",", ":"))
 
 
 if __name__ == "__main__":
