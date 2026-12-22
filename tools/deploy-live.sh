@@ -22,6 +22,7 @@ engine="$(dirname "$(cat "$profile/runtime.path")")"
 pairs=(
   "tools/runtime-entry.py|$engine/entry.py"
   "desktop/robin_workspace/__init__.py|$profile/plugins/robin_workspace/__init__.py"
+  "desktop/robin_workspace/look_box.py|$profile/plugins/robin_workspace/look_box.py"
   "desktop/robin_workspace/plugin.yaml|$profile/plugins/robin_workspace/plugin.yaml"
 )
 for provider in claude-cli codex-cli opencode-cli instinct; do
