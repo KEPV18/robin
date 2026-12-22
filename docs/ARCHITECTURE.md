@@ -166,6 +166,8 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 
 ---
 
+- الموافقات (`workspace.cjs`): بتستنى 10 دقايق، وأوامر الشاشة 85 ثانية. السكوت مش رفض.
+
 ### تطبيق الآيفون (`ios/`)
 - `ios/Robin/App.swift`: الربط بكود QR (`robin://pair`)، وتدوير على عناوين اللابتوب (الشبكة المحلية وTailscale)، وWKWebView بيفتح `phone.html` من `phone/remote.cjs` على البورت 17443.
 - `ios/Robin/Sound.swift`: الصوت والمايك.

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import workspace from '../desktop/electron/workspace.cjs';
-const {destination,bounds,navigation,Permissions,describe,statusBoard,permissionKey}=workspace;
+const {BRIEF,destination,bounds,navigation,Permissions,describe,statusBoard,permissionKey}=workspace;
 test('spoken controls are local and never interpret consent as a navigation action',()=>{
   for(const [text,expected] of [
     ['Go back to Robin.','home'],['Show browser','browser'],['Switch to the next tab','next'],
@@ -125,7 +125,15 @@ test('desktop rules are scoped, reversible and private across restarts', async t
   assert.equal(hidden.unseen,undefined);
   assert.equal(await all.ask({images:['screen']},hidden,'Screen · prepare local preview'),false);
   assert.equal(hidden.unseen,true);
-  delete all.canShow;
+  // One that is not about the screen waits instead, and the owner is told. Silence is marked apart from a no.
+  const told=[];all.call=i=>told.push(i.title);
+  const later=Object.assign(new EventEmitter(),{destroyed:false}),waits=all.ask({title:'Move it?'},later);
+  assert.deepEqual(told,['Move it?']);
+  all.finish(shown.id,false);assert.equal(await waits,false);assert.equal(later.unanswered,undefined,'a no is a no');
+  assert.equal(await all.ask({title:'Click it?'},later,null,BRIEF),false);assert.equal(later.unseen,true,'a screen action never waits unseen');
+  delete all.call;delete all.canShow;
+  const silent=Object.assign(new EventEmitter(),{destroyed:false});
+  assert.equal(await all.ask({title:'Move it?'},silent,null,5),false);assert.equal(silent.unanswered,true,'silence is marked');
   restored.save('saved',restored.rules);
   assert.equal(restored.allows(key),true);
   restored.revoke(key);

@@ -2,6 +2,7 @@
 // the mouse and keyboard only on the screens the owner picked for this session.
 const {EventEmitter}=require('node:events');
 const {PilotRunner,IDLE_MS,MOVED_PX}=require('./pilot.cjs');
+const {BRIEF}=require('./workspace.cjs');
 
 const HANDLE=104;
 const BAR_WIDTH=720, BAR_MIN=88, BAR_MAX=460, BAR_MARGIN=28;
@@ -316,7 +317,7 @@ class DiveSession {
       const client=new EventEmitter();client.destroyed=false;
       let yes=false;
       try{yes=await this.permissions.ask({title:`Let Robin use screen ${number} too?`,detail:screen.label,
-        explanation:'You did not choose this screen when Dive started. If you allow it, Robin can see and control it until Dive stops.',confirm:'Allow this screen'},client,null);}catch{yes=false;}
+        explanation:'You did not choose this screen when Dive started. If you allow it, Robin can see and control it until Dive stops.',confirm:'Allow this screen'},client,null,BRIEF);}catch{yes=false;}
       if(!yes||!this.active)return {error:`Robin stayed where it was. The owner did not allow screen ${number}.`};
       if(!this.selected.some(s=>s.name===screen.name)){
         this.selected=this.screens.filter(s=>s.name===screen.name||this.selected.includes(s));
@@ -809,7 +810,7 @@ class DiveSession {
     // Asked once: the same screens stay allowed until the owner stops Robin's hands or Robin is closed.
     const same=this.free&&this.allowed&&this.allowed.every(name=>screens.some(s=>s.name===name));
     if(same)answer={choices:this.allowed.map(name=>screens.findIndex(s=>s.name===name))};
-    else try{answer=await this.permissions.ask(request,client);}catch{answer=false;}
+    else try{answer=await this.permissions.ask(request,client,undefined,BRIEF);}catch{answer=false;}
     if(!answer)return {cancelled:true};
     let indexes=[];
     if(answer===true)indexes=screens.map((_,i)=>i);
@@ -1318,7 +1319,7 @@ class DiveSession {
       const askClient=client&&typeof client.once==='function'&&typeof client.removeListener==='function'
         ?client:Object.assign(new EventEmitter(),{destroyed:false});
       let allowed=false;
-      try{allowed=await this.permissions.ask(info,askClient,null);}catch{allowed=false;}
+      try{allowed=await this.permissions.ask(info,askClient,null,BRIEF);}catch{allowed=false;}
       if(!allowed||askClient.destroyed)return {error:'Not done. The owner did not confirm this Dive action.'};
     }
     const safe=sanitizeControlParams(params);

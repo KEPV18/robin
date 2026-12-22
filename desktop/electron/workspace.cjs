@@ -144,20 +144,22 @@ class AccessRules {
   }
 }
 
+// How long a question waits. What Robin does with the owner's own screen must be answered while it still looks the same.
+const PATIENCE=600000,BRIEF=85000;
 class Permissions {
   constructor(send,access=null) {this.access=access;this.send=send;this.queue=[];}
-  ask(info,client,key=null,patience=85000) {
+  ask(info,client,key=null,patience=PATIENCE) {
     if(!info || client.destroyed || this.queue.length>=8) return Promise.resolve(false);
     if(key && !info.images && this.access?.allows(key))return Promise.resolve(true);
-    // A question needs the window. When it is closed, say so instead of waiting for an answer nobody can give.
-    if(this.canShow && !this.canShow()){client.unseen=true;return Promise.resolve(false);}
+    // With the window closed and no phone looking, a question still waits (the owner is told), except one about the screen.
+    if(this.canShow && !this.canShow() && !(patience>BRIEF && !info.images && this.call)){client.unseen=true;return Promise.resolve(false);}
     const remember=key && !info.images && this.access?.mode==='saved'?key:null;
     return new Promise(resolve=>{
       const id=randomUUID();
       const cancel=()=>this.finish(id,false);
-      const timer=setTimeout(cancel,patience);
+      const timer=setTimeout(()=>{client.unanswered=true;cancel();},patience);
       client.once('close',cancel);
-      this.queue.push({info:{...info,id,remember},resolve:(allow,choice,always)=>{
+      this.queue.push({client,info:{...info,id,remember},resolve:(allow,choice,always)=>{
         clearTimeout(timer);
         client.removeListener('close',cancel);
         if(!allow || client.destroyed) return resolve(false);
@@ -173,6 +175,7 @@ class Permissions {
         resolve(Number.isInteger(choice) && info.images[choice] ? {choice} : false);
       }});
       if(this.queue.length===1) this.send(this.queue[0].info);
+      this.call?.(info);
     });
   }
   finish(id,allow,choice,always=false){
@@ -183,7 +186,7 @@ class Permissions {
     return true;
   }
   clear(){
-    for(const item of this.queue.splice(0)) item.resolve(false);
+    for(const item of this.queue.splice(0)){item.client.unanswered=true;item.resolve(false);}
     this.send(null);
   }
 }
@@ -228,4 +231,4 @@ function statusBoard(params){
       .filter(item=>item.name)})).filter(group=>group.label);
   return groups.length?{title:text(data.title,80),groups}:null;
 }
-module.exports={statusBoard,destination,gmailLink,sheetLink,sameSheet,samePage,AccessRules,permissionKey,bounds,describe,Permissions,navigation};
+module.exports={BRIEF,statusBoard,destination,gmailLink,sheetLink,sameSheet,samePage,AccessRules,permissionKey,bounds,describe,Permissions,navigation};

@@ -304,6 +304,7 @@ function home(){
 
 // ---- what Robin is doing
 const MOOD={idle:'#e2e4ea',listening:'#f4f6fa',thinking:'#c4c6cb',speaking:'#dfe6f2',happy:'#34d399',alert:'#fbbf24',sleep:'#717275'};
+let nag=0;
 function paintState(was){
   const s=state;
   // A tap in the hand when Robin starts hearing, a firmer one when a job is done. The app does it; a browser does nothing.
@@ -312,6 +313,9 @@ function paintState(was){
     else if(s.mood==='happy')native?.postMessage({do:'buzz',kind:'success'});
     else if(s.mood==='alert')native?.postMessage({do:'buzz',kind:'warning'});
   }
+  // Robin waits for a yes or a no: the hand is told again until it is answered.
+  if(s.mood==='alert'&&!nag)nag=setInterval(()=>{if(state.mood==='alert'&&!document.hidden)native?.postMessage({do:'buzz',kind:'warning'});},15000);
+  else if(s.mood!=='alert'&&nag){clearInterval(nag);nag=0;}
   drift();
   $('orb').dataset.mood=s.mood;app.style.setProperty('--mood',MOOD[s.mood]||MOOD.idle);
   $('status').textContent=s.mood==='listening'&&s.mic?'Listening. Tap me when you finish.':s.status||'';

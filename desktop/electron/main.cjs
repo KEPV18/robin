@@ -1,5 +1,5 @@
 const {app, BrowserWindow, WebContentsView, ipcMain, dialog, session, screen, globalShortcut} = require('electron');
-const {statusBoard,destination,bounds,sheetLink,sameSheet,samePage,gmailLink,describe,Permissions,navigation,AccessRules,permissionKey}=require('./workspace.cjs');
+const {BRIEF,statusBoard,destination,bounds,sheetLink,sameSheet,samePage,gmailLink,describe,Permissions,navigation,AccessRules,permissionKey}=require('./workspace.cjs');
 const {DiveSession}=require('./dive.cjs');
 const {windowMatchesApp,isSite}=require('./pilot.cjs');
 const {spawn,execFile} = require('node:child_process');
@@ -13,6 +13,8 @@ const home = 'http://127.0.0.1:' + (process.env.ROBIN_PORT || 17170) + '/';
 const access=new AccessRules(profile);
 let dive=null;
 const CLOSED='Robin\'s window is closed, so this cannot be shown for approval. Ask the owner to open Robin, then repeat this call.';
+// Silence is not a no: the model must not tell the owner that they refused.
+const SILENT='The owner did not answer the approval request in time. They did NOT refuse it. Nothing was done. Say that no answer came, and offer to ask again.';
 const permissions=new Permissions(info=>{
   tabs.get(active)?.setVisible?.(!info);
   send('permission',info);
@@ -20,6 +22,15 @@ const permissions=new Permissions(info=>{
   if(info && win && !win.isDestroyed() && win.isVisible()) win.webContents.focus();
 },access);
 permissions.canShow=()=>seen();
+// Nobody in front of Robin: the desktop says that something waits. The phone buzzes by itself while its app is open.
+permissions.call=info=>{
+  if(!win||win.isDestroyed()||win.isFocused())return;
+  const {Notification}=require('electron');
+  if(!Notification.isSupported())return;
+  const notice=new Notification({title:'Robin needs your approval',body:String(info.title||'').slice(0,160)+'\nIt waits for 10 minutes.',urgency:'critical',silent:true});
+  notice.on('click',()=>reveal());
+  notice.show();
+};
 const endpoint = path.join(profile, 'desktop.sock');
 const background=process.argv.includes('--robin-background');
 function reveal(force=false){
@@ -1312,7 +1323,7 @@ async function tool(req,client) {
   const info=describe(req,tab,pageAction?new URL(url).origin:'');
   if(!info || info.detail.length>3000) return {error:'Invalid action or request too long'};
   if(pageAction && !permissions.queue.length) select(tab);
-  if(!await permissions.ask(info,client,permissionKey(req,pageAction?new URL(url).origin:'')) || client.destroyed) return {error:'Denied or cancelled'};
+  if(!await permissions.ask(info,client,permissionKey(req,pageAction?new URL(url).origin:''),pageAction?BRIEF:undefined) || client.destroyed) return {error:'Denied or cancelled'};
   if(action==='screen') return screenPreview(client);
   if(action==='device') return deviceStatus();
   if(action==='google'||action==='github') return account(req);
@@ -1340,7 +1351,7 @@ function workspace(){
   socket=net.createServer(client=>{
     let buf='';
     client.on('error',()=>{});
-    client.setTimeout(145000,()=>client.destroy());
+    client.setTimeout(840000,()=>client.destroy());   // longer than an approval waits, and the work after it
     client.on('data',async b=>{
       buf+=b;
       if(buf.length>80000) return client.destroy();
@@ -1348,6 +1359,7 @@ function workspace(){
       client.pause();
       try {const asked=JSON.parse(buf);let result=await asking.run({session:String(asked.session||'')},()=>tool(asked,client));
         if(client.unseen&&result?.error)result={...result,error:CLOSED};
+        else if(client.unanswered&&/^(?:Denied|Not done)/.test(String(result?.error||'')))result={...result,error:SILENT};
         client.end(JSON.stringify(result)+'\n');}
       catch(error){
         const detail=String(error?.message||error||'unknown error').slice(0,240);

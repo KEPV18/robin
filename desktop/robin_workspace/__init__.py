@@ -61,7 +61,7 @@ def handle(args, **kwargs):
     endpoint = Path(os.environ["HERMES_HOME"]) / "desktop.sock"
     try:
         with socket.socket(socket.AF_UNIX) as client:
-            client.settimeout(420)
+            client.settimeout(860)  # an approval may wait 10 minutes
             client.connect(str(endpoint))
             client.sendall(json.dumps(args).encode() + b"\n")
             result = json.loads(client.makefile("rb").readline(5000000 if image_request else 150000))
