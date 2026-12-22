@@ -62,4 +62,21 @@ if image and __import__('shutil').which('tesseract'):
 else:
     assert 'error' in out and 'do not guess' in out['error'], out
 clock.sleep = real_sleep
-print('OpenCode sessions answer in one call; a screen becomes words by the vision model, then by OCR, never by a guess.')
+# Model limits come from Robin's own server, never from memory.
+import urllib.request
+real_open = urllib.request.urlopen
+class Answer(io.BytesIO):
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+urllib.request.urlopen = lambda url, timeout=5: Answer(json.dumps({"active": {"provider": "codex-cli", "model": "gpt-x"}, "models": [
+    {"id": "codex-cli", "label": "Codex", "state": "low", "left": 7, "resetsAt": 1797924737, "windows": [{"minutes": 300, "left": 7, "resetsAt": 1797924737}]},
+    {"id": "opencode-cli", "label": "OpenCode", "state": "ready", "left": 100, "about": True, "windows": []}]}).encode())
+out = json.loads(r.handle({'action': 'limits'}))
+assert out['model_in_use'] == 'gpt-x' and out['switched_to_spare'] is True, out
+assert out['providers'][0]['left_percent'] == 7 and out['providers'][0]['windows'][0]['hours'] == 5, out
+assert 'left_percent' not in out['providers'][1], 'OpenCode has no real percentage'
+def down(*a, **k): raise OSError('refused')
+urllib.request.urlopen = down
+assert 'Do not guess' in json.loads(r.handle({'action': 'limits'}))['error']
+urllib.request.urlopen = real_open
+print('OpenCode sessions answer in one call; limits come from Robin itself; a screen becomes words by the vision model, then by OCR, never by a guess.')

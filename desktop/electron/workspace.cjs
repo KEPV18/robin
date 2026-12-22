@@ -149,6 +149,8 @@ class Permissions {
   ask(info,client,key=null,patience=85000) {
     if(!info || client.destroyed || this.queue.length>=8) return Promise.resolve(false);
     if(key && !info.images && this.access?.allows(key))return Promise.resolve(true);
+    // A question needs the window. When it is closed, say so instead of waiting for an answer nobody can give.
+    if(this.canShow && !this.canShow()){client.unseen=true;return Promise.resolve(false);}
     const remember=key && !info.images && this.access?.mode==='saved'?key:null;
     return new Promise(resolve=>{
       const id=randomUUID();

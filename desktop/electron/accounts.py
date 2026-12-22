@@ -561,6 +561,10 @@ if __name__ == "__main__":
     except Exception as error:
         reason=type(error).__name__
         result={'error':f'Account operation failed ({reason}). Check permissions and request details.'}
+        if reason=='RefreshError' and 'invalid_grant' in str(error):
+            # Google no longer accepts the saved sign-in; retrying or other tools cannot fix it.
+            result={'error':'Google sign-in has expired or was revoked. Nothing was read or sent. The owner must reconnect: '
+                    'Robin menu, Google · GitHub, Connect Google. Do not retry and do not try another way.','reconnect':'google'}
         if isinstance(error,TypeError) and re.match(r'(?:Got an unexpected keyword argument|Missing required parameter|Parameter) ',str(error)):
             # The request was malformed and never left this computer.
             result={'error':'Nothing was sent. '+str(error)[:200]+'. Writes need every path and query parameter plus body.'}

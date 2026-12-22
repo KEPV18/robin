@@ -118,6 +118,14 @@ test('desktop rules are scoped, reversible and private across restarts', async t
   assert.equal(shown.remember,null);
   all.finish(shown.id,false);
   assert.equal(await preview,false);
+  // With the window closed, an allowed read still runs; a question is refused at once and marked for the caller.
+  all.canShow=()=>false;
+  const hidden={...client,once(){},removeListener(){}};
+  assert.equal(await all.ask({title:'Read your Gmail?',detail:'inbox'},hidden,'Google · gmail · mail.read'),true);
+  assert.equal(hidden.unseen,undefined);
+  assert.equal(await all.ask({images:['screen']},hidden,'Screen · prepare local preview'),false);
+  assert.equal(hidden.unseen,true);
+  delete all.canShow;
   restored.save('saved',restored.rules);
   assert.equal(restored.allows(key),true);
   restored.revoke(key);

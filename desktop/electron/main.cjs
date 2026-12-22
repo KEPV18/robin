@@ -12,6 +12,7 @@ const profile = process.env.ROBIN_AGENT_HOME || path.join(data, 'agent');
 const home = 'http://127.0.0.1:' + (process.env.ROBIN_PORT || 17170) + '/';
 const access=new AccessRules(profile);
 let dive=null;
+const CLOSED='Robin\'s window is closed, so this cannot be shown for approval. Ask the owner to open Robin, then repeat this call.';
 const permissions=new Permissions(info=>{
   if(dive?.active){
     dive.setPermission(info);
@@ -23,6 +24,7 @@ const permissions=new Permissions(info=>{
   send('permissionState',!!info);
   if(info && win && !win.isDestroyed() && win.isVisible()) win.webContents.focus();
 },access);
+permissions.canShow=()=>seen();
 const endpoint = path.join(profile, 'desktop.sock');
 const background=process.argv.includes('--robin-background');
 function reveal(force=false){
@@ -1190,7 +1192,9 @@ async function tool(req,client) {
     return dive.tool(req,client);
   }
   // Approval is shown in the window, so a closed one is never a reason to read it another way.
-  if(!seen()) return {error:'Robin\'s window is closed, so this cannot be shown for approval. Ask the owner to open Robin, then repeat this call.'};
+  // Reading mail, calendar and accounts needs the window only when a question must be asked (Permissions.canShow);
+  // anything that clicks, types or sends on the owner's behalf still needs it open.
+  if(!seen() && !['mail','google','github','device'].includes(req.action)) return {error:CLOSED};
   if(req.action==='control'){
     if(dive?.active){
       const payload=controlPayload(req);
@@ -1329,7 +1333,9 @@ function workspace(){
       if(buf.length>80000) return client.destroy();
       if(!buf.includes('\n')) return;
       client.pause();
-      try {const asked=JSON.parse(buf);client.end(JSON.stringify(await asking.run({session:String(asked.session||'')},()=>tool(asked,client)))+'\n');}
+      try {const asked=JSON.parse(buf);let result=await asking.run({session:String(asked.session||'')},()=>tool(asked,client));
+        if(client.unseen&&result?.error)result={...result,error:CLOSED};
+        client.end(JSON.stringify(result)+'\n');}
       catch(error){
         const detail=String(error?.message||error||'unknown error').slice(0,240);
         console.error('[Robin Agent] desktop tool failed:',error);

@@ -16,6 +16,8 @@ def handle(args, **kwargs):
     args = {**args, "session": str(kwargs.get("session_id") or conversation.get())}
     if args.get("action") == "coding":
         return coding(args)
+    if args.get("action") == "limits":
+        return limits()
     screen = args.get('action') == 'screen'
     observe = args.get('action') == 'dive' and str(args.get('method') or '').lower() == 'observe'
     image_request = screen or observe
@@ -77,6 +79,46 @@ def handle(args, **kwargs):
             return json.dumps(result)
     except (OSError, ValueError):
         return json.dumps({"error": "Robin desktop unavailable or timed out. Check before retrying."})
+
+
+def limits():
+    """The model in use and what is left of each provider's limit, from Robin's own server (read-only)."""
+    import datetime, os, urllib.request
+    port = os.environ.get("ROBIN_PORT") or "17170"
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/limits", timeout=5) as r:
+            data = json.load(r)
+    except Exception as error:
+        return json.dumps({"error": f"Robin's limits could not be read ({type(error).__name__}). Do not guess them."})
+    model = {}
+    try:
+        from hermes_cli.config import load_config
+        model = load_config().get("model") or {}
+    except Exception:
+        pass
+    when = lambda at: datetime.datetime.fromtimestamp(at).strftime("%a %H:%M") if at else None
+    rows = []
+    for m in data.get("models") or []:
+        row = {"name": m.get("label") or m.get("id"), "state": m.get("state")}
+        if m.get("left") is not None and not m.get("about"):
+            row["left_percent"] = m["left"]
+        if m.get("resetsAt"):
+            row["back_or_resets"] = when(m["resetsAt"])
+        windows = [{"hours": round(w["minutes"] / 60), "left_percent": w.get("left"), "resets": when(w.get("resetsAt"))}
+                   for w in m.get("windows") or [] if w.get("minutes")]
+        if windows:
+            row["windows"] = windows
+        if m.get("notes"):
+            row["notes"] = m["notes"]
+        rows.append(row)
+    active = data.get("active")
+    return json.dumps({
+        "model_in_use": (active or {}).get("model") or model.get("default"),
+        "provider_in_use": (active or {}).get("provider") or model.get("provider"),
+        "switched_to_spare": bool(active),
+        "providers": rows,
+        "note": "OpenCode and NVIDIA publish no fixed quota; their state comes from what was refused.",
+    }, ensure_ascii=False)
 
 
 OPENCODE_DB = Path.home() / ".local/share/opencode/opencode.db"
@@ -394,6 +436,10 @@ def register(ctx):
             "pause, resume or stop. Observe first, then act on what is really visible. Only the screens the owner ticked can be observed or controlled. "
             "Risky actions (sending, deleting, paying, dangerous shortcuts, Enter after typing, or text containing a new line) ask for confirmation on the Dive bar. "
             "Normal Robin tools (including tabs, screen capture, control, mail and board) remain available while Dive is active; the panel itself stays hidden. The owner can stop Dive at any time; do not claim it is stopped until the tool says so. "
+            "Model limits: when the owner asks which model is answering or how much of a limit, plan or quota is left (also in Arabic: الليميت، الحد، الباقة، فاضل قد إيه), "
+            "call action limits; it returns the model in use and each provider's state, percent left and reset time. Never answer this from memory. "
+            "Sending email: when the owner asks to send or write an email, call action mail method draft with params {new:true,to,subject,body} so it opens for the owner's approval; "
+            "never only write the email in chat and never claim you cannot send. "
             "The owner's coding agents: when the owner asks what is happening in OpenCode (did it finish, what is it doing, why did it stop), "
             "call action coding with method status; optional target = words from the session title or folder, params {count:N} for more sessions. "
             "It answers in one call; never read OpenCode's files or database with terminal or scripts. "
@@ -401,7 +447,7 @@ def register(ctx):
         ),
         "parameters": {"type": "object", "properties": {
             "action": {"type": "string", "enum": ["open", "list", "select", "close", "back", "forward",
-                                                   "reload", "scroll", "read", "click", "google", "github", "mail", "screen", "device", "control", "dive", "board", "whatsapp", "wechat", "tv", "music", "dictionary", "coding"]},
+                                                   "reload", "scroll", "read", "click", "google", "github", "mail", "screen", "device", "control", "dive", "board", "whatsapp", "wechat", "tv", "music", "dictionary", "coding", "limits"]},
             "tab": {"type": "integer"}, "target": {"type": "string"},
             "method": {"type": "string"}, "params": {"type": "string"},
             "quotes": {"type": "array", "items": {"type": "string"}},
