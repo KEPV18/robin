@@ -19,6 +19,9 @@ assert r.begin('t3', many[0], 'cron') is None and not r.unplanned('terminal', 't
 old = [{'role': 'tool', 'content': '{"error": "Google sign-in has expired or was revoked. Do not retry"}'}]
 assert r.begin('t4', one[0], 'api_server', conversation_history=old)['context'] == r.TRY_AGAIN
 assert r.begin('t5', one[0], 'api_server', conversation_history=[{'role': 'user', 'content': 'hello'}, {'role': 'assistant', 'content': None}]) is None
+for said in ("I can't see your screen right now, Boss.", 'Screen capture is refusing the current model, so no picture gets taken.', 'الموديل ده مش بيشوف الشاشة'):
+    assert r.begin('t6', 'can you see my screen now?', 'api_server', conversation_history=[{'role': 'assistant', 'content': said}])['context'] == r.LOOK_AGAIN, said
+assert r.begin('t7', one[0], 'api_server', conversation_history=[{'role': 'assistant', 'content': 'The sheet has 87 rows.'}]) is None
 # The engine is not needed here: only its config reader is asked, and an empty one will do.
 import sys, types
 sys.modules['hermes_cli'] = types.ModuleType('hermes_cli')

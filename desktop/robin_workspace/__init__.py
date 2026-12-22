@@ -388,6 +388,11 @@ OLD_SIGN_IN = re.compile(r"sign-in has expired|(?:google|gmail) (?:connection|si
 TRY_AGAIN = ("[A sign-in failure earlier in this conversation is old, and the owner may have connected the account since. "
              "If this request needs that account, make the call again now. Report a sign-in problem only when a call made in this turn returns it.]")
 
+OLD_BLIND = re.compile(r"(?:can(?:no|')?t|can not|cannot|not really|unable to|does not|doesn't|refus\w+)[^.\n]{0,60}(?:see|view|screen|image|picture|vision)|مش (?:بيشوف|شايف|قادر [اأ]شوف)", re.I)
+LOOK_AGAIN = ("[Any earlier remark in this conversation that you cannot see the screen, or that the model has no sight, is old: the model has changed since. "
+              "When the owner asks what is on the screen or whether you see it, call robin_workspace action screen now and answer from what it returns. "
+              "Say that you cannot see only if that call fails in this turn, with its reason.]")
+
 
 def begin(turn_id="", user_message="", platform="", parent_session_id="", conversation_history=None, **_):
     """Remember what this request needs. Helpers and scheduled jobs have no checklist on screen."""
@@ -401,6 +406,9 @@ def begin(turn_id="", user_message="", platform="", parent_session_id="", conver
     notes = ["[This request has several parts. " + PLAN_FIRST + " End by saying for each part whether it was done, and why if not.]"] if many else []
     if any(OLD_SIGN_IN.search(str((m or {}).get("content") or "")) for m in conversation_history or [] if isinstance(m, dict)):
         notes.append(TRY_AGAIN)
+    # Only what was said counts here: a tool's output is full of such words about other things.
+    if any(m.get("role") == "assistant" and OLD_BLIND.search(str(m.get("content") or "")) for m in conversation_history or [] if isinstance(m, dict)):
+        notes.append(LOOK_AGAIN)
     return {"context": "\n".join(notes)} if notes else None
 
 
