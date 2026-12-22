@@ -226,7 +226,7 @@ test('streamPilot forwards SSE deltas, JSON replies, options and errors',async()
   });
   await assert.rejects(async()=>{
     for await (const _ of failed){/* consume */}
-  },/Pilot model failed \(503\): upstream down/);
+  },/The model failed \(503\): upstream down/);
 
   const tailFetch=async()=>({
     ok:true,status:200,
@@ -282,7 +282,7 @@ test('Pilot runs streamed commands, reads the screen each round and finishes on 
   assert.match(result.doneLines[0],/^type "2\+3=" -> Typed into Calculator\./);
   assert.match(result.actionLog[1].line,/^press enter$/);
   assert.equal(result.actionLog[1].result,'Pressed enter.');
-  assert.match(seen[0][0].content,/Pilot mode: you operate/);
+  assert.match(seen[0][0].content,/in Dive: you operate/);
   assert.match(seen[0][1].content,/Request: Calculate 2\+3/);
   assert.match(seen[0][1].content,/#1 Button "OK"/);
   assert.match(seen[1][1].content,/Done so far:\n.*type/);

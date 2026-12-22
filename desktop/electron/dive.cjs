@@ -3,7 +3,7 @@
 const {EventEmitter}=require('node:events');
 const {PilotRunner,IDLE_MS,MOVED_PX}=require('./pilot.cjs');
 
-const HANDLE=84;
+const HANDLE=104;
 const BAR_WIDTH=720, BAR_MIN=88, BAR_MAX=460, BAR_MARGIN=28;
 const MAX_ANNOTATIONS=50, MAX_TEXT=2000;
 const DEFAULT_COLOR='#7dd3fc';
@@ -230,6 +230,11 @@ class DiveSession {
     this.streamPilot=options.streamPilot||null;
     this.runAx=options.runAx||(async()=>({ok:false,error:'Accessibility is unavailable.'}));
     this.openTarget=options.openTarget||(async text=>`I couldn't open “${text}”.`);
+    // One mode: Robin already stands on the desktop in its own window (free.cjs). The session then only adds hands and
+    // eyes on the screens the owner ticked: no second Robin, no bar, and questions stay in Robin's own window.
+    this.free=options.free||null;
+    this.allowed=null;
+    this.restTimer=null;
     this.idleMs=finite(options.idleMs)?options.idleMs:IDLE_MS;
     this.ownPid=options.ownPid===undefined?process.pid:options.ownPid;
     this.active=false;
@@ -278,6 +283,7 @@ class DiveSession {
 
   // The handle takes real clicks, so it steps aside while Robin itself uses the mouse.
   async control(payload){
+    if(this.free){const back=await this.free.aside();try{return await this.runControl(payload);}finally{back();}}
     const on=this.handle&&!this.handle.isDestroyed?.()&&!this.dragging;
     if(on){try{this.handle.setIgnoreMouseEvents(true);}catch{}await this.delay(50);}
     try{return await this.runControl(payload);}
@@ -301,6 +307,7 @@ class DiveSession {
 
   async go(target,params={}){
     if(!this.active)return {error:'Dive mode is not active. Ask the owner to start Dive first.'};
+    if(this.free){const s=this.whichScreen(target);return s?this.free.to(s,params):{error:'There is no such screen.'};}
     const screen=this.whichScreen(target);
     if(!screen)return {error:`There is no such screen. Screens: ${this.screens.map((s,i)=>`${i+1} = ${s.name}`).join(', ')}.`};
     const number=this.number(screen);
@@ -514,7 +521,7 @@ class DiveSession {
     if(!this.active)return {error:'Dive mode is not active.'};
     if(this.paused)return {error:'Dive is paused. Ask the owner to resume it.'};
     const method=String(payload?.method||'').trim().toLowerCase();
-    if(!['move','click','drag','scroll','type','key'].includes(method))return {error:'Pilot control method is not supported.'};
+    if(!['move','click','drag','scroll','type','key'].includes(method))return {error:'That control method is not supported.'};
     const params=payload?.params&&typeof payload.params==='object'?payload.params:{};
     if(params.screen!==undefined&&params.screen!==null&&String(params.screen).trim()!==''){
       const name=String(params.screen).trim();
@@ -559,6 +566,8 @@ class DiveSession {
   }
 
   async pilot(said,client){
+    const no=await this.ready();if(no)return no;
+    this.touch();
     if(!this.active)return {error:'Dive mode is not active.'};
     if(this.paused)return {error:'Dive is paused. Press Resume before sending instructions.'};
     const raw=typeof said==='object'&&said?said.text:said;
@@ -604,9 +613,9 @@ class DiveSession {
       result=await runner.run(text);
     }catch(error){
       result={
-        ok:false,error:'Pilot mode hit a problem talking to my brain. Try again in a moment.',
-        reply:'Pilot mode hit a problem talking to my brain. Try again in a moment.',
-        final:'Pilot mode hit a problem talking to my brain. Try again in a moment.',
+        ok:false,error:'I hit a problem talking to my brain. Try again in a moment.',
+        reply:'I hit a problem talking to my brain. Try again in a moment.',
+        final:'I hit a problem talking to my brain. Try again in a moment.',
         state:'error',stopped:true,waiting:false,draft:null,actionLog:[],doneLines:[],said:text,
         step:this.pilotState.step,since:this.pilotState.since,took:this.pilotState.took,
         errorDetail:String(error?.message||error||''),
@@ -632,7 +641,7 @@ class DiveSession {
       this.sendToOverlays(out);
       this.sendToBar(out);
       try{this.notifyMain(this.summary());}catch{}
-      return {fallback:true,error:String(result.errorDetail||result.final||result.reply||'Pilot model failed.').slice(0,240)};
+      return {fallback:true,error:String(result.errorDetail||result.final||result.reply||'The model failed.').slice(0,240)};
     }
     if(result.state==='error'){
       // Keep the error visible, but do not treat it as a successful command.
@@ -774,7 +783,7 @@ class DiveSession {
         pilot:this.pilotSummary(),
         pilotCursor:this.pilotCursor?{...this.pilotCursor}:null,
         companion:pos,
-        here:name===this.at,
+        here:!this.free&&name===this.at,
         annotations:this.annotations.filter(a=>a.screen===name).map(a=>({...a})),
         speech,
       };
@@ -797,7 +806,10 @@ class DiveSession {
     const client=new EventEmitter();client.destroyed=false;
     const request=this.screenPickerRequest(screens,testMode);
     let answer;
-    try{answer=await this.permissions.ask(request,client);}catch{answer=false;}
+    // Asked once: the same screens stay allowed until the owner stops Robin's hands or Robin is closed.
+    const same=this.free&&this.allowed&&this.allowed.every(name=>screens.some(s=>s.name===name));
+    if(same)answer={choices:this.allowed.map(name=>screens.findIndex(s=>s.name===name))};
+    else try{answer=await this.permissions.ask(request,client);}catch{answer=false;}
     if(!answer)return {cancelled:true};
     let indexes=[];
     if(answer===true)indexes=screens.map((_,i)=>i);
@@ -806,6 +818,7 @@ class DiveSession {
     indexes=[...new Set(indexes.filter(i=>Number.isInteger(i)&&screens[i]))].sort((a,b)=>a-b);
     if(!indexes.length)return {cancelled:true};
     const chosen=indexes.map(i=>screens[i]);
+    if(this.free)this.allowed=chosen.map(s=>s.name);
     this.selected=chosen;
     this.screens=screens;
     this.at=chosen[0].name;
@@ -842,9 +855,12 @@ class DiveSession {
     this.pilotAbort=null;
     this.pilotStoppedReason='';
     try{
-      try{main.hide?.();}catch{}
-      await Promise.all([this.createOverlays(chosen),this.createBar(chosen)]);
-      await this.createHandle();
+      if(this.free)await this.createOverlays(chosen);
+      else{
+        try{main.hide?.();}catch{}
+        await Promise.all([this.createOverlays(chosen),this.createBar(chosen)]);
+        await this.createHandle();
+      }
       this.registerShortcut();
     }catch(error){
       this.active=false;
@@ -860,6 +876,7 @@ class DiveSession {
     this.pointerLast=null;
     this.startPointerPolling();
     this.schedulePilotIdle();
+    this.touch();
     return {ok:true,active:true,test:testMode,screens:chosen.map(s=>({name:s.name,label:s.label})),pilot:this.pilotSummary()};
   }
 
@@ -968,7 +985,17 @@ class DiveSession {
     this.cleaning=false;
   }
 
+  // Nothing asked for a while: the hands rest. The next order takes them up again without a question.
+  touch(){
+    clearTimeout(this.restTimer);
+    if(!this.free||!this.active)return;
+    this.restTimer=setTimeout(()=>{if(this.pilotRun||this.permissions?.queue?.length)this.touch();else void this.stop('rest',{show:false});},180000);
+    this.restTimer.unref?.();
+  }
+
   async stop(reason='owner',options={}){
+    clearTimeout(this.restTimer);
+    if(reason!=='rest')this.allowed=null;
     if(!this.active){
       if(options.show)this.revealMain?.();
       return {ok:true,active:false,alreadyStopped:true};
@@ -1002,7 +1029,7 @@ class DiveSession {
     try{this.permissions?.clear?.();}catch{}
     try{this.notifyMain({...this.summary(),stoppedReason:String(reason||'owner')});}catch{}
     this.sendToBar({type:'stopped'});
-    if(options.show!==false){
+    if(options.show!==false&&!this.free){
       try{this.revealMain?.();}catch{}
     }
     return {ok:true,active:false,stopped:wasActive,reason:String(reason||'owner')};
@@ -1150,6 +1177,12 @@ class DiveSession {
   }
 
   async withHiddenOverlays(fn){
+    if(!this.free)return this.withoutOverlays(fn);
+    const back=await this.free.aside();
+    try{return await this.withoutOverlays(fn);}finally{back();}
+  }
+
+  async withoutOverlays(fn){
     const barWasFocused=!!this.bar&&!this.bar.isDestroyed?.()&&this.bar.isFocused?.()===true;
     for(const win of this.overlays.values()){try{win.hide?.();}catch{}}
     try{this.bar?.hide?.();}catch{}
@@ -1340,6 +1373,10 @@ class DiveSession {
     const point=resolvePoint(p,this.selected);
     if(point.error)return {error:point.error};
     const screen=point.screen;
+    if(this.free){
+      if(typeof p.say==='string'&&p.say.trim())this.free.say(p.say.trim().slice(0,400));
+      return this.free.to(screen,{x:point.localX,y:point.localY});
+    }
     if(screen.name!==this.at)return this.go(screen.name,{x:point.localX,y:point.localY,quiet:true}).then(r=>{
       if(!r.error&&typeof p.say==='string'&&p.say.trim())this.say({text:p.say,durationMs:p.speechMs});
       return r.error?r:{...r,globalX:point.globalX,globalY:point.globalY};
@@ -1365,6 +1402,7 @@ class DiveSession {
     const p=params&&typeof params==='object'?params:{};
     const text=typeof p.text==='string'?p.text.trim().slice(0,400):'';
     if(!text)return {error:'say needs text.'};
+    if(this.free){this.free.say(text);return {ok:true,shown:true,text};}
     let screen=null;
     if(p.screen!==undefined&&p.screen!==null&&String(p.screen).trim()!==''){
       screen=this.selected.find(s=>s.name===String(p.screen).trim());
@@ -1429,13 +1467,23 @@ class DiveSession {
     return {ok:true,scope,...(screenName?{screen:screenName}:{})};
   }
 
-  tool(req={},client){
+  // The first order that needs the screens opens the session by itself.
+  async ready(){
+    if(!this.free||this.active)return null;
+    const started=await this.start({source:'order'});
+    return started.cancelled?{error:'The owner did not allow the screens. Nothing was seen or done.'}:started.error?started:null;
+  }
+
+  async tool(req={},client){
     const method=String(req.method||'').trim().toLowerCase();
     let params={};
     if(typeof req.params==='string'&&req.params.trim()){
       try{params=JSON.parse(req.params);}catch{return {error:'params must be a JSON object.'};}
     }else if(req.params&&typeof req.params==='object')params=req.params;
     if(!params||typeof params!=='object'||Array.isArray(params))return {error:'params must be a JSON object.'};
+    if(!['status','stop','go'].includes(method)){const no=await this.ready();if(no)return no;}
+    this.touch();
+    if(method==='go'&&this.free&&!this.active)return this.free.go(params.screen??req.target);
     switch(method){
       case 'status':return this.summary();
       case 'observe':return this.observe(params);

@@ -16,7 +16,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   },querySelector(){return null;},createElement:element};
   let receive,changeState;
   const accounts=[],panels=[],edits=[],captions=[],modes=[],quietMsgs=[],quietDone=[];
-  const diveCalls=[],divePrompts=[],diveCaptions=[],approvals=[];
+  const diveCalls=[],approvals=[];
   let active='restored-chat',configured=true,allowChoose=false,pilotResult=null;
   let policy={mode:'saved',rules:['Google · calendar · events.list']};
   const grants={gmail:false,drive:false,calendar:'calendar',docs:false,github:false,gmail_alerts:false};
@@ -66,11 +66,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
         if(action==='pilot')return pilotResult??{fallback:true};
         return {active:true};
       },
-      divePrompt(request){divePrompts.push(request);return true;},
-      diveCaption(text){diveCaptions.push(text);return true;},
       diveState(fn){callbacks.diveState=fn;},
-      diveInput(fn){callbacks.diveInput=fn;},
-      diveApprovalDecision(fn){callbacks.diveApprovalDecision=fn;},
     },
     EventSource:class {addEventListener(key,fn){const previous=events[key];events[key]=e=>{previous?.(e);fn(e);};} close(){}},
     async fetch(url,opts){
@@ -378,77 +374,41 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   assert.doesNotMatch(jobs.at(-1).prompt,/Omar|Hello|WhatsApp/);
   events.job_end();
 
-  // Dive: only an explicit owner command or the Dive button starts it; prompts stay on the
-  // selected screens, answers caption the Dive bar, and engine approvals forward to that bar.
+  // One mode: Robin is always on the screen. There is no button, and the old words start nothing.
   assert.equal(typeof callbacks.diveState,'function');
-  assert.equal(typeof callbacks.diveInput,'function');
-  assert.equal(typeof callbacks.diveApprovalDecision,'function');
-  assert.equal(nodes.get('diveButton').hidden,false);
-  const jobsBeforeDive=jobs.length;
+  const jobsBeforeDive=jobs.length,callsBeforeDive=diveCalls.length;
   receive({text:'Start Dive'});
   await tick();
-  assert.deepEqual(JSON.parse(JSON.stringify(diveCalls.at(-1))),['start',{source:'voice'}]);
-  assert.equal(nodes.get('diveButton').textContent,'Exit Dive');
-  assert.equal(jobs.length,jobsBeforeDive,'starting Dive is not sent to the model');
-  const jobsBeforeDiveInstruction=jobs.length;
-  callbacks.diveInput({text:'Click the blue button'});
+  assert.equal(diveCalls.length,callsBeforeDive,'there is no mode to start');
+  assert.match(captions.at(-1),/on your screen already/);
+  // An order for the screen goes to the quick runner, and no model job starts.
+  pilotResult={ok:true,pilot:true,reply:'Clicked Save.',state:'done'};
+  receive({text:'Click the save button'});
   await tick();
-  assert.equal(jobs.length,jobsBeforeDiveInstruction+1);
+  assert.deepEqual(JSON.parse(JSON.stringify(diveCalls.at(-1))),['pilot','Click the save button']);
+  assert.equal(audio.at(-1).say,'Clicked Save.');
+  // A short yes or no is an answer only while Robin waits for one.
+  pilotResult={ok:true,waiting:true,reply:'Press Send?'};
+  receive({text:'Click send'});
+  await tick();
+  pilotResult={ok:true,reply:'Sent.'};
+  receive({text:'yes'});
+  await tick();
+  assert.deepEqual(JSON.parse(JSON.stringify(diveCalls.at(-1))),['pilot','yes']);
+  assert.equal(jobs.length,jobsBeforeDive,'none of this is sent to the model');
+  // Without the quick runner the model gets the order.
+  pilotResult=null;
+  receive({text:'Click the blue button'});
+  await tick();
+  assert.equal(jobs.length,jobsBeforeDive+1);
   assert.match(jobs.at(-1).prompt,/Click the blue button/);
-  assert.match(jobs.at(-1).prompt,/\[Dive mode is active\. Robin is on the owner's real screen \(eDP-1\)/);
-  assert.ok(diveCaptions.includes(''));
-  events.answer({data:JSON.stringify({text:'I see the screen.'})});
-  assert.equal(diveCaptions.at(-1),'I see the screen.');
-  events.approval_required({data:JSON.stringify({id:'approval-1',name:'robin_workspace',args:{action:'control',method:'click',params:'{"x":10,"y":20}'},risk:'Approval required for control',canRemember:false})});
-  assert.equal(divePrompts.at(-1).id,'approval-1');
-  assert.match(divePrompts.at(-1).detail,/control/);
-  callbacks.diveApprovalDecision({id:'approval-1',allow:true,always:false});
-  await tick();
-  assert.deepEqual(approvals.at(-1),{id:'approval-1',approved:true,always:false});
-  assert.equal(divePrompts.at(-1),null);
-  events.approval_resolved({data:JSON.stringify({approved:true})});
   events.done({data:'{}'});
   events.job_end();
-  // Pilot drives Dive instructions directly: no model job, answer captioned and spoken.
-  pilotResult={ok:true,pilot:true,reply:'Opened Calculator.',final:'Opened Calculator.',state:'done'};
-  const jobsBeforePilot=jobs.length;
-  receive({text:'Open Calculator'});
-  await tick();
-  assert.equal(jobs.length,jobsBeforePilot,'Pilot instructions do not start a model job');
-  assert.deepEqual(JSON.parse(JSON.stringify(diveCalls.at(-1))),['pilot','Open Calculator']);
-  assert.equal(diveCaptions.at(-1),'Opened Calculator.');
-  assert.equal(audio.at(-1).say,'Opened Calculator.');
-  // When Pilot reports fallback, the existing model-driven Dive flow takes over again.
-  pilotResult=null;
-  // A clear stop command exits Dive and returns to the panel through the bridge state event.
+  // Hands off, by word.
   callbacks.diveState({active:true,paused:false,screens:[{name:'eDP-1'}]});
-  assert.equal(nodes.get('diveButton').textContent,'Exit Dive');
   receive({text:'Stop Dive'});
   await tick();
   assert.deepEqual(diveCalls.at(-1),['stop']);
-  assert.equal(nodes.get('diveButton').textContent,'Dive');
-  assert.equal(divePrompts.at(-1),null);
-  assert.equal(captions.at(-1),'Back in the panel.');
-  // A clear test command starts Dive in test mode, which marks every selected screen TEST.
-  receive({text:'Test Dive'});
-  await tick();
-  assert.deepEqual(JSON.parse(JSON.stringify(diveCalls.at(-1))),['start',{source:'test'}]);
-  assert.match(audio.at(-1).say,/Test Dive started/);
-  assert.equal(nodes.get('diveButton').textContent,'Exit Dive');
+  assert.match(captions.at(-1),/hands off your screen/);
   callbacks.diveState({active:false});
-  await tick();
-  // The button is the other explicit entry point and toggles out again.
-  await nodes.get('diveButton').onclick();
-  assert.deepEqual(JSON.parse(JSON.stringify(diveCalls.at(-1))),['start',{source:'button'}]);
-  assert.equal(nodes.get('diveButton').textContent,'Exit Dive');
-  const jobsBeforeStop=jobs.length;
-  callbacks.diveInput({text:'Stop the current work'});
-  await tick();
-  assert.equal(jobs.length,jobsBeforeStop+1);
-  callbacks.diveState({active:false});
-  await tick();
-  assert.equal(nodes.get('diveButton').textContent,'Dive');
-  callbacks.diveInput({text:'ignored'});
-  await tick();
-  assert.equal(jobs.length,jobsBeforeStop+1,'input after Dive stops is ignored');
 });

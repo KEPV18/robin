@@ -14,11 +14,6 @@ const access=new AccessRules(profile);
 let dive=null;
 const CLOSED='Robin\'s window is closed, so this cannot be shown for approval. Ask the owner to open Robin, then repeat this call.';
 const permissions=new Permissions(info=>{
-  if(dive?.active){
-    dive.setPermission(info);
-    send('permissionState',!!info);
-    return;
-  }
   tabs.get(active)?.setVisible?.(!info);
   send('permission',info);
   send('permissionState',!!info);
@@ -28,13 +23,12 @@ permissions.canShow=()=>seen();
 const endpoint = path.join(profile, 'desktop.sock');
 const background=process.argv.includes('--robin-background');
 function reveal(force=false){
-  if(dive?.active&&!force) return;
   if(!win || win.isDestroyed()) return;
   if(win.isMinimized()) win.restore();
   if(!win.isVisible()){
     win.setSkipTaskbar(false);
     win.show();
-    win.setFullScreen(true);
+    if(!freeRobin.on)win.setFullScreen(true);
   }
   win.focus();
 }
@@ -56,6 +50,7 @@ const clips=new Map();
 const ARABIC_VOICES=['off','Yasmin','Yara','Hadeer','Mariam','Sarah','Rana','Hanan'];
 let speechOptions = {language:'en',coach:false,output:true,sensitivity:'near',arabicVoice:'off'};
 let githubLogin;
+let freeRobin;
 let win, worker, socket, active = 0, last = 0, serial = 0, voice = {state:'off'};
 app.setName('Robin Agent');
 fs.mkdirSync(path.join(data,'window'),{recursive:true,mode:0o700});
@@ -206,10 +201,10 @@ function startVoice() {
       }
       if(msg.state==='unclear'){send('notice','I missed part of that. Please repeat it.');return;}
       if(msg.state==='level'){if(seen()) send('level',msg.value);phone.beat({level:msg.value});dive?.voiceLevel?.(msg.value);return;}
-      if (msg.state === 'activated') { if(!dive?.active) reveal(); return; }
+      if (msg.state === 'activated') { reveal(); return; }
       if (msg.state === 'failed') msg.stage = voice.state;
       if ((msg.state === 'listening' && !msg.followUp) || msg.state === 'command') {
-        if(!dive?.active) reveal();
+        reveal();
 
       }
       if (msg.state === 'command' && githubLogin?.busy())return;
@@ -225,13 +220,7 @@ function startVoice() {
         return;
       }
       if (msg.state === 'command') {
-        if(dive?.active) dive.heard(msg.text);
-        const moving=dive?.active?dive.command(msg.text):null;
-        if(moving){
-          moving.then(r=>{if(!r.error&&worker===child)child.stdin.write(JSON.stringify({say:r.already?"I'm already here.":`Screen ${r.number}.`})+'\n');}).catch(()=>{});
-          return;
-        }
-        const control=dive?.active?null:navigation(msg.text);
+        const control=navigation(msg.text);
         const audioKey=require('node:crypto').randomUUID();
         if(msg.pcm){
           if(clips.size>=5)clips.delete(clips.keys().next().value);
@@ -276,7 +265,7 @@ function bindKeys(wc) {
       win.webContents.focus();
       send('quick');
     }
-    if(key.key === 'F11') { event.preventDefault(); win.setFullScreen(!win.isFullScreen()); }
+    if(key.key === 'F11') { event.preventDefault(); if(!freeRobin.on)win.setFullScreen(!win.isFullScreen()); }
     if(key.control && key.key.toLowerCase() === 'w' && active) { event.preventDefault(); close(active); }
     if(key.control && key.key === '1') { event.preventDefault(); select(0,true); }
   });
@@ -997,7 +986,7 @@ async function* streamPilotServer(messages,{signal}={}){
   });
   if(!response.ok){
     let detail='';try{detail=await response.text();}catch{}
-    throw new Error('Pilot model failed ('+response.status+')'+(detail?': '+detail.slice(0,240):''));
+    throw new Error('The model failed ('+response.status+')'+(detail?': '+detail.slice(0,240):''));
   }
   const handle=line=>{
     if(!line.startsWith('data:'))return null;
@@ -1211,6 +1200,7 @@ async function tool(req,client) {
   }
   if(req.action==='dive'){
     if(!dive)return {error:'Dive mode is unavailable.'};
+    if(String(req.method).toLowerCase()==='act'&&!await ownerAskedToControl())return {error:'The owner did not ask to control the mouse or keyboard in this request.'};
     return dive.tool(req,client);
   }
   // Approval is shown in the window, so a closed one is never a reason to read it another way.
@@ -1219,12 +1209,12 @@ async function tool(req,client) {
   if(!seen() && !['mail','google','github','device'].includes(req.action))
     return {error:['open','read'].includes(req.action)?CLOSED+' To only read a web page, use web_extract or web_search instead: they need no window.':CLOSED};
   if(req.action==='control'){
+    if(!await ownerAskedToControl())return {error:'The owner did not ask to control the mouse or keyboard in this request.'};
     if(dive?.active){
       const payload=controlPayload(req);
       if(payload.error)return payload;
       return dive.act(payload,client);
     }
-    if(!await ownerAskedToControl())return {error:'The owner did not ask to control the mouse or keyboard in this request.'};
     const info=describe(req,0,'');
     if(!info || info.detail.length>3000)return {error:'Invalid control request or description too long'};
     if(!await permissions.ask(info,client,permissionKey(req)) || client.destroyed)return {error:'Denied or cancelled'};
@@ -1370,11 +1360,16 @@ function workspace(){
   socket.listen(endpoint,()=>fs.chmodSync(endpoint,0o600));
 }
 async function start(){
-  win=new BrowserWindow({width:1300,height:830,minWidth:880,minHeight:600,show:!background,skipTaskbar:background,fullscreen:!background,autoHideMenuBar:true,
-    title:'Robin Agent',backgroundColor:'#17181b',icon:path.join(__dirname,'../robin.png'),
+  win=new BrowserWindow({width:1300,height:830,minWidth:880,minHeight:600,show:!background,skipTaskbar:background,frame:false,transparent:true,backgroundColor:'#00000000',hasShadow:false,autoHideMenuBar:true,
+    title:'Robin Agent',icon:path.join(__dirname,'../robin.png'),
     webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,autoplayPolicy:'no-user-gesture-required',preload:path.join(__dirname,'preload.cjs')}});
   const wc=win.webContents;
   bindKeys(wc);
+  freeRobin=require('./free.cjs').free({BrowserWindow,screen,win:()=>win,data,home,icon:path.join(__dirname,'../robin.png')});
+  ipc('free',(action,value)=>{
+    if(!Object.hasOwn(freeRobin.actions,action))throw Error('Unknown action');
+    return freeRobin.actions[action](value);
+  });
   dive=new DiveSession({
     BrowserWindow,globalShortcut,home,
     preload:path.join(__dirname,'dive-preload.cjs'),
@@ -1388,6 +1383,7 @@ async function start(){
     getMainWindow:()=>win,
     revealMain:()=>reveal(true),
     notifyMain:summary=>send('diveState',summary),
+    free:freeRobin,
     sendMain:(channel,value)=>send(channel,value),
     streamPilot:(messages,options)=>streamPilotServer(messages,options),
     runAx:request=>runAx(request),
@@ -1409,10 +1405,10 @@ async function start(){
     win.setFullScreen(false);
     setTimeout(()=>{if(!win.isDestroyed()&&win.isVisible())win.setFullScreen(true);},300);
   };
-  const place=()=>setTimeout(()=>require('./external-screen.cjs').toExternalScreen().catch(()=>{}).then(()=>{if(!win.isDestroyed()&&win.isVisible())filled();}),400);
+  const place=()=>freeRobin.on?freeRobin.shown():setTimeout(()=>require('./external-screen.cjs').toExternalScreen().catch(()=>{}).then(()=>{if(!win.isDestroyed()&&win.isVisible())filled();}),400);
   win.on('show',()=>{if(!win.isMinimized())place();});
   if(win.isVisible())place();
-  win.on('hide',()=>{present(false);watchMouse(false);if(phone.watching||dive?.active)present(true);releaseHiddenWhatsapp();});
+  win.on('hide',()=>{freeRobin.hidden();present(false);watchMouse(false);if(phone.watching||dive?.active)present(true);releaseHiddenWhatsapp();});
   githubLogin=require('./github.cjs').loginController({electron:require('electron'),win,profile,send});
   ipc('githubControl',action=>githubLogin.control(action));
   win.on('close',event=>{
@@ -1459,16 +1455,6 @@ async function start(){
     if(action==='status')return dive.summary();
     if(action==='pilot')return dive.pilot(value,null);
     throw Error('Unknown Dive action');
-  });
-  ipc('divePrompt',request=>{
-    if(!dive?.active)return false;
-    dive.setApproval(request||null);
-    return true;
-  });
-  ipc('diveCaption',text=>{
-    if(!dive?.active)return false;
-    dive.caption(text);
-    return true;
   });
   const diveIpc=(name,fn,{bar=false}={})=>{
     ipcMain.handle(name,(event,...args)=>{

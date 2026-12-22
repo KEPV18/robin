@@ -91,6 +91,9 @@
   const area = () => document.body.classList.contains('split-view') ? innerWidth * .46
     : document.body.classList.contains('mail-view') ? innerWidth - clamp(innerWidth * .36, 340, 540) : innerWidth;
   const size = 184;
+  // Free on the desktop Robin is smaller, has its own resting place, and may go right up to the edges.
+  const loose = () => !!window.robinFree?.on;
+  let freeHome = recall('robin.free.orb', { x: .9, y: .74 });
   let home = recall('robin.board.orb', null), near = null, focused = null;
   const at = { x: innerWidth / 2, y: innerHeight * .4, k: 1, t: Math.random() * 100, drag: false };
   let last = performance.now(), drawn = '', waveNode = null;
@@ -121,6 +124,7 @@
       const x = r.left + r.width / 2 < w / 2 ? r.right + gap : r.left - gap;
       return { x: clamp(x, 110, w - 110), y: clamp(r.top + r.height / 2, 170, h - 250), free: .25 };
     }
+    if (loose()) return { x: freeHome.x * w, y: freeHome.y * h, free: .35 };
     if (w < 1250) return { x: w / 2, y: Math.max(170, h * .27), free: .3 };
     return home ? { x: home.x * w, y: home.y * h, free: 1 } : { x: w * .5, y: h * .38, free: 1 };
   }
@@ -128,7 +132,7 @@
     const now = performance.now(), dt = Math.min(.25, (now - last) / 1000), w = area(), h = innerHeight;
     last = now;
     const rs = cardRects();
-    const big = (w < 1000 ? .78 : clamp(h / 900, .9, 1.25)) * clamp(window.robinOrbScale || 1, .55, 1.15);
+    const big = (w < 1000 ? .78 : clamp(h / 900, .9, 1.25)) * clamp(window.robinOrbScale || 1, .55, 1.15) * (loose() ? .62 : 1);
     at.k += (big - at.k) * .12;
     const over = Math.hypot(mouse.x - at.x, mouse.y - at.y) < size * at.k * .6;
     if (!at.drag) {
@@ -139,7 +143,8 @@
       const ty = rest.y + (Math.sin(at.t * .17 + 1) * .6 + Math.sin(at.t * .37) * .4) * h * .05 * free;
       const ease = over ? 0 : 1 - Math.exp(-dt * 2.1);
       at.x += (tx - at.x) * ease; at.y += (ty - at.y) * ease;
-      at.x = clamp(at.x, 80, Math.max(80, w - 80)); at.y = clamp(at.y, 140, h - 200);
+      const edge = loose() ? 60 : 80;
+      at.x = clamp(at.x, edge, Math.max(edge, w - edge)); at.y = clamp(at.y, loose() ? edge : 140, h - (loose() ? edge : 200));
     }
     const transform = `translate(${(at.x - size / 2).toFixed(1)}px,${(at.y - size / 2).toFixed(1)}px) scale(${at.k.toFixed(3)})`;
     if (transform !== at.tf) orb.style.transform = at.tf = transform;
@@ -275,7 +280,7 @@
       if (!from.moved && Math.hypot(dx, dy) < 6) return;
       from.moved = true;
       node.classList.add('dragging');
-      if (node === orb) { at.drag = true; at.x = clamp(from.left + dx, 80, area() - 80); at.y = clamp(from.top + dy, 130, innerHeight - 180); }
+      if (node === orb) { at.drag = true; const e0 = loose() ? 60 : 80; at.x = clamp(from.left + dx, e0, area() - e0); at.y = clamp(from.top + dy, loose() ? e0 : 130, innerHeight - (loose() ? e0 : 180)); }
       else {
         node.style.left = clamp(from.left + dx, 8, area() - node.offsetWidth - 8) + 'px';
         node.style.top = clamp(from.top + dy, 50, innerHeight - 120) + 'px';
@@ -288,7 +293,7 @@
       const moved = from.moved;
       from = null;
       node.classList.remove('dragging');
-      if (moved) done(); else if (e.type === 'pointerup') click?.();
+      if (moved) done(e); else if (e.type === 'pointerup') click?.();
       wake();
     };
     handle.addEventListener('pointerup', end);
@@ -307,11 +312,18 @@
       hide(card.id);
     };
   }
-  drag(orb, orb, () => {
+  drag(orb, orb, async (e) => {
     at.drag = false; near = null;
+    if (loose()) {
+      const there = await window.robinFree.carry(e.screenX, e.screenY).catch(() => null);
+      if (there) { at.x = there.x; at.y = there.y; }
+      freeHome = { x: clamp(at.x / area(), .02, .98), y: clamp(at.y / innerHeight, .04, .96) };
+      remember('robin.free.orb', freeHome);
+      return wake();
+    }
     home = { x: at.x / area(), y: at.y / innerHeight };
     if (area() === innerWidth) remember('robin.board.orb', home);
-  }, () => menu());
+  }, () => { if (loose()) window.robinFree.bars(true); menu(); });
   $('orbFace').addEventListener('keydown', (e) => { if (['Enter', ' '].includes(e.key)) { e.preventDefault(); e.stopPropagation(); menu(); } });
 
   // ---- The orb's own menu: Robin's modules.
@@ -546,12 +558,6 @@
   paintReply();
 
   // ---- Top bar, moods, chips and the command bar.
-  $('clearBackdrop').onclick = (e) => {
-    const on = $('desktop').classList.toggle('clear-bg');
-    e.currentTarget.classList.toggle('active', on); e.currentTarget.setAttribute('aria-pressed', String(on));
-    remember('robin.board.clear', on);
-  };
-  if (recall('robin.board.clear', false)) $('clearBackdrop').click();
   $('resetBoard').onclick = () => {
     places = {}; home = null; near = focused = null; away = {};
     for (const key of ['cards', 'orb', 'away', 'system']) localStorage.removeItem('robin.board.' + key);
@@ -643,6 +649,12 @@
     level(value) { level = value; levelAt = performance.now(); atoms?.level(value); },
     look: () => (document.body.classList.contains('orb-look-atoms') ? 'atoms' : 'classic'),
     setLook,
+    // Robin walks to a point of the screen, and stays there.
+    walk({ x, y }) {
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !loose()) return;
+      freeHome = { x: clamp(x / area(), .02, .98), y: clamp(y / innerHeight, .04, .96) };
+      near = null; at.t = 0; wake();
+    },
     voice(state) { voice = state; paint(); },
     focusInput(text = '') { if (text) input.value = text; input.focus(); },
     // Called once per finished task, with the time to the first words and the answer.

@@ -21,7 +21,7 @@ Hearing, the voice, memory and every desktop action run **on your machine**. Onl
 - [What Robin can do](#what-robin-can-do)
 - [The voice](#the-voice)
 - [A manager with a team](#a-manager-with-a-team)
-- [Dive mode](#dive-mode)
+- [Robin on your screen](#robin-on-your-screen)
 - [Safety and approvals](#safety-and-approvals)
 - [Memory and skills](#memory-and-skills)
 - [Models and limits](#models-and-limits)
@@ -44,7 +44,7 @@ Hearing, the voice, memory and every desktop action run **on your machine**. Onl
 | **Music** | YouTube Music with synced lyrics, controlled by voice. |
 | **TV** | Android TV on your home network over ADB: open apps, play, pause, volume. |
 | **Computer** | Files in your home folder, screenshots, apps, system status (CPU, memory, GPU, disk, temperatures), and shell commands in a live terminal you can watch. |
-| **Dive / Pilot** | Robin leaves its panel and steps onto the monitors you pick — watching, walking its companion around, pointing, annotating and using your mouse and keyboard only on those screens. Pilot adds one-command-per-line desktop operation with a visible AI cursor and top status pill. |
+| **On your screen** | Robin floats on the desktop with no background, moves between your monitors, points, and uses your mouse and keyboard when you ask. |
 | **Reminders** | Read-only checks of inbox, calendar and tasks on a schedule, a local to-do list and timers. |
 | **GitHub** | Sign in once and ask about your repositories. |
 
@@ -68,25 +68,23 @@ Plain questions never wait for the model. The time and date, "how much storage i
 
 You talk to Robin in one place. Inside, every job is a **subject with its own conversation and memory**, up to five side by side, each with its own checklist and live terminal on the board. Robin works out which subject your words belong to: answer one, correct another, start a third, or put two jobs in one message. Subjects survive a restart, so you can pick one up days later. Robin finishes the open steps of his own plan without being asked and offers the next step; anything that sends, changes or deletes still waits for your yes. Ask "what are you working on?" or stop one by what it is about. A request with several parts always gets a checklist before any tool runs, so you see the plan before the work.
 
-## Dive mode
+## Robin on your screen
 
-**Dive** lets Robin leave its panel and work on your real screens. Start it yourself with the **Dive** button or by saying **"Start Dive"**; the model can never start it on its own.
+There is one mode. Robin floats on the desktop as a cloud of light with nothing behind it, above your other programs. Every click that is not on Robin or one of its cards goes to the program underneath.
 
-1. **You pick the screens.** Robin captures each monitor and shows labeled thumbnails — tick only the displays it may see and control. Its main panel hides, its voice stays listening, and a small always-on-top Dive bar stays in reach.
-2. **Robin is on those screens.** A transparent click-through companion walks across the selected monitors, shows speech bubbles and annotations, and sees them only when it observes. It cannot observe or act on screens you did not tick.
-3. **Control stays scoped and confirmed.** Moving, clicking, dragging, scrolling, typing and keyboard shortcuts use the same coordinate layout and mouse/keyboard control as Robin's normal screen tool, restricted to the selected screens. Sending, deleting, paying, dangerous shortcuts, Enter after typing, and multi-line typing ask for confirmation on the Dive bar every time — never saved as "always allow."
-4. **You stay in charge.** Pause stops Robin from seeing or acting until Resume. The bar always has **"I'm using the device now"** to stop Robin immediately, alongside **Stop Dive**, double **Esc** in the bar, and global **Ctrl+Shift+Esc**. Voice commands like "Stop Dive" also exit.
-5. **Test mode is clearly marked.** Saying **"Test Dive"** starts Dive in test mode: every selected screen shows a prominent amber **TEST** banner and the bar shows a **TEST** badge, so you can leave the mouse and keyboard alone. The bar's cancel button becomes **"I'm using the device now — Cancel test"** and stops the test immediately.
-6. **Pilot operates the desktop step by step.** In Dive, ask in your own words (voice only — the bar has no text box). Pilot streams one command per line — `open`, `click`, `point`, `type`, `press`, `scroll`, `wait`, `say`, `done` — and executes it at once, reading the screen again between rounds. A dart-like AI cursor flies to each target, with click ripples and a top-center **PILOT** pill showing the step count and elapsed time. It reuses already-open windows, takes a fast path for simple "open X" requests, and asks on the bar before risky clicks or keys. It never screenshots a window while a password field is visible, never types passwords, PINs, OTPs, CVV codes or card numbers, and stops if you take over, move the mouse more than 40 px, pause/stop Dive, double-press Esc on the bar, or press **Ctrl+Shift+Esc** globally. After five quiet minutes Pilot turns itself off.
+1. **It moves freely.** Say "Go to screen 2" or "come here", or drag Robin with the mouse, also across monitors.
+2. **Click Robin** to bring the bars and cards out; click elsewhere or press **Esc** to put them away. **Board view** gives the full board with its background back.
+3. **The terminal is its own window**, so you can watch the work, move it or close it.
+4. **It uses the mouse and keyboard only when you ask**, for example "click Save". The first time it asks which screens it may see and control. Sending, deleting, paying, dangerous shortcuts and Enter after typing are confirmed every time.
+5. **You stay in charge.** Move the mouse, press **Ctrl+Shift+Esc**, or say "Stop Dive" and it takes its hands off. After three quiet minutes it does so by itself.
+6. **Words on the screen are never orders.** Robin reads them to you; it does not carry them out. It never types passwords, codes or card numbers, and never captures a visible password field.
 
-The Dive mode is inspired by the open-source [DeskDive](https://github.com/lymvista/DeskDive) and [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) projects; Robin's implementation is native Electron/JavaScript. See [NOTICE](NOTICE).
+Working on the screen is inspired by the open-source [DeskDive](https://github.com/lymvista/DeskDive) and [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) projects; Robin's implementation is native Electron/JavaScript. See [NOTICE](NOTICE).
 
 ## Safety and approvals
 
 - Sending, changing and deleting need your click — unless you yourself asked for exactly that message.
-- Dive starts only when you ask, runs only on selected screens, pauses on demand, and exits through "I'm using the device now", Stop Dive, double Esc or Ctrl+Shift+Esc.
-- Test Dive shows **TEST** on every selected screen and offers "I'm using the device now — Cancel test" on the Dive bar to stop at once.
-- Pilot stays inside the selected Dive screens, confirms risky clicks/keys and possible send/submit actions, refuses passwords and payment secrets, and never captures a screen with a visible password field.
+- Robin uses the mouse and keyboard only when you ask and only on the screens you allowed. It confirms risky clicks and keys, refuses passwords and payment secrets, and stops when you move the mouse or press Ctrl+Shift+Esc.
 - Destructive shell commands and system administration are refused.
 - Permissions you grant can be revoked at any time.
 - Secrets are hidden from logs and from what the model sees.

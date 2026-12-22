@@ -19,6 +19,17 @@ body[data-dive="bar"] {
 }
 [hidden] { display: none !important; }
 
+/* Robin's atom cloud, under the canvas that draws the eyes. The mask hides the square edge of its glow. */
+#diveOrb {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 144px;
+  height: 144px;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(closest-side, #000 68%, transparent);
+  mask-image: radial-gradient(closest-side, #000 68%, transparent);
+}
 #diveCanvas {
   position: fixed;
   inset: 0;

@@ -438,7 +438,7 @@ test('Dive pause blocks every screen action until resume; input and approvals ri
   assert.equal(bar.destroyed,true);
 });
 
-test('Dive overlay uses the orb and top notch waves, and the bar has no text input',()=>{
+test('Dive overlay uses the atom cloud of the board with no sound strip and no Pilot wording, and the bar has no text input',()=>{
   const root=path.resolve(import.meta.dirname,'..');
   const html=fs.readFileSync(path.join(root,'public/dive.html'),'utf8');
   const css=fs.readFileSync(path.join(root,'public/dive.css'),'utf8');
@@ -447,14 +447,16 @@ test('Dive overlay uses the orb and top notch waves, and the bar has no text inp
   assert.doesNotMatch(html,/inputForm|diveInput|sendBtn|<input|<form/i);
   assert.doesNotMatch(css,/inputForm|diveInput|sendBtn/);
   assert.doesNotMatch(js,/inputForm|diveInput|sendBtn|api\?\.input/);
-  // Overlay draws the orb companion and a top-center notch with waveform bars.
-  assert.match(js,/function drawCompanion/);
+  // The same cloud as on the board, moved by the owner's voice; nothing else draws the sound.
+  assert.match(html,/neural-orb\.js[\s\S]*dive\.js/);
+  assert.match(js,/RobinAtomCloud\?\.mount/);
+  assert.match(js,/cloud\?\.level\(voiceLevel\)/);
+  assert.doesNotMatch(js,/drawNotch/);
+  assert.doesNotMatch(html+js,/PILOT/);
+  // Without a graphics card the drawn sphere is still there.
   assert.match(js,/Orbital rings/);
-  assert.match(js,/function drawNotch/);
-  assert.match(js,/const bars = 9/);
   assert.match(js,/case 'level':/);
   assert.match(js,/case 'voice':/);
-  assert.match(js,/drawNotch\(box, now\)/);
 });
 
 
@@ -528,7 +530,7 @@ test('Dive routes Pilot requests through the streamed runner, scopes controls an
   assert.equal(result.actionLog[0].result,'Clicked “OK” in Calculator.');
   assert.deepEqual(controls,[{method:'click',target:'',params:{x:1300,y:250,button:'left',count:1,prepareMs:140}}]);
   assert.equal(captured.length,2);
-  assert.match(captured[0].messages[0].content,/Pilot mode: you operate/);
+  assert.match(captured[0].messages[0].content,/in Dive: you operate/);
   assert.match(captured[0].messages[1].content,/Request: Click OK/);
   assert.match(captured[0].messages[1].content,/#1 Button "OK"/);
   assert.ok(captured[0].options.signal);

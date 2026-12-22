@@ -73,11 +73,6 @@ html, body {
   flex-direction: column;
   transition: filter 0.35s ease, opacity 0.35s ease;
 }
-.desktop.clear-bg .bg-editor {
-  filter: blur(0px);
-  opacity: 0.94;
-}
-
 .bg-editor-bar {
   height: 36px;
   padding: 0 14px;
@@ -773,12 +768,10 @@ button, input, textarea, select { font-family: inherit; }
 
 /* Live activity behind everything */
 .bg-editor { inset: 58px 48px 150px; background: rgba(17, 18, 20, 0.6); }
-.desktop.clear-bg .bg-editor { pointer-events: auto; background: rgba(25, 25, 26, 0.82); z-index: 2; }
 .bg-sidebar { overflow: hidden; }
 .bg-sidebar button { display: block; width: 100%; padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: #808185; font: inherit; line-height: 1.5; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .bg-sidebar button:hover, .bg-sidebar .active-file { background: rgba(226, 228, 234, 0.09); color: #eaecf2; }
 .bg-sidebar [data-status="failed"] { color: #fca5a5; }
-.desktop.clear-bg .bg-code { overflow: auto; color: #a0a2a6; }
 .bg-code div { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Top bar */
@@ -1084,3 +1077,12 @@ body.has-sites:not(.split-view, .mail-view) #hologram { top: 104px; max-height: 
 
 /* Reports and alerts keep their lines. */
 details.result p { white-space: pre-line; overflow-wrap: anywhere; }
+
+/* ---- Robin free on the desktop (free.js): no background and no terminal behind, only Robin and what is in use ---- */
+body.free, html:has(body.free) { background: transparent; }
+.free:not(.free-solid) .desktop { background: none; }
+.free:not(.free-solid) .desktop::before, .free .bg-editor, .free:not(.free-solid) :is(#orbCanvas, #musicWaves, .connector-layer, #teamLines) { display: none; }
+.free:not(.free-solid, .free-open) :is(.topbar, .mood-bar, #card-system, #quickChips, #commandBar, .orb-wave, .orb-status-pill) { display: none; }
+/* The window is cut close around each part, so a wide shadow would end in a hard line. */
+.free:not(.free-solid) :is(.board-card, .mood-bar, #hologram, #orbMenu, .command-bar) { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
+.free:not(.free-solid) .topbar { border-radius: 0 0 14px 14px; }

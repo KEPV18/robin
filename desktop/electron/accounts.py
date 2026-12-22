@@ -533,6 +533,8 @@ def run(data):
     resource = build(service, version, credentials=creds, static_discovery=True)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import google_easy
+    # “sheets.read” means read.
+    method = method.removeprefix(service + ".") if method.removeprefix(service + ".") in google_easy.COMMANDS.get(service, ()) else method
     if method in google_easy.COMMANDS.get(service, ()):
         result = google_easy.run(service, method, params, resource, lambda: build(
             'sheets', 'v4', credentials=Credentials.from_authorized_user_file(grant('sheets')), static_discovery=True))

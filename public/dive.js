@@ -50,7 +50,7 @@
     document.body.dataset.dive = 'overlay';
     canvas.hidden = false;
     const ctx = canvas.getContext('2d');
-    const ORB_R = 32;
+    const ORB_R = 44;
     let screen = null;
     let paused = false;
     let testMode = false;
@@ -152,6 +152,49 @@
       const k = 1 - Math.exp(-Math.max(1, dt) / 170);
       follow.x += (tx - follow.x) * k;
       follow.y += (ty - follow.y) * k;
+    }
+
+    /* The same atom cloud as on Robin's board (neural-orb.js), on its own canvas under this one.
+       The drawn sphere below stays for a machine that cannot draw the cloud. */
+    const CLOUD = 144;
+    let cloud = null, cloudAt = -1e9, cloudMisses = 0, loudAt = -1e9, pilotAt = -1e9;
+    function mountCloud() {
+      if (cloud || cloudMisses >= 6 || performance.now() - cloudAt < 1500) return;
+      cloudAt = performance.now();
+      const node = $('diveOrb');
+      cloud = node && window.RobinAtomCloud?.mount(node, { size: CLOUD, grains: 16000, maxPx: 320 }) || null;
+      if (cloud) node.addEventListener('robin-orb-lost', cloudLost, { once: true });
+      else cloudLost();
+    }
+    // Sleep or a switched graphics card takes the drawing away: a new canvas brings it back.
+    function cloudLost() {
+      cloudMisses = cloud && performance.now() - cloudAt > 60000 ? 0 : cloudMisses + 1;
+      cloud = null;
+      const old = $('diveOrb');
+      if (!old) return;
+      const fresh = old.cloneNode();
+      fresh.hidden = true;
+      old.replaceWith(fresh);
+      if (cloudMisses < 6) setTimeout(() => { mountCloud(); wake(); }, 2000 * cloudMisses);
+    }
+    function cloudMood(now) {
+      if (paused) return 'sleep';
+      if (voiceState === 'speaking') return 'speaking';
+      if (voiceState === 'listening' || now - loudAt < 700) return 'listening';
+      const mood = pilot.on ? pilotMood() : 'ready';
+      if (mood === 'busy') return /think|look|read/i.test(pilot.status) ? 'thinking' : 'executing';
+      if (mood === 'halt' && now - pilotAt < 3000 && pilot.status === 'error') return 'error';
+      if (mood === 'halt' && pilot.status !== 'stopped' && pilot.status !== 'error') return 'permission';
+      if (mood === 'done' && now - pilotAt < 2500) return 'success';
+      return voiceState === 'transcribing' ? 'thinking' : 'idle';
+    }
+    function placeCloud(now, x, y, by, box) {
+      const node = $('diveOrb');
+      if (!here || !cloud) { cloud?.stop(); if (node && !node.hidden) node.hidden = true; return; }
+      node.hidden = false;
+      cloud.mood(cloudMood(now));
+      if (!document.hidden) cloud.start();
+      node.style.transform = `translate(${(x * box.sx - CLOUD / 2).toFixed(1)}px,${(y * box.sy - CLOUD / 2).toFixed(1)}px) scale(${by.x.toFixed(3)},${by.y.toFixed(3)})`;
     }
 
     function resize() {
@@ -352,9 +395,11 @@
       const bob = !reducedMotion ? (walking ? Math.sin((now - walk.start) / 85) * 3 : speaking ? Math.sin(now / 520) * 2 : idleBob) : 0;
       const x = companion.x + follow.x, y = companion.y + follow.y + bob;
       const R = ORB_R;
+      placeCloud(now, x, y, squash(now), box);
       const phase = reducedMotion ? 0 : now / 1000;
       ctx.save();
 
+      if (!cloud) {
       // Soft ground shadow and halo.
       const shadow = ctx.createRadialGradient(x, y + R * 1.05, 2, x, y + R * 1.05, R * 1.15);
       shadow.addColorStop(0, 'rgba(0,0,0,.34)');
@@ -438,6 +483,7 @@
       ctx.strokeStyle = 'rgba(255,255,255,.32)';
       ctx.lineWidth = 1.2;
       ctx.stroke();
+      }
 
       // Eyes and pupils: look at the pointer or Pilot's cursor, with a tiny idle drift.
       ctx.save();
@@ -450,7 +496,8 @@
       const gFar = Math.hypot(gx, gy) || 1;
       const pupilX = (gx / gFar) * eyeW * 0.2;
       const pupilY = (gy / gFar) * eyeH * 0.22;
-      for (const ox of [-R * 0.31, R * 0.31]) {
+      if (cloud) drawCloudEyes(now, x, y, gx / gFar * Math.min(1, gFar / 130), gy / gFar * Math.min(1, gFar / 130));
+      else for (const ox of [-R * 0.31, R * 0.31]) {
         if (paused) {
           ctx.fillStyle = '#fbbf24';
           roundRect(x + ox - eyeW * 0.62, y - eyeH / 2, eyeW * 1.24, eyeH, eyeH / 2);
@@ -483,19 +530,6 @@
       }
       ctx.restore();
 
-      // Name tag.
-      ctx.font = '600 10px ui-monospace, monospace';
-      const label = 'ROBIN';
-      const lw = ctx.measureText(label).width + 14;
-      ctx.fillStyle = 'rgba(13, 17, 24, .78)';
-      roundRect(x - lw / 2, y + R + 12, lw, 17, 8);
-      ctx.fill();
-      ctx.fillStyle = '#e4e8f0';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label, x, y + R + 20.5);
-      ctx.restore();
-
       if (paused) {
         ctx.save();
         const text = 'DIVE PAUSED';
@@ -519,6 +553,20 @@
       drawSpeech(box);
     }
 
+    // The eyes of the board: two light capsules that move with the gaze and change shape with the mood.
+    function drawCloudEyes(now, x, y, gx, gy) {
+      const mood = cloudMood(now), k = ORB_R / 92;
+      let [w, h] = { sleep: [22, 5], thinking: [22, 14], executing: [20, 22], listening: [20, 34], success: [24, 12], permission: [20, 24] }[mood] || [18, 30];
+      if (!reducedMotion && mood !== 'sleep' && now % 3800 < 130) h = 3;
+      const reach = mood === 'sleep' ? 0 : 17 * k;
+      ctx.fillStyle = paused ? '#fbbf24' : '#f7f8fb';
+      ctx.shadowColor = paused ? 'rgba(251,191,36,.7)' : 'rgba(232,238,248,.85)';
+      for (const side of [-1, 1]) {
+        roundRect(x + side * 21.5 * k + gx * reach - w * k / 2, y + gy * reach - h * k / 2, w * k, h * k, Math.min(w, h) * k / 2);
+        ctx.fill();
+      }
+    }
+
     // Held, Robin stretches along the pull; let go or landed, it wobbles and settles.
     function squash(now) {
       if (reducedMotion) return { x: 1, y: 1 };
@@ -527,69 +575,6 @@
       if (!bounceAt || t > .8) return { x: 1, y: 1 };
       const wave = Math.sin(t * 22) * Math.exp(-t * 6) * .2;
       return { x: 1 + wave, y: 1 - wave };
-    }
-
-    function drawNotch(box, now) {
-      const width = Math.min(228, Math.max(168, box.width * 0.13));
-      const height = 34;
-      const x = (box.width - width) / 2;
-      const y = 0;
-      const radius = 16;
-      ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,.45)';
-      ctx.shadowBlur = 18;
-      ctx.shadowOffsetY = 4;
-      ctx.fillStyle = 'rgba(7, 8, 11, .95)';
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + width, y);
-      ctx.lineTo(x + width, y + height - radius);
-      ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-      ctx.lineTo(x + radius, y + height);
-      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255,255,255,.12)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x + width, y + height - radius);
-      ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-      ctx.lineTo(x + radius, y + height);
-      ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
-      ctx.stroke();
-
-      const bars = 9, barW = 3.2, gap = 5;
-      const total = bars * barW + (bars - 1) * gap;
-      const startX = box.width / 2 - total / 2;
-      const centerY = y + height / 2 + 1;
-      const active = !paused && (voiceState === 'speaking' || voiceState === 'listening' || voiceState === 'transcribing' || voiceState === 'microphone' || now - voiceAt < 700);
-      const speaking = voiceState === 'speaking';
-      const level = clamp(Number(voiceLevel) || 0, 0, 1);
-      ctx.shadowColor = paused ? 'rgba(251,191,36,.55)' : 'rgba(226,232,242,.45)';
-      ctx.shadowBlur = active ? 7 : 3;
-      for (let i = 0; i < bars; i++) {
-        const center = 1 - Math.abs(i - (bars - 1) / 2) / ((bars - 1) / 2);
-        let wave;
-        if (paused) {
-          wave = 0.14 + 0.06 * center;
-        } else if (active) {
-          const t = reducedMotion ? 0 : now / 1000;
-          const motion = reducedMotion ? 0.55 : 0.55 + 0.45 * Math.sin(t * 9 + i * 1.15) * Math.sin(t * 4.3 + i * 0.6);
-          const energy = speaking ? Math.max(level, 0.34) : Math.max(level, 0.08);
-          wave = clamp((0.22 + energy * 1.25) * (0.38 + 0.62 * center) * Math.max(0.25, motion), 0.12, 1);
-        } else {
-          wave = 0.22 + 0.28 * center;
-        }
-        const h = Math.max(3, (height - 16) * wave);
-        const bx = startX + i * (barW + gap);
-        ctx.fillStyle = paused ? 'rgba(251,191,36,.9)' : `rgba(232,237,246,${(0.55 + wave * 0.45).toFixed(2)})`;
-        roundRect(bx, centerY - h / 2, barW, h, barW / 2);
-        ctx.fill();
-      }
-      ctx.restore();
     }
 
     function drawPilotCursor(now, box) {
@@ -776,12 +761,13 @@
     }
 
     function drawPilotPill(box, now) {
-      if (!pilot.on) return;
+      // On Robin's own screen the control bar already says this.
+      if (!pilot.on || here || pilotMood() === 'ready') return;
       const width = Math.min(440, box.width - 24);
       if (width < 200) return;
       const height = 44;
       const x = (box.width - width) / 2;
-      const y = 42;
+      const y = 10;
       const cy = y + height / 2;
       const mood = pilotMood();
       const color = mood === 'done' ? '#2ee59d' : mood === 'halt' ? '#ffb02e' : '#ff3b3b';
@@ -838,23 +824,8 @@
       ctx.arc(rcx, cy, core, 0, Math.PI * 2);
       ctx.fill();
 
-      // PILOT title.
-      ctx.fillStyle = '#f2f4f8';
       ctx.textBaseline = 'middle';
-      ctx.font = '700 14px system-ui, -apple-system, "Segoe UI", sans-serif';
-      let tx = x + 44;
-      for (const ch of 'PILOT') {
-        ctx.fillText(ch, tx, cy);
-        tx += ctx.measureText(ch).width + 2.2;
-      }
-      tx += 7;
-      ctx.strokeStyle = '#2c303a';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(tx, cy - 9);
-      ctx.lineTo(tx, cy + 9);
-      ctx.stroke();
-      tx += 11;
+      let tx = x + 46;
 
       // Right side: elapsed time and ESC×2 hint while working.
       ctx.font = '12px ui-monospace, "SFMono-Regular", Consolas, monospace';
@@ -869,7 +840,7 @@
         right -= ctx.measureText(text).width + 10;
       }
       if (working) {
-        const label = 'ESC×2';
+        const label = 'Ctrl+Shift+Esc';
         ctx.font = '9px ui-monospace, "SFMono-Regular", Consolas, monospace';
         const bw = ctx.measureText(label).width + 10;
         const bx = right - bw;
@@ -930,7 +901,7 @@
       const width = Math.min(460, Math.max(240, box.width - 40));
       const height = 68;
       const x = (box.width - width) / 2;
-      const y = pilot.on ? 96 : 52;
+      const y = here ? 128 : pilot.on ? 64 : 16;
       ctx.save();
       ctx.shadowColor = 'rgba(0,0,0,.5)';
       ctx.shadowBlur = 22;
@@ -967,15 +938,13 @@
       drawRipples(now);
       ctx.restore();
       if (here) {
+        mountCloud();
         const by = squash(now);
         ctx.save();
         ctx.translate(companion.x, companion.y); ctx.scale(by.x, by.y); ctx.translate(-companion.x, -companion.y);
         drawCompanion(now, box);
         ctx.restore();
-      }
-      ctx.save();
-      drawNotch(box, now);
-      ctx.restore();
+      } else placeCloud(now, 0, 0, { x: 1, y: 1 }, box);
       ctx.save();
       drawTestBanner(box);
       ctx.restore();
@@ -1013,7 +982,7 @@
       const pilotSlow = pilotWorking();
       const voiceLoop = !paused && !reducedMotion && (voiceState === 'speaking' || voiceState === 'transcribing' || now - voiceAt < 700);
       const busy = !paused && (moving || held || now - bounceAt < 800 || ripplesActive || pilotFast || voiceLoop || pilotSlow);
-      const idleLoop = !paused && !reducedMotion && !document.hidden;
+      const idleLoop = here && !paused && !reducedMotion && !document.hidden;
       const interval = busy ? 16 : 33;
       if (busy || now - lastDraw >= interval) {
         draw(now);
@@ -1106,6 +1075,7 @@
           break;
         }
         case 'pilot':
+          pilotAt = performance.now();
           pilot = {
             on: event.on !== false, status: String(event.status || ''),
             step: Number(event.step) || 0, since: Number(event.since) || 0,
@@ -1165,6 +1135,8 @@
         case 'level':
           voiceLevel = clamp(Number(event.value) || 0, 0, 1);
           voiceAt = performance.now();
+          if (voiceLevel > .12) loudAt = voiceAt;
+          cloud?.level(voiceLevel);
           if (!paused && !reducedMotion) wake(); else draw(voiceAt);
           break;
         case 'walk': {
@@ -1513,6 +1485,8 @@
         failed: 'Voice error',
       };
       voiceLabel.textContent = labels[value] || value;
+      // Robin itself shows listening and speaking; words are for a voice that is not working.
+      voiceState.hidden = !(muted || ['muted', 'off', 'failed'].includes(value));
     }
 
     function setCaption(text) {

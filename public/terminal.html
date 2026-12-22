@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self'" />
+  <title>Robin Terminal</title>
+  <link rel="icon" href="/robin.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/companion.css" />
+  <style>
+    html, body { height: 100%; margin: 0; background: #131417; }
+    #logLines { box-sizing: border-box; height: 100%; padding: 16px 18px; overflow: auto; font: 12.5px/1.7 var(--font-mono, ui-monospace, monospace); color: #a9abb0; user-select: text; }
+    #logLines div { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #logLines:empty::before { content: 'Nothing is running. What Robin does appears here.'; color: #7d7f84; }
+  </style>
+</head>
+<body>
+  <div id="logLines" class="bg-code" tabindex="0" aria-label="What Robin is doing"></div>
+  <script src="/terminal.js"></script>
+</body>
+</html>

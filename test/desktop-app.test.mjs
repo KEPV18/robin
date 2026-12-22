@@ -77,7 +77,7 @@ test('the desktop app starts hidden, loads every script and answers locally', { 
   t.after(() => { if (!t.passed) console.log('desktop app log tail:\n' + log.slice(-1500)); app.stderr.destroy(); });
 
   const page = await until(async () => (await (await fetch(`http://127.0.0.1:${port + 2}/json/list`, { signal: AbortSignal.timeout(3000) })).json())
-    .find((x) => x.type === 'page' && x.url.startsWith(`http://127.0.0.1:${port}/`)), 40000, 'the Robin page');
+    .find((x) => x.type === 'page' && /^http:\/\/127\.0\.0\.1:\d+\/(\?.*)?$/.test(x.url)), 40000, 'the Robin page');
   const tab = devtools(page.webSocketDebuggerUrl);
   t.after(() => tab.close());
   await tab.call('Runtime.enable');

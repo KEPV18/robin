@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/dive.css" />
 </head>
 <body data-dive="loading">
+  <canvas id="diveOrb" aria-hidden="true" hidden></canvas>
   <canvas id="diveCanvas" aria-hidden="true" hidden></canvas>
 
   <main id="diveBar" data-collapsed="true" hidden aria-label="Robin Dive controls">
@@ -32,7 +33,6 @@
 
       <div class="dive-pilot" id="pilotRow" hidden>
         <span class="pilot-reticle" aria-hidden="true"></span>
-        <span class="dive-label">PILOT</span>
         <span id="pilotState">ready</span>
         <span id="pilotStep"></span>
         <span id="pilotTime"></span>
@@ -61,6 +61,7 @@
     </div>
   </main>
 
+  <script src="/neural-orb.js" defer></script>
   <script src="/dive.js" defer></script>
 </body>
 </html>
