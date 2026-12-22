@@ -1210,7 +1210,8 @@ async function tool(req,client) {
   // Approval is shown in the window, so a closed one is never a reason to read it another way.
   // Reading mail, calendar and accounts needs the window only when a question must be asked (Permissions.canShow);
   // anything that clicks, types or sends on the owner's behalf still needs it open.
-  if(!seen() && !['mail','google','github','device'].includes(req.action)) return {error:CLOSED};
+  if(!seen() && !['mail','google','github','device'].includes(req.action))
+    return {error:['open','read'].includes(req.action)?CLOSED+' To only read a web page, use web_extract or web_search instead: they need no window.':CLOSED};
   if(req.action==='control'){
     if(dive?.active){
       const payload=controlPayload(req);

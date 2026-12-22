@@ -79,4 +79,7 @@ def down(*a, **k): raise OSError('refused')
 urllib.request.urlopen = down
 assert 'Do not guess' in json.loads(r.handle({'action': 'limits'}))['error']
 urllib.request.urlopen = real_open
+# Another tool's name in action is named as the mistake, not answered with an unrelated error.
+out = json.loads(r.handle({'action': 'cronjob_manage', 'method': 'list'}))
+assert "'cronjob_manage' is not an action" in out['error'] and 'tool_search' in out['error'], out
 print('OpenCode sessions answer in one call; limits come from Robin itself; a screen becomes words by the vision model, then by OCR, never by a guess.')
