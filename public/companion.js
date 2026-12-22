@@ -386,7 +386,7 @@
     }
     if (limits().length) add('limit', 'Model limit reached', limits()[0].textContent + '. A spare model answers meanwhile.', 'See limits', () => $('limitBar').click());
     const failed = jobs[0]?.status === 'failed' ? jobs[0] : null;
-    if (failed) add('job-' + failed.id, 'Last task failed', title(failed), 'Try again', async () => {
+    if (failed) add('job-' + failed.id, 'Last task failed', failed.error ? `${title(failed)} — ${failed.error}` : title(failed), 'Try again', async () => {
       const whole = await fetch('/api/jobs/' + failed.id, { cache: 'no-store' }).then((r) => r.json()).then((d) => d.job).catch(() => null);
       if (!whole?.words) return toast('That request was not saved. Please say it again.');
       ask(whole.words);

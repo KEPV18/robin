@@ -128,6 +128,7 @@ function publicJob(job, full = false) {
     ...(job.status === 'running' ? { sendRequested: sendRequested(job, jobs.values()), words: String(job.prompt).replace(/\n\[[\s\S]*$/, '').slice(0, 300) } : {}),
     steps: job.steps.map((st) => ({ id: st.id, name: st.name, status: st.status })),
     answer: agentText(job.answer).slice(-400),
+    ...(job.status === 'failed' && job.error ? { error: agentText(job.error).slice(0, 300) } : {}),
   };
   if (full) Object.assign(base, { events: job.events, answer: agentText(job.answer), words: String(job.prompt || '').replace(/\n\[[\s\S]*$/, '') });
   return base;
@@ -397,6 +398,8 @@ for (const stored of await loadJobs()) {
   } else {
     const message = stored.error || (terminal ? 'Robin Agent did not complete the request.'
       : 'Robin Agent restarted before confirming completion.');
+    // Keep the reason on the job itself too, or the next save writes the failure back without it.
+    restored.error = message;
     restored.events.push({ event: 'error', data: { message } });
   }
   restored.events.push({ event: 'job_end', data: { status: restored.status } });

@@ -90,9 +90,11 @@
     const model = String(spare?.model || activeSettings.model || info.model || '').trim();
     const namespace = model.includes('/') ? model.split('/')[0].toLowerCase() : '';
     const providerWord = providerName.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ')[0];
-    const shortModel = namespace && (namespace === activeSettings.provider
+    // The catalog's own name ("Nemotron 3.5 Super VL") reads better than the raw id.
+    const named = String(provider?.models?.find((item) => item.id === model)?.label || '').split(' · ')[0].trim();
+    const shortModel = named || (namespace && (namespace === activeSettings.provider
       || namespace === providerWord || namespace.startsWith(providerWord))
-      ? model.slice(model.indexOf('/') + 1) : model;
+      ? model.slice(model.indexOf('/') + 1) : model);
     return {
       provider: providerName,
       model,

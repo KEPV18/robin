@@ -20,6 +20,7 @@ test('an interrupted request is picked up once, recent ones only', async (t) => 
     job('twice', { resume: { prompt: 'Again', lang: 'en', worker: '', resumes: 1 } }),
     job('old', { createdAt: now - 3 * 3600000 }),
     { id: 'done1', title: 'Finished', status: 'done', createdAt: now, steps: [], answer: 'ok', ended: true },
+    { id: 'fail1', title: 'Failed', status: 'failed', createdAt: now, steps: [], answer: '', ended: true, error: 'Every model refused.' },
   ]));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const server = spawn(process.execPath, ['server.mjs'], { cwd: root, stdio: 'ignore',
@@ -35,4 +36,12 @@ test('an interrupted request is picked up once, recent ones only', async (t) => 
   const full = await fetch(`http://127.0.0.1:${port}/api/jobs/${again[0].id}`).then((r) => r.json()).catch(() => null);
   const words = full?.job?.words ?? full?.words ?? '';
   if (words) assert.equal(words, 'Do the thing fresh', 'the note to the engine is not part of the words shown');
+  // A failure keeps its reason across a restart, and the next save keeps it too.
+  let saved;
+  for (let i = 0; i < 40; i++) {
+    saved = JSON.parse(await fsp.readFile(path.join(home, 'jobs.json'), 'utf8')).find((j) => j.id === 'fail1');
+    if (saved && JSON.parse(await fsp.readFile(path.join(home, 'jobs.json'), 'utf8')).some((j) => j.resumedFrom)) break;
+    await wait(250);
+  }
+  assert.equal(saved?.error, 'Every model refused.');
 });
