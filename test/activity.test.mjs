@@ -57,6 +57,8 @@ test('local reports and read-only mail are deduplicated and morning data uses ca
   fs.writeFileSync(path.join(profile,'jobs.json'),JSON.stringify([{createdAt:+yesterday,title:'old'},{createdAt:+today,title:'new'}]));
   const facts=morning(profile,profile,today);
   assert.deepEqual(facts.recentTasks.map(x=>x.request),['old']);
+  fs.writeFileSync(path.join(profile,'memory.json'),JSON.stringify({jobs:[{at:today.toISOString(),title:'new'},{at:yesterday.toISOString(),title:'pushed out',status:'done',summary:'ok'}]}));
+  assert.deepEqual(morning(profile,profile,today).recentTasks,[{request:'pushed out',status:'done',outcome:'ok'}]);
   assert.equal(facts.reports[0].result,'All clear.');
   const notices=[];
   const run=()=>monitor(profile,async()=>({messages:[{id:'1',title:'Mail'}]}),type=>notices.push(type));

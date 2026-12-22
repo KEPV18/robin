@@ -264,6 +264,8 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   await tick();
   assert.equal(captions.at(-1),'Good morning, Boss!');
   assert.match(jobs.at(-1).prompt,/Skip greetings and acknowledgements/);
+  assert.notEqual(jobs.at(-1).sessionId,jobs.at(-2).sessionId,'the first good morning of a day starts a new chat');
+  assert.equal(store.get('robin.morning'),new Date().toDateString());
   assert.equal(callbacks.ack,undefined);
   assert.equal(audio.length,beforeGreeting+1);
   events.answer({data:'{"text":"Yesterday you finished your review."}'});

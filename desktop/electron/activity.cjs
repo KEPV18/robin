@@ -158,7 +158,9 @@ function monitor(profile,account,notify){
 function morning(profile,data,now=new Date()){
   const end=new Date(now);end.setHours(0,0,0,0);
   const start=new Date(end);start.setDate(end.getDate()-1);
-  const tasks=read(path.join(data,'jobs.json'),[]);
+  // The page's own list holds the last forty requests; the memory holds three hundred, so a busy morning cannot push yesterday out.
+  let known=[];try{known=read(path.join(data,'memory.json'),{}).jobs||[];}catch{}
+  const tasks=known.length?known.map(j=>({createdAt:Date.parse(j.at),title:j.title,status:j.status,answer:j.summary})).reverse():read(path.join(data,'jobs.json'),[]);
   const {jobs,reports}=activity(profile);
   const yesterday=at=>at>=start && at<end;
   const date=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');

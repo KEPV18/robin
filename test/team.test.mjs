@@ -35,3 +35,12 @@ test('short music orders count only while a song plays',()=>{
   for(const said of ['Stop the music and send Omar a message','Stop the music. Send Omar a message.','End the meeting','Play the next episode'])
     assert.equal(a.musicIntent(said,true),null,said);
 });
+
+test('a repeated request and Robin\'s own notes never reach the owner', async () => {
+  const { withoutEcho } = await import('../lib/team.mjs');
+  const asked = 'What is new?\n[Reply in English]';
+  assert.equal(withoutEcho('All quiet, Boss.\n\nWhat is new?\n\n[This request has several parts. Plan first. x]', asked), 'All quiet, Boss.');
+  assert.equal(withoutEcho('All quiet.\n[Reply in English]', asked), 'All quiet.');
+  assert.equal(withoutEcho('A list:\n[1] one\n[2] two', asked), 'A list:\n[1] one\n[2] two');
+  assert.equal(withoutEcho('', asked), '');
+});

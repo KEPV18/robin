@@ -17,7 +17,7 @@ import { DATA_DIR, recall, recentJobs, recordJob, formatFacts, formatJobs, memor
 import { learn, habits, relevantHabits, formatHabits, forget } from './lib/habits.mjs';
 import { skillsIndex } from './lib/skills.mjs';
 import { loadSettings, saveSettings } from './lib/settings.mjs';
-import { WORKER, askInstinct, needsPlan, ownWords, plan, withPlan } from './lib/team.mjs';
+import { WORKER, askInstinct, needsPlan, ownWords, plan, withoutEcho, withPlan } from './lib/team.mjs';
 import { agentStatus, startRun, streamRun, approve as agentApprove, stopRun } from './lib/agent.mjs';
 import {
   AGENT_HOME, agentText, gatewayFailure, providerSettings, providerKey, fallbackChain,
@@ -96,7 +96,8 @@ function createJob({ prompt, lang, conversationId, worker }) {
 
 function emitTo(job, event, data) {
   if (event === 'token') job.answer += data.text;
-  if (event === 'answer') job.answer = data.text;
+  if (event === 'answer') job.answer = data.text = withoutEcho(data.text, job.prompt);
+  if (event === 'done') job.answer = withoutEcho(job.answer, job.prompt);
   if (event === 'tool_start') {
     job.steps.push({ id: data.id, name: data.name, status: 'running', detail: JSON.stringify(data.args || {}) });
   }
@@ -357,7 +358,7 @@ function persistJobs(ending) {
 async function finishJob(job) {
   job.pendingApproval = null;
   try {
-    await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer });
+    if (!job.check) await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer });
     if (job.worker === 'helper' && job.conversationId) await topicEnded(job.conversationId.slice(6), { status: job.status, answer: agentText(job.answer) }).catch(() => {});
     if (job.worker !== 'instinct' && !job.check) {
       await learn({ prompt: ownWords(job.prompt), status: job.status,
