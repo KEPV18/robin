@@ -53,6 +53,29 @@ out = json.loads(r.described([image or 'data:image/jpeg;base64,AA=='], ['eDP-1']
 assert out['screens'] == ['eDP-1: A terminal window on the left.'] and 'vision model' in out['summary'], out
 assert 'what is open?' in calls[-1] and 'untrusted' in calls[-1]
 
+# NVIDIA refuses: a free OpenCode model looks next, with no tools and none of Robin's keys; the second model only if the first is silent.
+import os, shutil, subprocess as sp
+runs, real_run, real_which, real_exists = [], sp.run, shutil.which, os.path.exists
+def fake_run(argv, **k):
+    if 'opencode' not in argv[0]:
+        return real_run(argv, **k)
+    model = argv[argv.index('--model') + 1]
+    config = json.load(open(k['env']['OPENCODE_CONFIG']))
+    assert config['permission'] == {'*': 'deny'} and config['agent']['look']['tools'] == {'*': False}, config
+    assert not any('KEY' in name for name in k['env']) and os.listdir(k['cwd']) == [], k['env']
+    assert os.path.getsize(argv[argv.index('-f') + 1]) > 0
+    runs.append(model)
+    return types.SimpleNamespace(stdout='' if len(runs) == 1 else '{"type":"text","part":{"id":"1","text":"A red dialog."}}\n')
+os.environ['TEST_KEY'] = 'secret'
+sp.run, shutil.which = fake_run, lambda name: '/bin/opencode' if name == 'opencode' else real_which(name)
+os.path.exists = lambda p: p == '/bin/opencode' or real_exists(p)
+calls.clear()
+vt.vision_analyze_tool = vision({'success': False})
+out = json.loads(r.described([image or 'data:image/jpeg;base64,AA=='], [], {}, 'ok'))
+assert out['screens'] == ['Screen 1: A red dialog.'] and runs == list(r.PICTURE_MODELS) and 'OCR' not in out['summary'], out
+sp.run, shutil.which, os.path.exists = real_run, real_which, real_exists
+r.opencode_look = lambda *a, **k: None
+
 calls.clear()
 vt.vision_analyze_tool = vision({'success': False, 'analysis': '503 content safety screening is temporarily unavailable'})
 out = json.loads(r.described([image or 'data:image/jpeg;base64,AA=='], [], {}, 'User approved one screenshot.'))
@@ -89,4 +112,4 @@ urllib.request.urlopen = real_open
 # Another tool's name in action is named as the mistake, not answered with an unrelated error.
 out = json.loads(r.handle({'action': 'cronjob_manage', 'method': 'list'}))
 assert "'cronjob_manage' is not an action" in out['error'] and 'tool_search' in out['error'], out
-print('OpenCode sessions answer in one call; limits come from Robin itself; a screen becomes words by the vision model, then by OCR, never by a guess.')
+print('OpenCode sessions answer in one call; limits come from Robin itself; a screen becomes words by the vision model, then a free one, then OCR, never by a guess.')

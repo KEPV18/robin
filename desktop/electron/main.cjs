@@ -792,6 +792,7 @@ async function saveNames(req){
   return {started:true,...names.start(found.people,found.problems),note:'It runs in the background. Robin announces the end. Do not wait for it.'};
 }
 const tv=require('./tv.cjs').television({data});
+let announceWork=()=>{};
 const music=require('./music.cjs').music({
   view:()=>{
     const v=new WebContentsView({webPreferences:{partition:'persist:music',sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,autoplayPolicy:'no-user-gesture-required'}});
@@ -1568,12 +1569,12 @@ async function start(){
   });
   const {monitor,morning}=require('./activity.cjs');
   const alerts=monitor(profile,account,(type,count,unread,item)=>{
-    const body=type==='calendar'?'A calendar event is coming up.':type==='tasks'?'You have a Google Tasks reminder.':type==='timer'?'Timer finished.':type==='connection'?'A Google connection needs attention.':['mail','gmail'].includes(type)?'You have new mail.':type==='schedule'?'A scheduled update is ready.':
+    const body=type==='work'?item?.title||'News from the team\'s work.':type==='calendar'?'A calendar event is coming up.':type==='tasks'?'You have a Google Tasks reminder.':type==='timer'?'Timer finished.':type==='connection'?'A Google connection needs attention.':['mail','gmail'].includes(type)?'You have new mail.':type==='schedule'?'A scheduled update is ready.':
       type==='mail-error'?'Check your Gmail connection.':'Check the task schedule.';
     const arabic={calendar:'عندك ميعاد قرب.',tasks:'عندك تذكير بمهمة.',timer:'المؤقت خلص.',connection:'في حساب جوجل محتاج مراجعة.',
-      mail:'وصلك إيميل جديد.',gmail:'وصلك إيميل جديد.',schedule:'في تحديث مجدول جاهز.','mail-error':'راجع ربط الجيميل.'}[type]||'راجع المهام المجدولة.';
+      mail:'وصلك إيميل جديد.',gmail:'وصلك إيميل جديد.',schedule:'في تحديث مجدول جاهز.',work:'في جديد في شغل الفريق.','mail-error':'راجع ربط الجيميل.'}[type]||'راجع المهام المجدولة.';
     send('activity',{type,count,unread,body,arabic});
-    const detail=item?[String(item.sender||'').replace(/\s*<.*/,''),item.title].filter(Boolean).join(' · ').slice(0,160):'';
+    const detail=item&&type==='work'?String(item.body||'').slice(0,400):item?[String(item.sender||'').replace(/\s*<.*/,''),item.title].filter(Boolean).join(' · ').slice(0,160):'';
     const {Notification}=require('electron');
     if(Notification.isSupported()) {
       const notice=new Notification({title:count>1?body+' ('+count+')':body,body:detail,silent:true});
@@ -1591,6 +1592,7 @@ async function start(){
     }
   };
   announce=warn;
+  announceWork=(id,title,text)=>alerts.work(id,title,text);
   // Hearing runs on the graphics card only with the charger, so it starts again when that changes. Never in the middle of a sentence.
   const {powerMonitor}=require('electron');
   let moving=null;

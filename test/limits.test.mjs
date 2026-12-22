@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { guessed, limitsReader, summarize } from '../lib/limits.mjs';
-import { fallbackChain } from '../lib/agent-runtime.mjs';
+import { fallbackChain, withPatience } from '../lib/agent-runtime.mjs';
 import fsSync from 'node:fs';
 import { nvidiaRefusal, usedIn, busiest, learnedNvidia, nvidiaWatch } from '../lib/limits.mjs';
 
@@ -150,4 +150,13 @@ test('NVIDIA limits are learned from what went through before it refused', async
   const degraded = learnedNvidia({ ...use, refusals: [{ ...use.refusals[0], message: 'HTTP 400 DEGRADED function cannot be invoked | provider=nvidia' }] }, now);
   assert.match(degraded.notes.at(-1), /NVIDIA reported the model degraded — switching models\./);
   fsSync.rmSync(home, { recursive: true, force: true });
+});
+
+test('a silent NVIDIA model is given up quickly, and a limit set by hand stays', () => {
+  const by = 'nvidia/nemotron-3.5-super-vl-120b-a12b', set = withPatience({ model: { default: 'x' }, providers: { 'claude-cli': { models: [1] }, nvidia: { models: { [by]: { stale_timeout_seconds: 90 } } } } });
+  assert.equal(set.providers.nvidia.models[by].stale_timeout_seconds, 90);
+  assert.equal(set.providers.nvidia.models['nvidia/nemotron-3.5-lightning-30b-a3b'].stale_timeout_seconds, 25);
+  assert.deepEqual(set.providers['claude-cli'], { models: [1] });
+  assert.equal(withPatience({}).providers.nvidia.models[by].stale_timeout_seconds, 45);
+  assert.deepEqual(withPatience(set), set);
 });

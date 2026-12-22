@@ -146,7 +146,7 @@ function monitor(profile,account,notify){
       failed=true;
     }finally{running=false;}
   }
-  return {poll,snapshot,timer(){add('timer',[{id:String(Date.now()),at:Date.now(),title:'Timer finished',body:''}]);},
+  return {poll,snapshot,work(id,title,body){add('work',[{id,at:Date.now(),title,body}]);},timer(){add('timer',[{id:String(Date.now()),at:Date.now(),title:'Timer finished',body:''}]);},
     // One notification by its key, or all of them.
     read(key){
       const keys=everything(activity(profile).reports).map(i=>i.key);

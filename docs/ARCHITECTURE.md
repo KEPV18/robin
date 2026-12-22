@@ -70,6 +70,8 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 
 - الاختيار محفوظ في `agent/config.yaml` (ملف JSON صالح كـ YAML — المحرّك كان يحفظه YAML عادي فيكسر كل الطلبات، و`tools/runtime-entry.py` يصلح هذا).
 - **الآن** (تحديث 2026-12-21): `nvidia` / `nvidia/nemotron-3.5-super-vl-120b-a12b` أساسي، والبدائل بالترتيب `nvidia/nemotron-3.5-lightning-30b-a3b` → Codex `gpt-6.2-astra` → OpenCode `opencode/deepseek-v4.1-flash-free` (قرار المالك).
+  - **موديل ساكت**: `withPatience` في `lib/agent-runtime.mjs` بيدي NVIDIA الأساسي 45 ثانية والتاني 25 (`providers.nvidia.models.<id>.stale_timeout_seconds`)، و`HERMES_STREAM_STALE_GIVEUP=1` بيخلي اللي بعده يستلم من أول سكتة بدل ما يتسأل تاني.
+  - **الصور**: NVIDIA، وبعده موديل مجاني من OpenCode من غير أدوات ولا مفاتيح (`opencode_look`)، وبعده OCR.
 - سلسلة البدائل عند انتهاء الحد (`CHAIN` في `lib/agent-runtime.mjs`): NVIDIA Super VL → NVIDIA Lightning → Codex → OpenCode deepseek free. **Claude برا Robin** بقرار المالك (2026-12-18): خطته للتطوير. المساعدين بيشتغلوا على النموذج المختار (`WORKER = null`)، وتحذيرات حد Claude مش بتتقال.
 - Codex لو رصيده خلص (`credits`) مش بيتسأل تاني 3 ساعات؛ أي حد تاني 10 دقايق. اختياره باليد من لوحة النماذج بيلغي الحظر.
 - كل مزوّد = plugin بايثون يلف أداة CLI حقيقية، ويُبقي عملية النموذج مفتوحة ويرسل الجديد فقط (لا يعيد إرسال المحادثة كلها):
