@@ -793,6 +793,21 @@ async function saveNames(req){
 }
 const tv=require('./tv.cjs').television({data});
 let announceWork=()=>{};
+// What an add-on of this computer may use. Addresses and names of the owner's own sites live with the add-on, never here.
+const addons=require('./addons.cjs').addons({data,host:{data,home:app.getPath('home'),ask:(info,client)=>permissions.ask(info,client),
+  google:(method,params,client)=>tool({action:'google',target:'sheets',method,params:JSON.stringify(params)},client),
+  request:(url,options)=>session.fromPartition('persist:sites').fetch(url,options),
+  // One value from the storage of a site that the owner is signed in to, read by an unseen page of that address.
+  stored:async(address,key)=>{
+    const page=new BrowserWindow({show:false,webPreferences:{partition:'persist:sites',sandbox:true,contextIsolation:true,nodeIntegration:false,javascript:true}});
+    try{
+      await Promise.race([page.loadURL(new URL('/robots.txt',address).href).catch(()=>{}),new Promise(r=>setTimeout(r,15000))]);
+      if(new URL(page.webContents.getURL()).origin!==new URL(address).origin)return '';
+      return String(await page.webContents.executeJavaScriptInIsolatedWorld(908,[{code:`localStorage.getItem(${JSON.stringify(key)})||''`}])||'');
+    }finally{page.destroy();}
+  },
+  board:rows=>{if(active)select(0);send('board',statusBoard(rows));},
+  notify:text=>send('notice',text),tell:(id,title,text)=>announceWork(id,title,text)}});
 const music=require('./music.cjs').music({
   view:()=>{
     const v=new WebContentsView({webPreferences:{partition:'persist:music',sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,autoplayPolicy:'no-user-gesture-required'}});
@@ -1204,6 +1219,10 @@ async function tool(req,client) {
     try{params=JSON.parse(req.params||'{}')||{};}catch{}
     return music.control(req.method,req.target,params);
   }
+  const added=addons.run(req,client);
+  if(added)return added;
+  const closed=req.action==='open'&&addons.refuse(req.target);
+  if(closed)return {error:closed};
   if(req.action==='tv'){
     if(!await permissions.ask({title:'Control the TV?',detail:[req.method,req.target].filter(Boolean).join(' · ').slice(0,300),
       explanation:'Robin uses the remote keys and apps of your Sharp TV over the home network.'},client,'TV · control')||client.destroyed)return {error:'Denied or cancelled'};
@@ -1591,6 +1610,7 @@ async function start(){
   };
   announce=warn;
   announceWork=(id,title,text)=>alerts.work(id,title,text);
+  addons.start();
   // Hearing runs on the graphics card only with the charger, so it starts again when that changes. Never in the middle of a sentence.
   const {powerMonitor}=require('electron');
   let moving=null;
@@ -1618,7 +1638,7 @@ async function start(){
     }catch{}
   },15000).unref();
   ipc('activity',read=>read===true ? alerts.read() : typeof read==='string' ? alerts.read(read.slice(0,300)) : alerts.snapshot());
-  ipc('morning',()=>morning(profile,data));
+  ipc('morning',()=>({...morning(profile,data),...addons.facts()}));
   // Once a day what Robin has learned goes to the owner's Drive. Keys and sign-ins never do.
   let backingUp=null;
   const backupNow=()=>backingUp||=account({action:'backup',data}).then(result=>{

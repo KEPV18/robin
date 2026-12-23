@@ -118,6 +118,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 | `mail.cjs`, `accounts.py`, `google_easy.py`, `google_people.py`, `excel.py` | Gmail panel وحسابات Google/GitHub وأوامر Sheets المبسطة |
 | `music.cjs` | YouTube Music في صفحة مخفية + الكلمات المتزامنة |
 | `wechat.py`, `tv.cjs` | WeChat عبر accessibility، تلفزيون Sharp عبر ADB |
+| `addons.cjs` | الإضافات الخاصة بصاحب الجهاز: كل فولدر في `<data>/addons` فيه `addon.json` (الأفعال والنصوص اللي بتشرحها للموديل) و`index.cjs`. الكود بتاعها مش في الريبو ده، وRobin شغال عادي من غيرها |
 | `canvas.cjs`, `activity.cjs`, `history.py` | البطاقات، تقارير المهام المجدولة، سجل المحادثات |
 | `heat.cjs`, `limits.cjs`, `external-screen.cjs`, `gaze.py`, `github.cjs` | تنبيه الحرارة، تنبيه الحدود، الفتح على الشاشة الخارجية، تتبع الماوس، دخول GitHub |
 | `phone/` | واجهة الآيفون (remote.cjs سيرفر TLS، phone.html/js/css، mirror.js، audio.cjs) |
@@ -151,6 +152,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 - **التنقل**: «Go to screen 2» أو الشد بالماوس، من غير موديل (`screenCommand` ثم `move`).
 - **الإيدين**: أول أمر على الشاشة بيفتح الجلسة لوحده ويسأل مرة عن الشاشات المسموحة. `DiveSession` بيرسم الـ cursor والعلامات بس، و`free.aside()` بيشيل روبن من السكة وهو بيضغط أو بيبص. بيسيب الشاشة بعد 3 دقايق سكون.
 - **أداة النموذج `action:"dive"`**: `observe` (يخفي الـ overlays والشريط مؤقتاً، يصوّر الشاشات المختارة بس ويرجّعها كـ `_multimodal` مع لقطة الحالة)، `act` (move/click/drag/scroll/type/key بنفس عقد `control`)، `walk` و`say` و`annotate` و`clear` (رفيق ظاهر وفقاعات وتظليل)، `pause`/`resume`/`stop`. وكلها مرفوضة لو مش شغال أو متوقف مؤقتاً أو على شاشة مش مختارة.
+- الموافقات (`workspace.cjs`): بتستنى 10 دقايق، وأوامر الشاشة 85 ثانية. السكوت مش رفض.
 - **نطاق التحكم**: أي إحداثيات أو named screen لازم تقع على شاشة مختارة؛ النقر بدون إحداثيات بيستخدم مكان المؤشر الحقيقي ويتأكد إنه على شاشة مختارة؛ لو مفيش بيانات مؤشر مايسمحش. أثناء Dive تُرفض أدوات اللوحة المخفية والتبويبات والتحكم العادي عشان مايتلفّش عليها.
 - **تأكيدات محلية لكل فعل خطر**: إرسال/حذف/دفع/تثبيت/تشغيل... أو مفاتيح خطرة (`super`، `alt+f4`، `ctrl+q`، `ctrl+alt+delete`...) أو سطر جديد في النص أو كتابة بعدها Enter/click قريبة → `permissions.ask` على شريط Dive بمفتاح `null` (مش محفوظ كـ always allow). موافقات المحرّك نفسها بتتحوّل لنفس الشريط.
 - **الرجوع**: `stop()` يدمر الـ overlays والشريط، يفضّي الصلاحيات والمختارات والتخطيط، يلغي اختصار الكيبورد، ويظهر اللوحة الرئيسية تاني.
@@ -165,8 +167,6 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 - `test/*.test.mjs`: 84 اختبار Node، منهم `ui.test.mjs` اللي بيفتح الصفحة الحقيقية في Brave headless (عن طريق DevTools protocol، من غير مكتبات) ويتأكد إن مفيش أخطاء JavaScript. GitHub Actions (`.github/workflows/test.yml`) بيشغلهم مع كل push. اختبارات بايثون منفصلة (`fast-claude.py`، `desktop-voice.py`…).
 
 ---
-
-- الموافقات (`workspace.cjs`): بتستنى 10 دقايق، وأوامر الشاشة 85 ثانية. السكوت مش رفض.
 
 ### تطبيق الآيفون (`ios/`)
 - `ios/Robin/App.swift`: الربط بكود QR (`robin://pair`)، وتدوير على عناوين اللابتوب (الشبكة المحلية وTailscale)، وWKWebView بيفتح `phone.html` من `phone/remote.cjs` على البورت 17443.
