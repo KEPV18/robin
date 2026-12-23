@@ -118,6 +118,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 | `mail.cjs`, `accounts.py`, `google_easy.py`, `google_people.py`, `excel.py` | Gmail panel وحسابات Google/GitHub وأوامر Sheets المبسطة |
 | `music.cjs` | YouTube Music في صفحة مخفية + الكلمات المتزامنة |
 | `wechat.py`, `tv.cjs` | WeChat عبر accessibility، تلفزيون Sharp عبر ADB |
+| `repeat.cjs` | رسائل WeChat بتتبعت لوحدها كل كام يوم بنص ثابت من غير موديل: الشات والنص والميعاد في `<data>/repeat-messages.json`. بتستنى لو في مكالمة، ولو مش أكيد إنها اتبعتت مش بتتبعت تاني |
 | `addons.cjs` | الإضافات الخاصة بصاحب الجهاز: كل فولدر في `<data>/addons` فيه `addon.json` (الأفعال والنصوص اللي بتشرحها للموديل) و`index.cjs`. الكود بتاعها مش في الريبو ده، وRobin شغال عادي من غيرها |
 | `canvas.cjs`, `activity.cjs`, `history.py` | البطاقات، تقارير المهام المجدولة، سجل المحادثات |
 | `heat.cjs`, `limits.cjs`, `external-screen.cjs`, `gaze.py`, `github.cjs` | تنبيه الحرارة، تنبيه الحدود، الفتح على الشاشة الخارجية، تتبع الماوس، دخول GitHub |

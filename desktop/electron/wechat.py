@@ -38,8 +38,13 @@ class Event(C.Structure):
                 ('ry', C.c_int), ('state', C.c_uint), ('detail', C.c_uint), ('same', C.c_int)]
 
 
+class Message(C.Structure):
+    _fields_ = [('type', C.c_int), ('serial', C.c_ulong), ('sent', C.c_int), ('display', C.c_void_p), ('window', C.c_ulong),
+                ('kind', C.c_ulong), ('format', C.c_int), ('data', C.c_long * 5)]
+
+
 class Any(C.Union):
-    _fields_ = [('e', Event), ('pad', C.c_long * 24)]
+    _fields_ = [('e', Event), ('m', Message), ('pad', C.c_long * 24)]
 
 
 class Window:
@@ -49,6 +54,7 @@ class Window:
                            ('XKeysymToKeycode', C.c_ubyte)):
             getattr(x, name).restype = kind
         x.XOpenDisplay.argtypes = [C.c_char_p]
+        x.XInternAtom.restype = C.c_ulong
         self.d = C.c_void_p(x.XOpenDisplay(None))
         self.root = x.XDefaultRootWindow(self.d)
 
@@ -80,6 +86,14 @@ class Window:
         self.send(window, 2, 1, detail=code)
         self.send(window, 3, 2, detail=code)
 
+    def close(self, window):
+        """As the owner's X button does it: WeChat goes back to the tray and keeps running."""
+        atom = lambda name: self.x.XInternAtom(self.d, name, 0)
+        any_ = Any()
+        any_.m = Message(33, 0, 1, self.d, window, atom(b'WM_PROTOCOLS'), 32, (C.c_long * 5)(atom(b'WM_DELETE_WINDOW'), 0, 0, 0, 0))
+        self.x.XSendEvent(self.d, C.c_ulong(window), 0, C.c_long(0), C.byref(any_))
+        self.x.XFlush(self.d)
+
 
 # ---- What is on it.
 def walk(node):
@@ -95,6 +109,9 @@ def shown(node):
 
 
 class WeChat:
+    pressed = False  # Send was pressed: from here on nobody may say that nothing went out
+    signed = False
+
     def __init__(self):
         self.window = Window()
 
@@ -280,7 +297,25 @@ def chat_row(text):
 
 def main(request):
     we = WeChat()
+    away = not we.frames()
+    try:
+        return act(we, request)
+    except Exception as error:
+        if not we.pressed:
+            raise
+        return {'unknown': True, 'error': 'Send was pressed, then WeChat could not be read (' + type(error).__name__ + '). Check the chat. Do not send again.'}
+    finally:
+        if away and we.signed and request.get('tidy'):  # it was in the tray before, so it goes back there
+            for frame in we.frames():
+                try:
+                    we.window.close(we.place(frame)[0])
+                except Problem:
+                    pass
+
+
+def act(we, request):
     we.ready()
+    we.signed = True
     method, target = request.get('method'), request.get('target') or ''
     if method == 'status':
         return {'signedIn': True}
@@ -299,11 +334,11 @@ def main(request):
         rows = we.rows()
         whole = [r for r in rows if key(chat_row(r.get_name())['name']) == wanted]
         part = [r for r in rows if wanted in key(chat_row(r.get_name())['name'])]
-        pick = whole or part
+        pick = whole if request.get('exact') else whole or part
         if not pick:
             found = we.search(target)
             whole = [r for r in found if key(chat_row(r.get_name())['name']) == wanted]
-            pick = whole or [r for r in found if wanted in key(r.get_name())]
+            pick = whole or [r for r in found if wanted in key(r.get_name()) and not request.get('exact')]
         if len(pick) != 1:
             names = [chat_row(r.get_name())['name'] for r in pick or rows]
             we.leave_search()
@@ -338,6 +373,7 @@ def main(request):
     if not button:
         Atspi.EditableText.set_text_contents(box, '')
         return {'error': 'The send button was not found. Nothing was sent.'}
+    we.pressed = True
     we.press(button)
     if not we.wait(lambda: not flat(we.text(box)), 6):
         return {'error': 'Send was pressed but the text is still in the box. Not sent.'}

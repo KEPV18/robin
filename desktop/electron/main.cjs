@@ -748,7 +748,8 @@ const wechatRun=request=>once('/usr/bin/python3',['-I',path.join(__dirname,'wech
 async function wechat({method,target,params},client){
   let options={};
   try{options=params?JSON.parse(params):{};}catch{return {error:'params must be JSON.'};}
-  if(!['status','open','chats','read','send'].includes(method))return {error:'Use method status, open, chats, read or send.'};
+  if(method==='repeats')return options.id?repeating.turn(String(options.id),options.on!==false):{repeats:repeating.list()};
+  if(!['status','open','chats','read','send'].includes(method))return {error:'Use method status, open, chats, read, send or repeats.'};
   if(['read','send'].includes(method)&&!String(target||'').trim())return {error:'Put the contact or group name in target.'};
   const text=String(options.text||'').replace(/\r/g,'').trim();
   if(method==='send'&&(!text||text.length>3000))return {error:'params needs {"text":"…"} of up to 3000 characters.'};
@@ -769,6 +770,15 @@ async function wechat({method,target,params},client){
   return wechatRun({method,target:chat.chat,text,again:options.again===true});
 }
 let wechatQueue=Promise.resolve();
+// The owner named chat and words beforehand, so no question on screen; the window goes back to the tray afterwards.
+const repeating=require('./repeat.cjs').repeats({file:path.join(data,'repeat-messages.json'),
+  tell:(title,text,fine)=>fine?announceWork('repeat:'+Date.now(),title,text):announce(title,text,'schedule'),
+  send:(chat,text)=>{
+    const mine=wechatQueue.then(()=>once('/usr/bin/python3',['-I',path.join(__dirname,'wechat.py')],{method:'send',target:chat,text,again:true,exact:true,tidy:true},150000))
+      .then(r=>r||{unknown:true,error:'WeChat did not answer.'});
+    wechatQueue=mine.catch(()=>{});
+    return mine;
+  }});
 const names=require('./whatsapp-names.cjs').namesJob({file:path.join(data,'whatsapp-names.json'),saveOne:person=>turn(()=>whatsapp.saveName(person)),
   finished:r=>{
     const people=n=>n===1?'1 person':n+' people',good=r.saved+r.alreadySaved+r.renamed.length;
@@ -1611,6 +1621,7 @@ async function start(){
   announce=warn;
   announceWork=(id,title,text)=>alerts.work(id,title,text);
   addons.start();
+  setInterval(()=>repeating.tick().catch(error=>console.error('[Robin Agent] repeated message: '+error.message)),60000).unref();
   // Hearing runs on the graphics card only with the charger, so it starts again when that changes. Never in the middle of a sentence.
   const {powerMonitor}=require('electron');
   let moving=null;
