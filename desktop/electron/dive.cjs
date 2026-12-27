@@ -9,8 +9,11 @@ const BAR_WIDTH=720, BAR_MIN=88, BAR_MAX=460, BAR_MARGIN=28;
 const MAX_ANNOTATIONS=50, MAX_TEXT=2000;
 const DEFAULT_COLOR='#7dd3fc';
 const PILOT_PENDING_MS=120000;
-const PILOT_YES=/^\s*(?:yes|yeah|yep|yup|y|ok(?:ay)?|sure|send(?: it| now)?|go ahead|confirm(?:ed)?|do it|haan?|ha|ji|أيوه|ايوه|أيوة|ايوة|نعم|تمام|موافق|اتفضل|أكد|اكد|نفذ|نفّذ)\b[\s.!,،؟?]*(?:(?:please|sir|robin|يا ريس|من فضلك)[\s.!,،؟?]*){0,2}$/i;
-const PILOT_NO=/^\s*(?:no|nope|nah|cancel|stop|don'?t|do not|never mind|mat|nahi|لأ|لا|لاء|الغاء|إلغاء|بلاش|متعملش|متعمل|وقف|أوقف|اوقف)\b/i;
+// Ctrl+Shift+Esc is reserved for Windows Task Manager.
+const stopKeys=process.platform==='win32'?'CommandOrControl+Alt+Shift+Escape':'CommandOrControl+Shift+Escape';
+const stopLabel=stopKeys.replace('CommandOrControl','Ctrl').replace('Escape','Esc');
+const PILOT_YES=/^\s*(?:yes|yeah|yep|yup|y|ok(?:ay)?|sure|send(?: it| now)?|go ahead|confirm(?:ed)?|do it|haan?|ha|ji|اه|أه|أيوه|ايوه|أيوة|ايوة|نعم|تمام|ماشي|موافق|اتفضل|أكد|اكد|نفذ|نفّذ)[\s.!,،؟?]*(?:(?:please|sir|robin|يا ريس|من فضلك)[\s.!,،؟?]*){0,2}$/i;
+const PILOT_NO=/^\s*(?:no|nope|nah|cancel|stop|don'?t|do not|never mind|mat|nahi|لأ|لا|لاء|الغاء|إلغاء|الغي|بلاش|متعملش|متعمل|وقف|أوقف|اوقف)(?=$|[\s.!،,؟?])/i;
 const DESTRUCTIVE=/\b(?:send|submit|post|publish|share|upload|delete|remove|erase|discard|overwrite|replace|save|move|rename|buy|purchase|pay|checkout|order|confirm|approve|allow|grant|install|uninstall|run|execute|format|reset|close|quit|exit|log\s?out|sign\s?out|disable|enable)\b|ارسل|ابعت|ارسل|حذف|امسح|احذف|مسح|دفع|اشتري|شراء|تأكيد|موافق|سماح|تثبيت|تشغيل|اقفال|اقفل|اغلق|خروج|مشاركة|نشر|رفع|تحميل|حفظ|نقل|تعديل|احفظ|امسح/i;
 
 function clamp(value,lo,hi){return Math.max(lo,Math.min(hi,value));}
@@ -567,7 +570,6 @@ class DiveSession {
   }
 
   async pilot(said,client){
-    if(process.platform==='win32')return {error:'Pilot requires the Linux accessibility service.'};
     const no=await this.ready();if(no)return no;
     this.touch();
     if(!this.active)return {error:'Dive mode is not active.'};
@@ -884,7 +886,7 @@ class DiveSession {
 
   screenPickerRequest(screens,testMode=false){
     const testNote=testMode?' TEST mode: each selected screen shows a TEST banner, and the Dive bar has an “I\'m using the device now” button that cancels immediately.':'';
-    const explanation='Dive lets Robin observe and act on the selected screens using mouse and keyboard. Risky actions and approvals still ask for confirmation on the Dive bar. Press Stop Dive or Ctrl+Shift+Esc at any time to return.'+testNote;
+    const explanation='Dive lets Robin observe and act on the selected screens using mouse and keyboard. Risky actions and approvals still ask for confirmation on the Dive bar. Press Stop Dive or '+stopLabel+' at any time to return.'+testNote;
     const images=screens.map(s=>s.image).filter(Boolean);
     if(images.length===screens.length&&images.length){
       return {
@@ -961,14 +963,14 @@ class DiveSession {
   registerShortcut(){
     if(!this.globalShortcut?.register)return;
     try{
-      const ok=this.globalShortcut.register('CommandOrControl+Shift+Escape',()=>{void this.stop('shortcut');});
+      const ok=this.globalShortcut.register(stopKeys,()=>{void this.stop('shortcut');});
       this.shortcutRegistered=ok===true;
     }catch{this.shortcutRegistered=false;}
   }
 
   unregisterShortcut(){
     if(!this.shortcutRegistered)return;
-    try{this.globalShortcut?.unregister?.('CommandOrControl+Shift+Escape');}catch{}
+    try{this.globalShortcut?.unregister?.(stopKeys);}catch{}
     this.shortcutRegistered=false;
   }
 

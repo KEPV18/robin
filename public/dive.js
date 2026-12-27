@@ -4,6 +4,9 @@
 
   const $ = id => document.getElementById(id);
   const api = window.robinDive;
+  const stopKeys = /^Win/i.test(globalThis.navigator?.platform) ? 'Ctrl+Alt+Shift+Esc' : 'Ctrl+Shift+Esc';
+  const hint = document.querySelector('.keys');
+  if (hint) hint.textContent = 'Stop: Stop Dive · ' + stopKeys + ' · Esc Esc';
   const mode = new URLSearchParams(location.search).get('mode') || 'overlay';
   const reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
@@ -840,7 +843,7 @@
         right -= ctx.measureText(text).width + 10;
       }
       if (working) {
-        const label = 'Ctrl+Shift+Esc';
+        const label = stopKeys;
         ctx.font = '9px ui-monospace, "SFMono-Regular", Consolas, monospace';
         const bw = ctx.measureText(label).width + 10;
         const bx = right - bw;

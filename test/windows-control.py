@@ -21,10 +21,16 @@ if sys.platform == "win32":
     assert win.keys("ctrl+c", ctypes.windll.user32.MapVirtualKeyW)[-1][0] == ord("C")
 
 device = MagicMock()
-with patch.dict(sys.modules, win32api=device), patch.object(ctypes, "windll", create=True) as native:
+gui = MagicMock()
+gui.GetWindowRect.return_value = (0, 0, 800, 600)
+device.GetCursorPos.return_value = (0, 10)
+with patch.dict(sys.modules, win32api=device, win32gui=gui), patch.object(ctypes, "windll", create=True) as native:
     def act(method, **params):
         return win.execute({"method": method, "params": {**params, "prepareMs": 50}, "screens": screens})
 
+    for method, params in [("click", {}), ("type", {"text": "demo"}), ("key", {"keys": "enter"})]:
+        assert "error" in win.execute({"method": method, "params": {**params, "prepareMs": 50},
+                                       "screens": screens, "restrictToSelection": True})
     assert "error" in act("click", count=50)
     try:
         act("key", keys="unrecognised")

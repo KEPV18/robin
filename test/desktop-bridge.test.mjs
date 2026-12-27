@@ -381,12 +381,19 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   await tick();
   assert.equal(diveCalls.length,callsBeforeDive,'there is no mode to start');
   assert.match(captions.at(-1),/on your screen already/);
+  for (const text of ['Sky Dive', 'سكاي دايف', 'يا روبن شغل سكاي دايف']) {
+    receive({text});await tick();
+    assert.match(captions.at(-1),/on your screen already|على شاشتك/);
+    assert.equal(jobs.length,jobsBeforeDive);
+  }
   // An order for the screen goes to the quick runner, and no model job starts.
   pilotResult={ok:true,pilot:true,reply:'Clicked Save.',state:'done'};
   receive({text:'Click the save button'});
   await tick();
   assert.deepEqual(JSON.parse(JSON.stringify(diveCalls.at(-1))),['pilot','Click the save button']);
   assert.equal(audio.at(-1).say,'Clicked Save.');
+  receive({text:'اضغط على حفظ'});await tick();
+  assert.deepEqual(JSON.parse(JSON.stringify(diveCalls.at(-1))),['pilot','اضغط على حفظ']);
   // A short yes or no is an answer only while Robin waits for one.
   pilotResult={ok:true,waiting:true,reply:'Press Send?'};
   receive({text:'Click send'});
@@ -397,7 +404,7 @@ test('desktop starts voice, respects coach toggle, routes tabs, and waits for do
   assert.deepEqual(JSON.parse(JSON.stringify(diveCalls.at(-1))),['pilot','yes']);
   assert.equal(jobs.length,jobsBeforeDive,'none of this is sent to the model');
   // Without the quick runner the model gets the order.
-  pilotResult=null;
+  pilotResult={fallback:true};
   receive({text:'Click the blue button'});
   await tick();
   assert.equal(jobs.length,jobsBeforeDive+1);

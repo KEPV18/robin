@@ -19,6 +19,11 @@ def physical(screens, x, y):
     raise ValueError("Point is outside the available screens")
 
 
+def selected(screens, x, y):
+    return any(0 <= x - s["origin"]["x"] < round(s["width"] * s["scale"]) and
+               0 <= y - s["origin"]["y"] < round(s["height"] * s["scale"]) for s in screens)
+
+
 def keys(combo, lookup):
     parts = [p.strip().lower() for p in combo.split("+") if p.strip()]
     # Most of the shared keyboard map uses PC scan codes. Extended keys have their own VKs.
@@ -69,20 +74,35 @@ def execute(request):
     plan, params = check["plan"], request["params"]
     method = plan["method"]
     time.sleep(max(.05, min(1.5, float(params.get("prepareMs", 850)) / 1000)))
+    if request.get("restrictToSelection"):
+        if method in ("type", "key"):
+            import win32gui
+            hwnd = win32gui.GetForegroundWindow()
+            if not hwnd:
+                return {"error": "No window is focused."}
+            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+            if not selected(screens, (left + right) // 2, (top + bottom) // 2):
+                return {"error": "The focused window is outside the selected displays."}
+        elif method in ("click", "scroll") and plan.get("x") is None:
+            if not selected(screens, *api.GetCursorPos()):
+                return {"error": "Move the pointer onto a selected display first."}
     if plan.get("x") is not None:
         api.SetCursorPos(physical(screens, plan["x"], plan["y"]))
     if method in ("click", "drag"):
         down = {"left": 2, "right": 8, "middle": 32}[plan["button"]]
         if method == "drag":
             start, end = physical(screens, *plan["from"]), physical(screens, *plan["to"])
+            steps = max(8, plan["durationMs"] // 30)
+            points = [tuple(round(a + (b-a)*i/steps) for a, b in zip(start, end)) for i in range(1, steps + 1)]
+            if any(not selected(screens, *point) for point in points):
+                return {"error": "The drag crosses an unavailable display."}
             api.SetCursorPos(start)
         for _ in range(plan.get("count", 1)):
             api.mouse_event(down, 0, 0)
             try:
                 if method == "drag":
-                    steps = max(8, plan["durationMs"] // 30)
-                    for i in range(1, steps + 1):
-                        api.SetCursorPos(tuple(round(a + (b-a)*i/steps) for a, b in zip(start, end)))
+                    for point in points:
+                        api.SetCursorPos(point)
                         time.sleep(plan["durationMs"] / 1000 / steps)
             finally:
                 api.mouse_event(down * 2, 0, 0)

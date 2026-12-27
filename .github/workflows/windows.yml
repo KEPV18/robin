@@ -20,11 +20,15 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Check Windows accessibility adapter
+        run: cargo test --locked --manifest-path windows/native/Cargo.toml
       - name: Build and extract the distribution
         run: |
           python windows/build.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           tar -xf dist/Robin-Windows-x64.zip -C dist
+      - name: Read a test window through Windows UI Automation
+        run: ./test/windows-access.ps1
       - name: Test the packaged desktop and gateway
         run: |
           $env:ROBIN_WINDOWS_EXE = (Resolve-Path dist/Robin/Robin.exe).Path

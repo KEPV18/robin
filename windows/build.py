@@ -1,4 +1,4 @@
-"""Build the Windows x64 distribution on Windows or Linux with Python 3.12+ and Git."""
+"""Build the Windows x64 distribution on Windows with Python 3.12+, Git and Rust."""
 import argparse
 import hashlib
 import json
@@ -37,6 +37,10 @@ def fetch(file, artifact):
 
 
 def build(out):
+    native = ROOT / "windows/native"
+    target = "x86_64-pc-windows-msvc"
+    subprocess.run(["cargo", "build", "--locked", "--release", "--target", target,
+                    "--target-dir", native / "target"], cwd=native, check=True)
     cache = out / "cache"
     cache.mkdir(parents=True, exist_ok=True)
     repo = cache / "engine"
@@ -54,6 +58,7 @@ def build(out):
         app = robin / "resources/app"
         runtime = app / "runtime"
         runtime.mkdir(parents=True)
+        shutil.copyfile(native / "target" / target / "release/robin-access.exe", runtime / "robin-access.exe")
         with fetch(cache / "uv.whl", UV) as uv:
             for name in uv.namelist():
                 if name.endswith(("/uv.exe", "/LICENSE-MIT", "/LICENSE-APACHE")):

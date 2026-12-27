@@ -640,6 +640,7 @@
   // It is never started by the model: only this button or a clear owner command starts it.
   let screensOn=false, screenAsk=0;
 
+  const stopDiveKeys=/^Win/i.test(globalThis.navigator?.platform)?'Ctrl+Alt+Shift+Esc':'Ctrl+Shift+Esc';
   function diveIntent(text){
     let value=String(text||'').trim().replace(/[.!؟?،,]+$/,'').replace(/\s+/g,' ');
     value=value.replace(/^(?:please|من فضلك|لو سمحت)\s+/i,'').replace(/\s+(?:please|من فضلك|لو سمحت)$/i,'');
@@ -648,7 +649,7 @@
     const dive=String.raw`(?:dive|skydive|sky\s*dive|free[\s-]?roam)`;
     const arabicDive=String.raw`(?:ال)?(?:دايف|دايڤ|سكاي\s*دايف|سكاي\s*دايڤ|الطيران\s*الحر)`;
     const start=[
-      new RegExp(String.raw`^(?:dive|skydive|sky\s*dive|free[\s-]?roam)$`,'i'),
+      new RegExp(String.raw`^(?:${dive}|${arabicDive})$`,'i'),
       new RegExp(String.raw`^(?:start|enter|launch|begin|open|activate)\s+(?:the\s+)?${dive}(?:\s+mode)?$`,'i'),
       new RegExp(String.raw`^(?:go|come|step|get)\s+(?:out\s+)?(?:on|onto|into)\s+(?:my|the)\s+screens?(?:\s+now)?$`,'i'),
       new RegExp(String.raw`^(?:get|step|come)\s+(?:out\s+)?(?:of|off)\s+(?:your|the)\s+panel(?:\s+and\s+(?:go|come)\s+(?:on|onto)\s+(?:my|the)\s+screens?)?$`,'i'),
@@ -690,7 +691,7 @@
     };
     if(kind==='start'||kind==='test'){
       await window.robinFree?.leaveBoard();
-      reply('I am on your screen already. Tell me what to do.');
+      reply(english?'I am on your screen already. Tell me what to do.':'أنا على شاشتك، قولّي أعمل إيه.');
       return true;
     }
     if(!screensOn){reply('I am not using your screen now.');return true;}
@@ -700,7 +701,7 @@
   }
   // An order to do something on the screen itself. It goes to the quick one-command-per-line runner first.
   const SCREEN_ORDER=/^(?:please |robin,? |can you |could you )*(?:(?:double|right|left)[- ]?)?(?:click|tap|scroll|drag|press|type|move the (?:mouse|cursor|pointer))\b|^(?:يا )?(?:روبن )?(?:ممكن )?(?:اضغط|دوس|كليك|اسحب|سكرول|اعمل سكرول|حرك الماوس|اكتب (?:هنا|في الخانة))/i;
-  const SCREEN_ANSWER=/^(?:yes|yeah|yep|ok|okay|do it|go ahead|confirm|no|nope|cancel|stop|اه|أه|ايوه|أيوه|تمام|ماشي|نفذ|لا|لأ|الغي|بلاش)[.! ]*$/i;
+  const SCREEN_ANSWER=/^(?:yes|yeah|yep|ok|okay|do it|go ahead|confirm|no|nope|cancel|stop|اه|أه|ايوه|أيوه|ايوة|أيوة|نعم|موافق|تمام|ماشي|نفذ|لا|لأ|الغي|إلغاء|بلاش)[.!،؟ ]*$/i;
 
   // One chat outside, many subjects inside: each job has a conversation and memory of its own and a window on screen.
   // Robin stays free to listen, puts new words with the right subject, and reports as himself. talk: the subject spoken about last.
@@ -2306,12 +2307,12 @@
         el('p','Connected accounts · Gmail, Calendar, Drive, Docs, Sheets, Slides, Contacts, Tasks, Forms, YouTube, Meet, Chat and Classroom through Google; GitHub sign-in. Reading or changing data uses the permissions you grant, and mail is drafted for review before sending.'),
         el('p','Memory and skills · Remembers facts you ask it to keep, recalls past jobs with verified tool steps, and loads local skills or custom procedures you save.'),
         el('p','Voice · Local “Hey Robin” wake word, English/Arabic speech recognition with noise and distance checks, Egyptian text-to-speech, echo protection, barge-in and 30-second silence reset.'),
-        el('p','Your screens · Robin stands on your desktop and moves between your screens: drag it, or say “go to screen 2”. Ask it to click, type, scroll or look, and it asks once which screens it may use. Risky actions still ask each time. “Stop dive” or Ctrl+Shift+Esc takes its hands off.'),
+        el('p','Your screens · Robin stands on your desktop and moves between your screens: drag it, or say “go to screen 2”. Ask it to click, type, scroll or look, and it asks once which screens it may use. Risky actions still ask each time. “Stop dive” or '+stopDiveKeys+' takes its hands off.'),
         el('p','Scheduled updates · Read-only inbox, calendar and task reminders plus a local to-do list and timers. Notifications stay in the Notifications panel.'),
         el('p','Limits · No silent sending, deleting, destructive shell commands or system administration. External actions need approval or saved permissions. Robin says plainly when something is unavailable instead of inventing a result.')
       );
       section('SHORTCUTS');
-      panel.append(el('p','Ctrl+Space listen · Ctrl+K quick actions · Esc stop · Ctrl+Shift+O new chat · Ctrl+Shift+H sessions · Ctrl+Shift+Esc hands off the screen · / command box · ? controls'));
+      panel.append(el('p','Ctrl+Space listen · Ctrl+K quick actions · Esc stop · Ctrl+Shift+O new chat · Ctrl+Shift+H sessions · '+stopDiveKeys+' hands off the screen · / command box · ? controls'));
       section('SHORTCUTS TO SETTINGS');
       button('Voice settings',()=>openPanel('voice'));
       button('Google, GitHub and permissions',()=>openPanel('security'));

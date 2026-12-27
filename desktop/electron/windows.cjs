@@ -118,6 +118,23 @@ async function launch(data, profile, start) {
   }
 }
 
+// Launch an exact installed shortcut by display name. Never send a model string
+// to a shell or treat it as a path, command line, protocol or executable.
+async function openApp(name, shell) {
+  for (const base of [process.env.APPDATA, process.env.ProgramData]) {
+    if (!base) continue;
+    const dir = path.join(base, 'Microsoft/Windows/Start Menu/Programs');
+    let files;
+    try { files = await fs.promises.readdir(dir, {recursive: true}); } catch { continue; }
+    const shortcut = files.find(file => path.basename(file).toLowerCase() === name.toLowerCase() + '.lnk');
+    if (shortcut) {
+      const error = await shell.openPath(path.join(dir, shortcut));
+      return error ? "Windows couldn't open that shortcut." : 'Opened ' + name + '.';
+    }
+  }
+  return 'No installed shortcut named “' + name + '” was found.';
+}
+
 function displays(screen) {
   return screen.getAllDisplays().map(d => ({
     name: 'Display-' + d.id, ...d.bounds, scale: d.scaleFactor, origin: screen.dipToScreenPoint(d.bounds),
@@ -140,4 +157,4 @@ async function captures({ desktopCapturer, screen }) {
   return shots;
 }
 
-module.exports = { configure, launch, plugins, captures, displays, trayMenu };
+module.exports = { configure, launch, plugins, captures, displays, trayMenu, openApp };

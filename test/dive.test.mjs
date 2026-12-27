@@ -649,6 +649,13 @@ test('Dive Pilot draft flow accepts yes, cancels no, and replaces a draft with a
   assert.equal(session.pilotState.status,'stopped');
   assert.equal(session.initFor(bars[0].webContents).caption,'Okay, cancelled.');
 
+  for(const [answer, count] of [['لا',1],['أيوه',2]]){
+    assert.equal((await session.pilot('Delete again')).waiting,true);
+    assert.equal((await session.pilot(answer)).ok,true);
+    assert.equal(controls.length,count);
+    assert.equal(session.pilotDraft,null);
+  }
+
   // A different instruction drops the old draft and runs the new request.
   const pending=await session.pilot('Delete once more');
   assert.equal(pending.waiting,true);
@@ -659,7 +666,7 @@ test('Dive Pilot draft flow accepts yes, cancels no, and replaces a draft with a
   assert.equal(fresh.state,'done');
   assert.equal(fresh.final,'Fresh task done.');
   assert.equal(fresh.said,'Do something else');
-  assert.equal(controls.length,1);
+  assert.equal(controls.length,2);
   assert.equal(session.pilotDraft,null);
   assert.equal(session.pilotState.status,'done');
   assert.ok(session.pilotLog.some(item=>item.approved===true));

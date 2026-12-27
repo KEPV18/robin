@@ -994,11 +994,18 @@ function controlPayload(req){
   if(!params||typeof params!=='object'||Array.isArray(params))return {error:'params must be a JSON object'};
   return {method:String(req.method||''),target:req.target==null?'':String(req.target),params};
 }
+const accessHelper=path.resolve(__dirname,'../../runtime/robin-access.exe');
+function diveDisplays(){
+  if(!dive?.active||dive.paused)return [];
+  return require('./windows.cjs').displays(screen).filter(d=>dive.selected.some(s=>s.name===d.name));
+}
 function runControl(req){
   const payload=controlPayload(req);
   if(payload.error)return Promise.resolve(payload);
   if(windows){
-    payload.screens=require('./windows.cjs').displays(screen);
+    payload.screens=dive?.active?diveDisplays():require('./windows.cjs').displays(screen);
+    if(!payload.screens.length)return Promise.resolve({error:'No display available for this action.'});
+    if(dive?.active)payload.restrictToSelection=true;
     return once(enginePython(),[...winTools.isolated,path.join(__dirname,'win_control.py')],payload,22000)
       .then(result=>result||{error:'Windows could not complete the approved action.'});
   }
@@ -1032,6 +1039,12 @@ function controlLayout(){
   });
 }
 function runAx(request){
+  if(windows){
+    const screens=diveDisplays();
+    if(!screens.length)return Promise.resolve({ok:false,error:'Select a display before using Dive.'});
+    return once(accessHelper,[],{...request,screens},9000)
+      .then(result=>result||{ok:false,error:'Windows accessibility did not respond.'});
+  }
   return new Promise(resolve=>{
     const p=spawn('/usr/bin/python3',['-I',path.join(__dirname,'desktop_ax.py')],{stdio:['pipe','pipe','pipe']});
     let out='',err='',done=false;
@@ -1197,6 +1210,10 @@ async function openTarget(text){
   if(!query)return "That isn't something I can open.";
   if(isSite(query)){
     const url=/^https?:\/\//i.test(query)?query:'https://'+query;
+    if(windows){
+      const result=await openBrave(url);
+      return result.error||`Opened ${query} in the default browser.`;
+    }
     const before=await axWindowList();
     const beforeIds=new Set(before.map(win=>String(win.id)));
     const beforeTitles=new Map(before.map(win=>[String(win.id),String(win.title||'')]));
@@ -1227,6 +1244,7 @@ async function openTarget(text){
       if(retry)return `Switched to ${retry.title||query}.`;
     }
   }catch{}
+  if(windows)return require('./windows.cjs').openApp(query,require('electron').shell);
   const entry=desktopEntryFor(query);
   if(!entry)return `I couldn't find an app called “${query}”.`;
   const before=await axWindowList();
@@ -1476,9 +1494,8 @@ async function start(){
     notifyMain:summary=>send('diveState',summary),
     free:freeRobin,
     sendMain:(channel,value)=>send(channel,value),
-    streamPilot:(messages,options)=>streamPilotServer(messages,options),
-    runAx:windows?null:request=>runAx(request),
-    openTarget:windows?null:text=>openTarget(text),
+    streamPilot:windows&&!fs.existsSync(accessHelper)?null:streamPilotServer,
+    runAx,openTarget,
     ownPid:process.pid,
   });
   wc.on('did-start-navigation',(_event,_url,inPlace,mainFrame)=>{if(mainFrame && !inPlace) permissions.clear();});
