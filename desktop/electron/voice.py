@@ -445,9 +445,10 @@ def audio_process(mode, source=''):
     else:
         cmd = ['pw-record', '--rate=16000', '--channels=1', '--format=s16', '--raw',
                *(['--target', source] if source else []), '-']
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0
     if mode == 'play':
-        return subprocess.Popen(cmd, stdin=subprocess.PIPE)
-    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+        return subprocess.Popen(cmd, stdin=subprocess.PIPE, creationflags=flags)
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, creationflags=flags)
 
 
 class Playback:

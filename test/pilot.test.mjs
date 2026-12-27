@@ -120,6 +120,10 @@ test('Pilot parser accepts one command per line and maps aliases, numbers and si
   assert.equal(riskyCombo('del'),true);
   assert.equal(riskyCombo('shift+del'),true);
   assert.equal(riskyCombo('super+l'),true);
+  assert.equal(riskyCombo('win+r'),true);
+  assert.equal(secretField('كلمة المرور'),true);
+  assert.equal(looksSecret('رمز التحقق ١٢٣٤'),true);
+  assert.equal(looksSecret('٤١١١ ١١١١ ١١١١ ١١١١'),true);
   assert.equal(riskyCombo('ctrl+c'),false);
   assert.equal(secretField('Password'),true);
   assert.equal(secretField('Enter your PIN'),true);
@@ -377,6 +381,21 @@ test('Pilot waits for a yes on risky drafts and re-reads controls before confirm
   ax.state.elements=[{type:'Button',name:'Cancel',x:1400,y:250}];
   const stale=await runner.executeDraft(waiting.draft);
   assert.match(stale.error,/no longer there/);
+  assert.equal(controlCalls.length,1);
+
+  // A confirmation belongs to one specific button in one specific window.
+  for (const name of ['', 'Delete file permanently']) {
+    ax.state.elements=name?[{type:'Button',name,x:1300,y:250}]:[];
+    assert.match((await runner.executeDraft(waiting.draft)).error,/no longer there/);
+  }
+  ax.state.window.id='w2';
+  ax.state.elements=[{type:'Button',name:'Delete file',x:1300,y:250}];
+  assert.match((await runner.executeDraft(waiting.draft)).error,/window you approved/);
+  assert.equal(controlCalls.length,1);
+  for(const name of ['إرسال','حذف','شراء','تثبيت']){
+    ax.state.elements=[{type:'Button',name,x:1300,y:250}];
+    assert.equal((await runner.click({name})).confirm,true);
+  }
   assert.equal(controlCalls.length,1);
 
   // Dangerous shortcuts become drafts too.

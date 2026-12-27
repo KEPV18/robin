@@ -59,17 +59,18 @@ const SITE = /^(https?:\/\/|www\.)|^[\w-]+(\.[\w-]+)+(\/\S*)?$/i;
 const CHANGES = new Set(['open']);
 const WINDOW_RE = /"window":\s*"((?:[^"\\]|\\.)*)"/;
 
-const RISKY = /\b(delete|remove|erase|format|uninstall|install|send|post|publish|submit|buy|pay|purchase|order|transfer|empty recycle|reset|sign out|log ?out|shut ?down|restart|turn off|allow|grant|accept|agree)\b|^close( tab| window)?$|(?:احذف|امسح|ارسل|ابعت|انشر|ارفع|ادفع|اشتري|اشتر|أكد|اكد|اسمح|وافق|ثبت|احفظ|اغلق|اقفل|اعد)/i;
+const RISKY = /\b(delete|remove|erase|format|uninstall|install|send|post|publish|submit|buy|pay|purchase|order|transfer|empty recycle|reset|sign out|log ?out|shut ?down|restart|turn off|allow|grant|accept|agree)\b|^close( tab| window)?$|(?:حذف|امسح|[إأا]رسال|[أا]رسل|ابعت|نشر|ارفع|دفع|شراء|اشتري|اشتر|تأكيد|أكد|اكد|اسمح|سماح|وافق|تثبيت|ثبت|احفظ|[إا]غلاق|[أا]غلق|اقفل|إعادة\s+تشغيل|تسجيل\s+الخروج)/i;
 const TEXT_BOXES = new Set(['Edit', 'Document', 'ComboBox']);
 const RISKY_KEYS = new Set([
   'alt+f4', 'ctrl+w', 'ctrl+shift+w', 'shift+delete', 'delete',
   'ctrl+shift+delete', 'ctrl+alt+delete', 'win+l',
 ]);
 const SUBMIT_KEYS = new Set(['enter', 'return', 'ctrl+enter', 'ctrl+return']);
-const OUTBOUND = /\b(send|post|publish|submit|reply|tweet|comment|share|buy|pay|purchase|place order|checkout|check out|transfer)\b/i;
-const SEARCH_BOX = /search|address|find|filter|url|go to/i;
+const OUTBOUND = /\b(send|post|publish|submit|reply|tweet|comment|share|buy|pay|purchase|place order|checkout|check out|transfer)\b|[إأا]رسال|[أا]رسل|ابعت|نشر|دفع|شراء|مشاركة|تعليق/i;
+const SEARCH_BOX = /search|address|find|filter|url|go to|بحث|ابحث/i;
 const KEY_ALIASES = { control: 'ctrl', del: 'delete', escape: 'esc', super: 'win', meta: 'win', cmd: 'win', command: 'win' };
 const MODIFIERS = ['ctrl', 'shift', 'alt', 'win'];
+const ARABIC_SECRET = /كلم[ةه]\s*(?:ال)?(?:سر|مرور)|(?:ال)?رقم\s*(?:ال)?(?:سري|بطاق[ةه])|(?:رمز|كود)\s*(?:ال)?(?:تحقق|تأكيد|أمان)|باسورد/i;
 const PASSWORD_NAME = /\b(?:pass(?:word|code)|passwd|pin|otp|cvv|cvc|card\s*(?:number|no\.?))\b/i;
 const OPEN_FIRST = /^(?:please\s+)?(?:open|launch|start|go to)\s+(.+?)(?:\s*(?:,|\band then\b|\band\b|\bthen\b)\s+(.+?))?[.!]?$/i;
 const NUMS = /\d[\d,.]*\d|\d/g;
@@ -202,19 +203,20 @@ function riskyCombo(combo) {
   }).filter(Boolean);
   const mods = parts.filter(k => MODIFIERS.includes(k)).sort((a, b) => MODIFIERS.indexOf(a) - MODIFIERS.indexOf(b));
   const rest = parts.filter(k => !MODIFIERS.includes(k));
-  return RISKY_KEYS.has([...mods, ...rest].join('+'));
+  return mods.includes('win') || RISKY_KEYS.has([...mods, ...rest].join('+'));
 }
 
 function secretField(name) {
-  return PASSWORD_NAME.test(String(name ?? ''));
+  return PASSWORD_NAME.test(String(name ?? '')) || ARABIC_SECRET.test(String(name ?? ''));
 }
 
 function looksSecret(text) {
   const value = String(text ?? '').trim();
   if (!value) return false;
+  if (ARABIC_SECRET.test(value)) return true;
   if (/\b(?:my\s+)?(?:password|passcode|passwd|pin|otp|one[-\s]?time\s+(?:code|password)|cvv|cvc|card\s*(?:number|no\.?))\b\s*(?:is|:|=|-)?\s*\S{3,}/i.test(value)) return true;
   if (/^(?:password|passcode|passwd|pin|otp|cvv|cvc)\s*[:#=-]?\s*\S{3,}$/i.test(value)) return true;
-  if (/\b(?:\d[ -]?){13,19}\b/.test(value)) return true;
+  if (/(?:[0-9٠-٩۰-۹][ -]?){13,19}/.test(value)) return true;
   return false;
 }
 
@@ -1021,11 +1023,14 @@ class PilotRunner {
       let windowId = args.windowId || '';
       // Re-read the window before clicking: the page may have moved or changed.
       const raw = await this.readElements(args.app || '');
+      if (windowId && (!raw.ok || String(raw.window.id) !== String(windowId))) {
+        return { error: 'The window you approved is no longer available.' };
+      }
       if (raw.ok) {
-        const fresh = args.name ? this.findByName(raw.elements, args.name) : null;
+        const fresh = args.name ? raw.elements.find(el => el.name === args.name) : null;
         if (fresh) {
           x = Number(fresh.x); y = Number(fresh.y); windowId = raw.window.id || windowId;
-        } else if (args.name && raw.elements.length) {
+        } else if (args.name && (windowId || raw.elements.length)) {
           return { error: `“${args.name}” is no longer there.` };
         }
       }
