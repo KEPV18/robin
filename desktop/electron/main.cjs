@@ -65,7 +65,7 @@ function sources(){
 const tabs = new Map();
 const searches = new Map();
 const clips=new Map();
-const ARABIC_VOICES=['off','Yasmin','Yara','Hadeer','Mariam','Sarah','Rana','Hanan'];
+const ARABIC_VOICES=windows?['off','eSpeak NG']:['off','Yasmin','Yara','Hadeer','Mariam','Sarah','Rana','Hanan'];
 let speechOptions = {language:'en',coach:false,output:true,sensitivity:'near',arabicVoice:'off'};
 let githubLogin;
 let freeRobin;

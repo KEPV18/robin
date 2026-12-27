@@ -336,14 +336,15 @@
   let continuous = localStorage.getItem('robin.continuous') !== 'off';
   let coach = localStorage.getItem('robin.coach') === 'on';
   // Robin answers in the language of the latest request. Recognition detects it unless fixed here.
-  // English by default: it is spoken at once without the graphics card. Arabic requests are still understood.
-  let sameLanguage = localStorage.getItem('robin.replies')==='same';
+  // Windows speech runs locally on the CPU in both languages.
+  const onWindows = /^Win/i.test(globalThis.navigator?.platform);
+  let sameLanguage = (localStorage.getItem('robin.replies') ?? (onWindows?'same':'en'))==='same';
   const arabicVoiceNow = () => sameLanguage?arabicVoice:'off';
   let english = true;
-  let hearing = ['auto','en','ar'].find(v=>v===localStorage.getItem('robin.hearing.v2')) || 'en';
+  let hearing = ['auto','en','ar'].find(v=>v===localStorage.getItem('robin.hearing.v2')) || (onWindows?'auto':'en');
   let output = localStorage.getItem('robin.speech') !== 'off';
-  const ARABIC_VOICES=['Yasmin','Yara','Hadeer','Mariam','Sarah','Rana','Hanan'];
-  let arabicVoice=ARABIC_VOICES.find(v=>v===localStorage.getItem('robin.arabicVoice'))||'Yasmin';
+  const ARABIC_VOICES=onWindows?['eSpeak NG']:['Yasmin','Yara','Hadeer','Mariam','Sarah','Rana','Hanan'];
+  let arabicVoice=ARABIC_VOICES.find(v=>v===localStorage.getItem('robin.arabicVoice'))||ARABIC_VOICES[0];
   const sites = {
     chrome:'google.com', 'كروم':'google.com', 'google chrome':'google.com', 'جوجل كروم':'google.com', google:'google.com', 'جوجل':'google.com', 'جوجل درايف':'drive.google.com',
     youtube:'youtube.com', 'يوتيوب':'youtube.com', 'اليوتيوب':'youtube.com',
@@ -494,15 +495,18 @@
       desktop.audio({language:coach?'en':hearing,coach,output,sensitivity,interruptions,continuous,arabicVoice:arabicVoiceNow()});
       refreshPanel();
     });
-    panelContent().append(el('p',sameLanguage?'Arabic speech keeps about 2.2 GB of graphics memory in use.':'Arabic is still understood. Replies and speech are in English and leave the graphics card free.'));
-    if(sameLanguage)button('Arabic voice · '+arabicVoice,()=>{
+    if(onWindows) {
+      panelContent().append(el('p',sameLanguage?'Arabic replies use the local eSpeak NG voice.':'Voice replies are in English.'));
+      if(sameLanguage)button('Test Arabic voice',()=>desktop.audio({say:'أهلاً، أنا روبن. إزاي أقدر أساعدك؟'}));
+    }else panelContent().append(el('p',sameLanguage?'Arabic speech keeps about 2.2 GB of graphics memory in use.':'Arabic is still understood. Replies and speech are in English and leave the graphics card free.'));
+    if(!onWindows&&sameLanguage)button('Arabic voice · '+arabicVoice,()=>{
       arabicVoice=ARABIC_VOICES[(ARABIC_VOICES.indexOf(arabicVoice)+1)%ARABIC_VOICES.length];
       localStorage.setItem('robin.arabicVoice',arabicVoice);
       desktop.audio({language:coach?'en':hearing,coach,output,sensitivity,interruptions,continuous,arabicVoice});
       desktop.audio({say:'أهلاً يا ريس، أنا روبن. إزاي أقدر أساعدك النهارده؟'});
       refreshPanel();
     });
-    if(desktop.phone)iphone();
+    if(!onWindows&&desktop.phone)iphone();
     button('Privacy & permissions',()=>openPanel('security'));
     panelContent().append(el('p','Local microphone while this app is open. Say Hey Robin, wait for LISTENING, then speak. Command text goes to your selected provider.'));
   }
@@ -640,7 +644,7 @@
   // It is never started by the model: only this button or a clear owner command starts it.
   let screensOn=false, screenAsk=0;
 
-  const stopDiveKeys=/^Win/i.test(globalThis.navigator?.platform)?'Ctrl+Alt+Shift+Esc':'Ctrl+Shift+Esc';
+  const stopDiveKeys=onWindows?'Ctrl+Alt+Shift+Esc':'Ctrl+Shift+Esc';
   function diveIntent(text){
     let value=String(text||'').trim().replace(/[.!؟?،,]+$/,'').replace(/\s+/g,' ');
     value=value.replace(/^(?:please|من فضلك|لو سمحت)\s+/i,'').replace(/\s+(?:please|من فضلك|لو سمحت)$/i,'');

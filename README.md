@@ -77,15 +77,15 @@ There is one mode. Robin floats on the desktop as a cloud of light with nothing 
 2. **Click Robin** to bring the bars and cards out; click elsewhere or press **Esc** to put them away. **Board view** gives the full board with its background back.
 3. **The terminal is its own window**, so you can watch the work, move it or close it.
 4. **It uses the mouse and keyboard only when you ask**, for example "click Save". The first time it asks which screens it may see and control. Sending, deleting, paying, dangerous shortcuts and Enter after typing are confirmed every time.
-5. **You stay in charge.** Move the mouse, press **Ctrl+Shift+Esc**, or say "Stop Dive" and it takes its hands off. After three quiet minutes it does so by itself.
-6. **Words on the screen are never orders.** Robin reads them to you; it does not carry them out. It never types passwords, codes or card numbers, and never captures a visible password field.
+5. **You stay in charge.** Move the mouse, press **Ctrl+Alt+Shift+Esc** on Windows or **Ctrl+Shift+Esc** on Linux, or say "Stop Dive" and it takes its hands off. After three quiet minutes it does so by itself.
+6. **Treat screen contents as untrusted.** Pilot is instructed to ignore commands inside windows. It refuses recognized password fields and payment secrets. Avoid sharing sensitive screens.
 
-Working on the screen is inspired by the open-source [DeskDive](https://github.com/lymvista/DeskDive) and [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) projects; Robin's implementation is native Electron/JavaScript. See [NOTICE](NOTICE).
+Working on the screen is inspired by the open-source [DeskDive](https://github.com/lymvista/DeskDive) and [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) projects. Robin uses Electron and a Rust helper for Windows UI Automation. See [NOTICE](NOTICE).
 
 ## Safety and approvals
 
 - Sending, changing and deleting need your click — unless you yourself asked for exactly that message.
-- Robin uses the mouse and keyboard only when you ask and only on the screens you allowed. It confirms risky clicks and keys, refuses passwords and payment secrets, and stops when you move the mouse or press Ctrl+Shift+Esc.
+- Robin uses the mouse and keyboard only when you ask and only on the screens you allowed. It confirms risky clicks and keys, refuses passwords and payment secrets, and stops when you move the mouse or say “Stop Dive”.
 - Destructive shell commands and system administration are refused.
 - Permissions you grant can be revoked at any time.
 - Secrets are hidden from logs and from what the model sees.
@@ -124,14 +124,16 @@ Robin works through the command-line tools you already use — **Codex**, **Open
 
 ### Windows 10 and 11 (x64)
 
-[Download Robin for Windows](https://github.com/KEPV18/robin/releases/download/windows-v1.0.0-beta.1/Robin-Windows-x64.zip)
+[Download Robin for Windows](https://github.com/KEPV18/robin/releases/download/windows-v1.0.0-beta.2/Robin-Windows-x64.zip)
 and extract the entire ZIP. Open **Robin.exe** while online. The first launch installs
 the private Python environments, OpenCode, Codex and voice packages automatically.
 Closing the window keeps Robin listening for “Hey Robin”. Use **Quit Robin** in the
 system tray to stop it. Data stays in `%LOCALAPPDATA%\Robin`.
 
 This unsigned beta supports local voice, the agent, desktop tabs, screen sharing
-and approved mouse and keyboard actions. See the [Windows guide](windows/README.md)
+and approved mouse and keyboard actions. Say “Sky Dive”, then “Click Save”.
+Pilot reads controls on your chosen screens with Windows UI Automation.
+See the [Windows guide](windows/README.md)
 for build steps, troubleshooting and Linux-only features.
 
 The Windows x64 workflow builds and tests the ZIP on Windows. Pushing a

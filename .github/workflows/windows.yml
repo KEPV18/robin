@@ -23,6 +23,7 @@ jobs:
       - name: Check Windows accessibility adapter
         run: cargo test --locked --manifest-path windows/native/Cargo.toml
       - name: Build and extract the distribution
+        id: build
         run: |
           python windows/build.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -30,6 +31,7 @@ jobs:
       - name: Read a test window through Windows UI Automation
         run: ./test/windows-access.ps1
       - name: Test the packaged desktop and gateway
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           $env:ROBIN_WINDOWS_EXE = (Resolve-Path dist/Robin/Robin.exe).Path
           node --test test/desktop-app.test.mjs test/windows.test.mjs

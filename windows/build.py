@@ -36,6 +36,20 @@ def fetch(file, artifact):
     return ZipFile(file)
 
 
+def rust_notices(native, runtime):
+    data = subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--locked", "--offline"],
+                                   cwd=native)
+    with (runtime / "robin-access-licenses.txt").open("w", encoding="utf-8") as notices:
+        for package in json.loads(data)["packages"]:
+            if not package["source"]:
+                continue
+            print(package["name"], package["version"], file=notices)
+            folder = Path(package["manifest_path"]).parent
+            for file in sorted(folder.iterdir()):
+                if file.name.lower() in ("license-mit", "license-unicode"):
+                    print(file.read_text(encoding="utf-8"), file=notices)
+
+
 def build(out):
     native = ROOT / "windows/native"
     target = "x86_64-pc-windows-msvc"
@@ -59,6 +73,7 @@ def build(out):
         runtime = app / "runtime"
         runtime.mkdir(parents=True)
         shutil.copyfile(native / "target" / target / "release/robin-access.exe", runtime / "robin-access.exe")
+        rust_notices(native, runtime)
         with fetch(cache / "uv.whl", UV) as uv:
             for name in uv.namelist():
                 if name.endswith(("/uv.exe", "/LICENSE-MIT", "/LICENSE-APACHE")):

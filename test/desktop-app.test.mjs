@@ -104,13 +104,20 @@ assert "terms" in json.loads(robin_workspace.handle({"action":"dictionary","meth
     execFileSync(python, ['-I', '-c', check, path.join(home, 'agent/plugins')],
       { env: { ...env, HERMES_HOME: env.ROBIN_AGENT_HOME }, timeout: 10000 });
     execFileSync(python, ['-I', path.join(root, 'test/windows-control.py')]);
+    const runtime = path.join(path.dirname(windows), 'resources/app/runtime');
+    execFileSync(python, ['-I', '-X', 'utf8', '-u', path.join(root, 'test/engine-integration.py'), runtime],
+      { cwd: home, timeout: 120000, stdio: 'inherit' });
     const voice = path.join(home, 'voice-313/Scripts/python.exe');
     const desktop = path.join(path.dirname(windows), 'resources/app/desktop/electron');
     execFileSync(voice, ['-I', '-X', 'utf8', '-c', `import sys, os, ctypes
 sys.path.insert(0,sys.argv[1])
 import faster_whisper, sounddevice, espeakng_loader, onnxruntime, voice
 synth = ctypes.CDLL(espeakng_loader.get_library_path())
-assert synth.espeak_Initialize(2, 0, os.fsencode(espeakng_loader.get_data_path()), 0) > 0
+speaker = voice.Speaker.__new__(voice.Speaker)
+speaker.synth = synth
+speaker.rate = synth.espeak_Initialize(2, 0, os.fsencode(espeakng_loader.get_data_path()), 0)
+assert speaker.rate > 0
+assert len(speaker._render_espeak_arabic("أهلا يا روبن")[1]) > 4000
 assert voice.command('Hey Robin!',False) == ''`, desktop], {env});
     assert.ok(Array.isArray(JSON.parse(execFileSync(voice, ['-I', path.join(desktop, 'win_audio.py'), 'list']))));
   }
