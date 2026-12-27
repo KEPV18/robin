@@ -63,15 +63,16 @@ test('the desktop app starts hidden, loads every script and answers locally', { 
     ROBIN_AGENT_HOME: path.join(home, 'agent'), ROBIN_AUTO_VOICE: '0', ROBIN_NO_VOICE: '1' };
   delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
   await fsp.mkdir(path.join(home, 'agent'), { recursive: true });
-  const args = ['--remote-debugging-port=' + (port + 2), '--robin-background'];
+  const args = ['--remote-debugging-port=' + (port + 2)];
   if (!windows) {
     spawn(process.execPath, ['server.mjs'], { cwd: root, stdio: 'ignore', env }).unref();
     t.after(async () => { stopAll(home); await wait(500); await fsp.rm(home, { recursive: true, force: true }); });
     await until(async () => (await fetch(`http://127.0.0.1:${port}/api/health`)).ok, 15000, 'the server');
-    args.unshift('--ozone-platform=headless', path.join(root, 'desktop/electron'));
+    args.unshift('--ozone-platform=headless');
+    args.push(path.join(root, 'desktop/electron'), '--background');
   } else {
     env.ROBIN_AGENT_PORT = String(port + 3);
-    args.push('--disable-gpu');
+    args.push('--disable-gpu', '--robin-background');
   }
   const app = spawn(electron, args, { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], env, detached: !windows });
   t.after(() => {
@@ -102,8 +103,16 @@ import robin_workspace
 assert "terms" in json.loads(robin_workspace.handle({"action":"dictionary","method":"list"}))`;
     execFileSync(python, ['-I', '-c', check, path.join(home, 'agent/plugins')],
       { env: { ...env, HERMES_HOME: env.ROBIN_AGENT_HOME }, timeout: 10000 });
-    execFileSync(path.join(home, 'voice-313/Scripts/python.exe'),
-      ['-I', '-c', 'import faster_whisper, sounddevice, espeakng_loader, onnxruntime']);
+    execFileSync(python, ['-I', path.join(root, 'test/windows-control.py')]);
+    const voice = path.join(home, 'voice-313/Scripts/python.exe');
+    const desktop = path.join(path.dirname(windows), 'resources/app/desktop/electron');
+    execFileSync(voice, ['-I', '-X', 'utf8', '-c', `import sys, os, ctypes
+sys.path.insert(0,sys.argv[1])
+import faster_whisper, sounddevice, espeakng_loader, onnxruntime, voice
+synth = ctypes.CDLL(espeakng_loader.get_library_path())
+assert synth.espeak_Initialize(2, 0, os.fsencode(espeakng_loader.get_data_path()), 0) > 0
+assert voice.command('Hey Robin!',False) == ''`, desktop], {env});
+    assert.ok(Array.isArray(JSON.parse(execFileSync(voice, ['-I', path.join(desktop, 'win_audio.py'), 'list']))));
   }
   const page = await until(async () => (await (await fetch(`http://127.0.0.1:${port + 2}/json/list`, { signal: AbortSignal.timeout(3000) })).json())
     .find((x) => x.type === 'page' && /^http:\/\/127\.0\.0\.1:\d+\/(\?.*)?$/.test(x.url)), 40000, 'the Robin page');

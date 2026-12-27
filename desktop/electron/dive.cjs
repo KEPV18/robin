@@ -567,6 +567,7 @@ class DiveSession {
   }
 
   async pilot(said,client){
+    if(process.platform==='win32')return {error:'Pilot requires the Linux accessibility service.'};
     const no=await this.ready();if(no)return no;
     this.touch();
     if(!this.active)return {error:'Dive mode is not active.'};

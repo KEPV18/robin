@@ -10,13 +10,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
       - name: Build and extract the distribution
@@ -27,8 +27,8 @@ jobs:
       - name: Test the packaged desktop and gateway
         run: |
           $env:ROBIN_WINDOWS_EXE = (Resolve-Path dist/Robin/Robin.exe).Path
-          node --test test/desktop-app.test.mjs
-      - uses: actions/upload-artifact@v4
+          node --test test/desktop-app.test.mjs test/windows.test.mjs
+      - uses: actions/upload-artifact@v6
         with:
           name: Robin-Windows-x64
           path: dist/Robin-Windows-x64.zip

@@ -4,13 +4,15 @@
 Reads one JSON request on stdin, prints one JSON result on stdout. Devices disappear when the
 process exits, so nothing stays attached to the owner's desktop.
 """
-import fcntl
 import json
 import os
 import struct
 import subprocess
 import sys
 import time
+
+if sys.platform != "win32":
+    import fcntl
 
 UI_DEV_CREATE = 0x5501
 UI_DEV_DESTROY = 0x5502
@@ -347,7 +349,7 @@ def parse_point(params, xkey='x', ykey='y'):
     return x, y
 
 
-def execute(request, dry=False):
+def execute(request, dry=False, box=None):
     method = str(request.get('method') or '').strip().lower()
     params = request.get('params') if isinstance(request.get('params'), dict) else {}
     # Allow direct top-level arguments too.
@@ -356,7 +358,7 @@ def execute(request, dry=False):
     target = request.get('target')
     if method not in ('move', 'click', 'drag', 'scroll', 'type', 'key'):
         return {'error': 'Unknown control method. Use move, click, drag, scroll, type or key.'}
-    box = layout()
+    box = box or layout()
     screen_names = {s['name']: s for s in box['screens']}
     try:
         delay = float(merged.get('prepareMs', 850)) / 1000.0

@@ -7,7 +7,8 @@ The first launch needs an internet connection and a few GB of free space. Robin 
 the bundled uv to set up Python, the agent and audio packages. It downloads OpenCode
 and Codex from npm, then downloads the voice models. Allow microphone access for
 desktop apps under **Settings → Privacy & security → Microphone**. You can type while
-the voice models download. To exit completely, use **Quit** in Voice settings.
+the voice models download. Closing the window leaves Robin listening for the wake phrase.
+To exit completely, right-click the Robin icon in the notification area and choose **Quit Robin**.
 
 Data, accounts and models live in `%LOCALAPPDATA%\Robin`. Keep this folder private.
 For an update, quit and extract the new package to a fresh folder. For setup errors,
@@ -15,9 +16,10 @@ check `%LOCALAPPDATA%\Robin\setup.log` and restart online to retry missing downl
 For native library errors, check the Microsoft Visual C++ x64 redistributable.
 
 This build uses Windows audio, Electron screen capture with approval, and the default
-browser for external links. Linux-only features include KDE Dive, global mouse and
-keyboard control, WeChat desktop automation, scheduled shutdown, PipeWire echo
-cancellation, iPhone pairing and some hardware sensors. GitHub and Android TV
+browser for external links. Dive can share selected displays and perform approved
+mouse and keyboard actions.
+Linux-only features include Pilot accessibility automation, WeChat desktop automation,
+scheduled shutdown, PipeWire echo cancellation, iPhone pairing and some hardware sensors. GitHub and Android TV
 integrations need gh and adb respectively on PATH.
 
 ## Build from a checkout

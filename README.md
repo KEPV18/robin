@@ -4,7 +4,7 @@
 
 # Robin
 
-**A voice assistant that lives on your Linux desktop — you talk, it works.**
+**A voice assistant that lives on your Windows or Linux desktop — you talk, it works.**
 
 ![Robin's home screen](docs/screens/home.jpg)
 
@@ -121,6 +121,20 @@ Robin works through the command-line tools you already use — **Codex**, **Open
 - **A tap in the hand** when Robin starts hearing you and when a job is done. Build it with the **iOS build** workflow (it makes an unsigned `Robin.ipa`), or locally with `xcodegen generate` in `ios/`.
 
 ## Install and run
+
+### Windows 10 and 11 (x64)
+
+[Download Robin for Windows](https://github.com/KEPV18/robin/releases/download/windows-v1.0.0-beta.1/Robin-Windows-x64.zip)
+and extract the entire ZIP. Open **Robin.exe** while online. The first launch installs
+the private Python environments, OpenCode, Codex and voice packages automatically.
+Closing the window keeps Robin listening for “Hey Robin”. Use **Quit Robin** in the
+system tray to stop it. Data stays in `%LOCALAPPDATA%\Robin`.
+
+This unsigned beta supports local voice, the agent, desktop tabs, screen sharing
+and approved mouse and keyboard actions. See the [Windows guide](windows/README.md)
+for build steps, troubleshooting and Linux-only features.
+
+### Linux
 
 On Linux, three commands:
 

@@ -71,6 +71,7 @@ let githubLogin;
 let freeRobin;
 let win, worker, socket, active = 0, last = 0, serial = 0, voice = {state:'off'};
 app.setName('Robin Agent');
+if(windows)app.setAppUserModelId('Robin.Agent');
 fs.mkdirSync(path.join(data,'window'),{recursive:true,mode:0o700});
 app.setPath('userData', path.join(data,'window'));
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -879,7 +880,7 @@ async function spectacle(){
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 }
 function screensShots(){
-  if(windows)return Promise.resolve([]);
+  if(windows)return require('./windows.cjs').captures(require('electron')).catch(()=>[]);
   return new Promise(resolve=>{
     execFile('/usr/bin/python3',['-I',path.join(__dirname,'screens.py')],
       {timeout:18000,maxBuffer:32*1024*1024},(error,out)=>{
@@ -996,6 +997,11 @@ function controlPayload(req){
 function runControl(req){
   const payload=controlPayload(req);
   if(payload.error)return Promise.resolve(payload);
+  if(windows){
+    payload.screens=require('./windows.cjs').displays(screen);
+    return once(enginePython(),[...winTools.isolated,path.join(__dirname,'win_control.py')],payload,22000)
+      .then(result=>result||{error:'Windows could not complete the approved action.'});
+  }
   return new Promise(resolve=>{
     const p=spawn('/usr/bin/python3',['-I',path.join(__dirname,'control.py')],{stdio:['pipe','pipe','pipe']});
     let out='',err='',done=false;
@@ -1016,6 +1022,7 @@ function runControl(req){
   });
 }
 function controlLayout(){
+  if(windows)return Promise.resolve({screens:require('./windows.cjs').displays(screen)});
   return new Promise(resolve=>{
     execFile('/usr/bin/python3',['-I',path.join(__dirname,'control.py'),'--layout'],
       {timeout:8000,maxBuffer:65536},(error,out)=>{
@@ -1233,7 +1240,7 @@ async function openTarget(text){
   return `Opened ${entry.name}.`;
 }
 async function tool(req,client) {
-  if(windows&&['control','wechat'].includes(req.action))return {error:'This desktop action requires Linux.'};
+  if(windows&&req.action==='wechat')return {error:'This desktop action requires Linux.'};
   if(req.action==='shell'){
     send('shell',{session:String(req.session||''),id:String(req.id||''),command:String(req.command||''),output:String(req.output||''),done:!!req.done,failed:!!req.failed});
     return {ok:true};
@@ -1454,13 +1461,13 @@ async function start(){
     if(!Object.hasOwn(freeRobin.actions,action))throw Error('Unknown action');
     return freeRobin.actions[action](value);
   });
-  if(!windows)dive=new DiveSession({
+  dive=new DiveSession({
     BrowserWindow,globalShortcut,home,
     preload:path.join(__dirname,'dive-preload.cjs'),
     icon:path.join(__dirname,'../robin.png'),
     permissions,
     captureScreens:screensShots,
-    captureGridScreen:screensGridShot,
+    captureGridScreen:windows?null:screensGridShot,
     readLayout:controlLayout,
     runControl:payload=>runControl({action:'control',method:payload.method,target:payload.target||'',params:payload.params}),
     getCursorPoint:()=>{try{const point=screen.getCursorScreenPoint();return {x:point.x,y:point.y};}catch{return null;}},
@@ -1470,8 +1477,8 @@ async function start(){
     free:freeRobin,
     sendMain:(channel,value)=>send(channel,value),
     streamPilot:(messages,options)=>streamPilotServer(messages,options),
-    runAx:request=>runAx(request),
-    openTarget:text=>openTarget(text),
+    runAx:windows?null:request=>runAx(request),
+    openTarget:windows?null:text=>openTarget(text),
     ownPid:process.pid,
   });
   wc.on('did-start-navigation',(_event,_url,inPlace,mainFrame)=>{if(mainFrame && !inPlace) permissions.clear();});
@@ -1802,6 +1809,7 @@ async function start(){
   });
   workspace();
   await win.loadURL(home);
+  if(windows)require('./windows.cjs').trayMenu(reveal);
   if(!windows){void phoneSound.clear();phone.start();}
   void alerts.poll();
   const timer=setInterval(()=>void alerts.poll(),15000);

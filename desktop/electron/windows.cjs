@@ -76,6 +76,19 @@ async function prepare(data, profile, stage) {
   }
 }
 
+function trayMenu(reveal) {
+  const { Tray, Menu, nativeImage, app } = require('electron');
+  const icon = nativeImage.createFromPath(path.join(root, 'desktop/robin.png')).resize({ width: 32 });
+  const tray = new Tray(icon);
+  tray.setToolTip('Robin Agent');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open Robin', click: () => reveal() },
+    { label: 'Quit Robin', click: () => app.quit() },
+  ]));
+  tray.on('click', () => reveal());
+  app.once('before-quit', () => tray.destroy());
+}
+
 async function launch(data, profile, start) {
   const { BrowserWindow, app, dialog } = require('electron');
   let progress;
@@ -105,4 +118,26 @@ async function launch(data, profile, start) {
   }
 }
 
-module.exports = { configure, launch, plugins };
+function displays(screen) {
+  return screen.getAllDisplays().map(d => ({
+    name: 'Display-' + d.id, ...d.bounds, scale: d.scaleFactor, origin: screen.dipToScreenPoint(d.bounds),
+    label: (d.label || 'Display ' + d.id) + ' · ' + d.bounds.width + '×' + d.bounds.height,
+  }));
+}
+
+async function captures({ desktopCapturer, screen }) {
+  const monitors = displays(screen);
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'], thumbnailSize: { width: 1600, height: 1000 }, fetchWindowIcons: false,
+  });
+  const shots = [];
+  for (const source of sources) {
+    const display = monitors.find(d => d.name === 'Display-' + source.display_id);
+    if (!display || source.thumbnail.isEmpty()) continue;
+    shots.push({ ...display, logicalWidth: display.width, logicalHeight: display.height,
+      image: 'data:image/jpeg;base64,' + source.thumbnail.toJPEG(82).toString('base64') });
+  }
+  return shots;
+}
+
+module.exports = { configure, launch, plugins, captures, displays, trayMenu };
