@@ -150,7 +150,7 @@ function runQuiet(command, args, ms = 8000) {
   return new Promise((resolve) => {
     let text = '';
     let child;
-    try { child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: ms }); }
+    try { child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: ms }); }
     catch { resolve({ ok: false, text: '' }); return; }
     child.stdout.on('data', (b) => { text += b; });
     child.stderr.on('data', (b) => { text += b; });
@@ -564,14 +564,14 @@ export async function handleRequest(req, res) {
         agentStatus().catch(() => ({ up: false })),
       ]);
       return json(res, 200, {
-        done, engine: !!agent.up,
+        done, windows: process.platform === 'win32', engine: !!agent.up,
         opencode: { installed: opencode.ok },
         codex: { installed: codex.ok || /not logged in/i.test(codex.text), signedIn: codex.ok && /logged in/i.test(codex.text) && !/not logged in/i.test(codex.text) },
       });
     }
     if (url.pathname === '/api/setup/codex' && req.method === 'POST') {
       // Codex opens the browser for the ChatGPT sign-in itself and waits for it.
-      const child = spawn('codex', ['login'], { stdio: 'ignore', detached: true });
+      const child = spawn('codex', ['login'], { windowsHide: true, stdio: 'ignore', detached: true });
       child.on('error', () => {});
       child.unref();
       return json(res, 200, { started: true });
@@ -809,18 +809,28 @@ export async function handleRequest(req, res) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// The Windows desktop owns its loopback listener. Never load an unrelated server on a busy port.
+export async function startServer() {
   const server = http.createServer(handleRequest);
-  server.on('error', (error) => {
-    console.error(`[Robin Agent] Cannot start the local web server: ${agentText(error.message)}`);
-    process.exitCode = 1;
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(CFG.port, CFG.host, () => {
+      server.off('error', reject);
+      resolve();
+    });
   });
-  server.listen(CFG.port, CFG.host, () => {
-    console.log(`[Robin Agent] http://${CFG.host}:${CFG.port}`);
-    if (process.env.ROBIN_AUTO_VOICE !== '0') void ensureVoice().catch(() => {});
-    // Requests picked up again after a restart wait for the engine first.
-    void startGateway().then(() => { if (queue.length) { void persistJobs(); pumpQueue(); } })
-      .catch((err) => console.error(`[Robin Agent] ${agentText(err.message)}`));
+  console.log(`[Robin Agent] http://${CFG.host}:${CFG.port}`);
+  if (process.env.ROBIN_AUTO_VOICE !== '0') void ensureVoice().catch(() => {});
+  // Requests picked up again after a restart wait for the engine first.
+  void startGateway().then(() => { if (queue.length) { void persistJobs(); pumpQueue(); } })
+    .catch((err) => console.error(`[Robin Agent] ${agentText(err.message)}`));
+  return server;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const server = await startServer().catch(error => {
+    console.error(`[Robin Agent] Cannot start the local web server: ${agentText(error.message)}`);
+    process.exit(1);
   });
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.once(signal, async () => {

@@ -436,6 +436,20 @@ def sentences(text):
 phone_on=False
 
 
+def audio_process(mode, source=''):
+    if sys.platform == 'win32':
+        cmd = [sys.executable, '-I', '-X', 'utf8', '-u', str(Path(__file__).with_name('win_audio.py')), mode, source]
+    elif mode == 'play':
+        cmd = ['pw-play', '--latency=40ms', '--raw', '--rate=24000', '--channels=1', '--format=s16',
+               *(['--target=robin_phone'] if phone_on else []), '-']
+    else:
+        cmd = ['pw-record', '--rate=16000', '--channels=1', '--format=s16', '--raw',
+               *(['--target', source] if source else []), '-']
+    if mode == 'play':
+        return subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+
+
 class Playback:
     def __init__(self,speaker,text):
         self.player=None
@@ -457,8 +471,7 @@ class Playback:
             audio=speaker.render(first)
             if self.cancelled.is_set():
                 return
-            with subprocess.Popen(['pw-play','--latency=40ms','--raw','--rate=24000',
-                                   '--channels=1','--format=s16',*(['--target=robin_phone'] if phone_on else []),'-'],stdin=subprocess.PIPE) as player:
+            with audio_process('play') as player:
                 self.player=player
                 try:
                     tail=np.zeros(16000,dtype='f')
@@ -887,11 +900,7 @@ class Capture:
             return None if self.muted else data
         with self.lock:
             if not self.muted and not self.child:
-                args=['pw-record','--rate=16000','--channels=1','--format=s16','--raw']
-                target=self.clean or capture_source(self.source)
-                if target:
-                    args+=['--target',target]
-                self.child=subprocess.Popen([*args,'-'],stdout=subprocess.PIPE,stdin=subprocess.DEVNULL)
+                self.child=audio_process('record', self.clean or capture_source(self.source))
             child=self.child
         if child is None:
             time.sleep(.05)
@@ -912,7 +921,7 @@ class Capture:
 def capture_source(chosen):
     """The microphone to open. Listening through Bluetooth earphones would switch them from music
     to the low call mode, so the laptop's own microphone is taken while no other was chosen."""
-    if chosen:
+    if chosen or sys.platform == 'win32':
         return chosen
     try:
         default=subprocess.run(['pactl','get-default-source'],capture_output=True,text=True,timeout=2).stdout.strip()
@@ -935,7 +944,7 @@ class CleanMic:
     def start(self):
         if self.child and self.child.poll() is None:
             return
-        if self.mic.muted:
+        if self.mic.muted or sys.platform == 'win32':
             return
         source=capture_source(self.mic.source)
         capture=f'target.object = {json.dumps(source)}' if source else ''

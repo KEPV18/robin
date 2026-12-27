@@ -13,7 +13,6 @@ import hashlib
 import json
 import logging
 import os
-import pwd
 import re
 import subprocess
 import threading
@@ -619,7 +618,15 @@ class ClaudeCLIClient:
         if effort in EFFORTS:
             argv += ["--effort", EFFORTS[effort]]
         env = {k: os.environ[k] for k in PASS_ENV if os.environ.get(k)}
-        env["HOME"] = pwd.getpwuid(os.getuid()).pw_dir
+        if os.name == "nt":
+            for name in ("SYSTEMROOT", "WINDIR", "USERPROFILE", "USERNAME", "LOCALAPPDATA", "APPDATA",
+                         "PROGRAMDATA", "PROGRAMFILES", "TEMP", "TMP", "COMSPEC", "PATHEXT"):
+                if name in os.environ:
+                    env[name] = os.environ[name]
+            env["HOME"] = str(Path.home())
+        else:
+            import pwd
+            env["HOME"] = pwd.getpwuid(os.getuid()).pw_dir
         try:
             proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     text=True, encoding="utf-8", errors="replace", env=env, cwd=home / "workspace")

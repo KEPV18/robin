@@ -10,7 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
-const electron = (() => { try { return execFileSync('sh', ['-c', 'command -v electron43'], { encoding: 'utf8' }).trim(); } catch { return ''; } })();
+const windows = process.platform === 'win32' && process.env.ROBIN_WINDOWS_EXE;
+const electron = windows || (() => { try { return execFileSync('sh', ['-c', 'command -v electron43'], { encoding: 'utf8' }).trim(); } catch { return ''; } })();
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check, ms, what) {
   const end = Date.now() + ms;
@@ -50,9 +51,9 @@ function stopAll(home) {
   }
 }
 
-test('the desktop app starts hidden, loads every script and answers locally', { skip: !electron && 'Electron 43 is not installed', timeout: 120000 }, async (t) => {
+test('the desktop app starts hidden, loads every script and answers locally', { skip: !electron && 'Electron 43 is not installed', timeout: windows ? 600000 : 120000 }, async (t) => {
   // A run that was killed never cleaned up: stop what it left and remove its folder.
-  for (const name of fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('robin-app-'))) {
+  if (!windows) for (const name of fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('robin-app-'))) {
     const old = path.join(os.tmpdir(), name);
     try { if (Date.now() - fs.statSync(old).mtimeMs > 3600000) { stopAll(old); await fsp.rm(old, { recursive: true, force: true }); } } catch {}
   }
@@ -62,13 +63,25 @@ test('the desktop app starts hidden, loads every script and answers locally', { 
     ROBIN_AGENT_HOME: path.join(home, 'agent'), ROBIN_AUTO_VOICE: '0', ROBIN_NO_VOICE: '1' };
   delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
   await fsp.mkdir(path.join(home, 'agent'), { recursive: true });
-  spawn(process.execPath, ['server.mjs'], { cwd: root, stdio: 'ignore', env }).unref();
-  t.after(async () => { stopAll(home); await wait(500); await fsp.rm(home, { recursive: true, force: true }); });
-  await until(async () => (await fetch(`http://127.0.0.1:${port}/api/health`)).ok, 15000, 'the server');
-  const app = spawn(electron, ['--ozone-platform=headless', '--remote-debugging-port=' + (port + 2), path.join(root, 'desktop/electron'), '--background'],
-    { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], env, detached: true });
-  // Electron hides its environment, so the window is stopped by its own process group, not found by stopAll.
-  t.after(() => { try { process.kill(-app.pid, 'SIGKILL'); } catch {} });
+  const args = ['--remote-debugging-port=' + (port + 2), '--robin-background'];
+  if (!windows) {
+    spawn(process.execPath, ['server.mjs'], { cwd: root, stdio: 'ignore', env }).unref();
+    t.after(async () => { stopAll(home); await wait(500); await fsp.rm(home, { recursive: true, force: true }); });
+    await until(async () => (await fetch(`http://127.0.0.1:${port}/api/health`)).ok, 15000, 'the server');
+    args.unshift('--ozone-platform=headless', path.join(root, 'desktop/electron'));
+  } else {
+    env.ROBIN_AGENT_PORT = String(port + 3);
+    args.push('--disable-gpu');
+  }
+  const app = spawn(electron, args, { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], env, detached: !windows });
+  t.after(() => {
+    if (!windows) { try { process.kill(-app.pid, 'SIGKILL'); } catch {} return; }
+    if (app.exitCode === null) {
+      try { execFileSync('taskkill.exe', ['/F', '/T', '/PID', String(app.pid)]); } catch {}
+    }
+    if (!t.passed && fs.existsSync(path.join(home, 'setup.log')))
+      console.log(fs.readFileSync(path.join(home, 'setup.log'), 'utf8').slice(-3000));
+  });
   let log = '';
   app.stderr.on('data', (part) => { log = (log + part).slice(-4000); });
   app.on('exit', (code, signal) => { log += `\n[the app ended: ${code ?? signal}]`; });
@@ -76,6 +89,22 @@ test('the desktop app starts hidden, loads every script and answers locally', { 
   // Only a failure needs the app's own words; the pipe is closed so nothing keeps the test alive.
   t.after(() => { if (!t.passed) console.log('desktop app log tail:\n' + log.slice(-1500)); app.stderr.destroy(); });
 
+  if (windows) {
+    await until(async () => (await fetch(`http://127.0.0.1:${port}/api/health`)).ok, 420000, 'first launch');
+    const api = route => fetch(`http://127.0.0.1:${port}/api/${route}`).then(r => r.json());
+    await until(async () => (await api('agent')).up, 60000, 'the real agent gateway');
+    const setup = await api('setup');
+    assert.ok(setup.windows && setup.engine && setup.opencode.installed && setup.codex.installed, JSON.stringify(setup));
+    const python = path.join(home, 'runtime/venv/Scripts/python.exe');
+    const check = `import json,sys
+sys.path.insert(0,sys.argv[1])
+import robin_workspace
+assert "terms" in json.loads(robin_workspace.handle({"action":"dictionary","method":"list"}))`;
+    execFileSync(python, ['-I', '-c', check, path.join(home, 'agent/plugins')],
+      { env: { ...env, HERMES_HOME: env.ROBIN_AGENT_HOME }, timeout: 10000 });
+    execFileSync(path.join(home, 'voice-313/Scripts/python.exe'),
+      ['-I', '-c', 'import faster_whisper, sounddevice, espeakng_loader, onnxruntime']);
+  }
   const page = await until(async () => (await (await fetch(`http://127.0.0.1:${port + 2}/json/list`, { signal: AbortSignal.timeout(3000) })).json())
     .find((x) => x.type === 'page' && /^http:\/\/127\.0\.0\.1:\d+\/(\?.*)?$/.test(x.url)), 40000, 'the Robin page');
   const tab = devtools(page.webSocketDebuggerUrl);

@@ -61,3 +61,6 @@ previous-google-client.json
 /runtime-releases/
 /install.lock
 /install-runtime.log
+
+# Windows build output and downloaded archives
+/dist/

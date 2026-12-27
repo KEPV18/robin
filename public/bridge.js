@@ -1028,12 +1028,12 @@
       if(!ready&&label)button(label,action,'primary',row);
       panelContent().append(row);
     };
-    step(1,'Robin\'s engine',setup.engine,setup.engine?'Running.':'Still starting. If this stays unchecked, run install.sh again.');
+    step(1,'Robin\'s engine',setup.engine,setup.engine?'Running.':setup.windows?'Still starting. If this stays unchecked, restart Robin and check setup.log.':'Still starting. If this stays unchecked, run install.sh again.');
     const model=setup.codex?.signedIn||setup.opencode?.installed;
     step(2,'A model to think with',model,
       setup.codex?.signedIn?'Codex (ChatGPT) is signed in'+(setup.opencode?.installed?', with the free OpenCode model behind it.':'.'):
       setup.opencode?.installed?'The free OpenCode model is ready. Signing in to ChatGPT adds Codex, which is faster and smarter.':
-      'No model is installed yet. Run install.sh again, or sign in to ChatGPT.',
+      setup.windows?'Restart Robin online to finish installing the model programs.':'No model is installed yet. Run install.sh again, or sign in to ChatGPT.',
       setup.codex?.installed&&!setup.codex?.signedIn?'Sign in to ChatGPT':null,async()=>{
         await post('/api/setup/codex',{});
         note('Finish the sign-in in your browser. This list updates by itself.');

@@ -1,0 +1,90 @@
+"""Build the Windows x64 distribution on Windows or Linux with Python 3.12+ and Git."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+ELECTRON = ("https://github.com/electron/electron/releases/download/v43.10.1/electron-v43.10.1-win32-x64.zip",
+            "ff9986831bf094c492caa2cfc34c0a8a769841f0973866f23f24388b8041c15a")
+UV = ("https://files.pythonhosted.org/packages/dd/ef/ceeabf3631117f7354787d9fb1ffe943899e59ed4b887a696ed547e47e76/uv-0.13.9-py3-none-win_amd64.whl",
+      "6a44b2ed8111d2f60d2b92627c5dccda3f7ed7570b18ce115e569cd68c28246b")
+ENGINE = "3158e0779add50282a6fa69e16e4eb2a26a9a623"  # tools/fetch-engine.sh, v1.0.4
+# Keep the source layout used by runtime-entry.py. No test data, other apps or Git histories.
+ENGINE_FILES = [
+    ":(top,glob)*.py", "uv.lock", "pyproject.toml", "LICENSE", "README.md", "SOUL.md", "cli-config.yaml.example",
+    "acp_adapter", "agent", "approval", "bots", "browser", "cron", "gateway", "hermes_agent", "hermes_cli",
+    "hermes_platform", "locales", "persistence", "plugins", "pm", "providers", "session_rules", "skills",
+    "speech", "terminal_backends", "tools", "tui_gateway", "utils",
+]
+
+
+def fetch(file, artifact):
+    url, digest = artifact
+    if not file.exists():
+        print("Downloading", file.name, flush=True)
+        with urllib.request.urlopen(url, timeout=120) as response, file.open("wb") as target:
+            shutil.copyfileobj(response, target)
+    with file.open("rb") as source:
+        if hashlib.file_digest(source, "sha256").hexdigest() != digest:
+            raise RuntimeError(f"Checksum mismatch. Remove {file} and retry.")
+    return ZipFile(file)
+
+
+def build(out):
+    cache = out / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    repo = cache / "engine"
+    if not repo.exists():
+        subprocess.run(["git", "clone", "--no-checkout", "--depth=1", "-b", "v1.0.4",
+                        "https://github.com/NousResearch/hermes-agent.git", repo], check=True)
+    if subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip() != ENGINE:
+        raise RuntimeError("Unexpected engine revision")
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        robin = Path(tmp) / "Robin"
+        with fetch(cache / "electron.zip", ELECTRON) as electron:
+            electron.extractall(robin)
+        (robin / "electron.exe").rename(robin / "Robin.exe")
+        (robin / "resources/default_app.asar").unlink()
+        app = robin / "resources/app"
+        runtime = app / "runtime"
+        runtime.mkdir(parents=True)
+        with fetch(cache / "uv.whl", UV) as uv:
+            for name in uv.namelist():
+                if name.endswith(("/uv.exe", "/LICENSE-MIT", "/LICENSE-APACHE")):
+                    (runtime / Path(name).name).write_bytes(uv.read(name))
+
+        archive = Path(tmp) / "engine.zip"
+        subprocess.run(["git", "-C", repo, "archive", "--format=zip", "-o", archive, ENGINE,
+                        "--", *ENGINE_FILES], check=True)
+        with ZipFile(archive) as engine:
+            engine.extractall(runtime / "engine")
+        shutil.copyfile(ROOT / "tools/runtime-entry.py", runtime / "entry.py")
+        # Only ship tracked application files. Never include local profiles, tokens, models or node_modules.
+        paths = ["LICENSE", "NOTICE", "server.mjs", "SOUL.md", "lib", "public", "tools/init-profile.mjs",
+                 "desktop/robin.png", "desktop/electron", "desktop/robin_workspace", "desktop/providers",
+                 "windows/models.py", "windows/setup.html"]
+        tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *paths], cwd=ROOT)
+        for name in tracked.decode().split("\0"):
+            if name and not name.endswith((".sh", "package-lock.json")):
+                (app / name).parent.mkdir(parents=True, exist_ok=True)
+                # Git for Windows can materialize the Codex symlink as a text file.
+                source = "desktop/providers/opencode-cli/client.py" if name == "desktop/providers/codex-cli/base.py" else name
+                shutil.copyfile(ROOT / source, app / name)
+        version = json.loads((ROOT / "package.json").read_text())["version"]
+        (app / "package.json").write_text(json.dumps(dict(name="robin", version=version,
+            productName="Robin Agent", main="desktop/electron/main.cjs")))
+        shutil.copyfile(ROOT / "windows/README.md", robin / "README.md")
+        print("Packing Robin...", flush=True)
+        return shutil.make_archive(str(out / "Robin-Windows-x64"), "zip", tmp, "Robin")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=ROOT / "dist")
+    print(build(parser.parse_args().out.resolve()))

@@ -11,7 +11,6 @@ import contextlib
 import json
 import logging
 import os
-import pwd
 import re
 import subprocess
 import tempfile
@@ -66,6 +65,20 @@ SANDBOX = "execute"
 WANTED = re.compile(r"""\btools(?:\.(\w+)|\[\s*["'](\w+)["']\s*\])\s*\(""")
 BARE = re.compile(r"[A-Za-z_$][\w$]*")
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?![\w.])")
+
+
+def cli_env(*extra):
+    env = {k: os.environ[k] for k in (*PASS_ENV, *extra) if os.environ.get(k)}
+    if os.name == "nt":
+        for name in ("SYSTEMROOT", "WINDIR", "USERPROFILE", "USERNAME", "LOCALAPPDATA", "APPDATA",
+                     "PROGRAMDATA", "PROGRAMFILES", "TEMP", "TMP", "COMSPEC", "PATHEXT"):
+            if name in os.environ:
+                env[name] = os.environ[name]
+        env["HOME"] = str(Path.home())
+    else:
+        import pwd
+        env["HOME"] = pwd.getpwuid(os.getuid()).pw_dir
+    return env
 
 
 class OpenCodeCLIError(RuntimeError):
@@ -459,8 +472,7 @@ class OpenCodeCLIClient:
                 }
             },
         }
-        env = {k: os.environ[k] for k in PASS_ENV if os.environ.get(k)}
-        env["HOME"] = pwd.getpwuid(os.getuid()).pw_dir
+        env = cli_env()
         env["OPENCODE_CONFIG_DIR"] = str(home / "config")
         env["OPENCODE_CONFIG_PROJECT_DISABLE"] = "1"
         env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"

@@ -51,6 +51,8 @@ def load(folder, threads, card=True):
                 return model
         except (OSError, RuntimeError, ValueError):
             pass
+    if not hasattr(os, 'sched_getaffinity'):
+        return WhisperModel(str(folder), device='cpu', compute_type='int8', cpu_threads=threads)
     cool, usual = efficient_cores(), os.sched_getaffinity(0)
     # The threads of the model keep the cores that are allowed while it is created.
     if len(cool) >= 8:

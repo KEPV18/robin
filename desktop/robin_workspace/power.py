@@ -4,6 +4,7 @@ The system itself (systemd-logind) keeps the time, so it still happens when Robi
 import datetime
 import re
 import subprocess
+import sys
 import time
 
 LOGIN = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
@@ -39,6 +40,8 @@ def forget_warning():
 
 
 def power(method, params):
+    if sys.platform == "win32":
+        return {"error": "Scheduled shutdown is unavailable on Windows. Do not try another command."}
     method = str(method or "status").lower()
     params = params if isinstance(params, dict) else {}
     try:

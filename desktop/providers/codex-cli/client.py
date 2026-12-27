@@ -14,7 +14,6 @@ import hashlib
 import json
 import logging
 import os
-import pwd
 import re
 import queue
 import subprocess
@@ -274,9 +273,7 @@ class CodexCLIClient(base.OpenCodeCLIClient):
         return super()._create(model=model or DEFAULT_MODEL, messages=messages, tools=tools, **kwargs)
 
     def _env(self) -> dict:
-        env = {k: os.environ[k] for k in (*base.PASS_ENV, "CODEX_HOME") if os.environ.get(k)}
-        env["HOME"] = pwd.getpwuid(os.getuid()).pw_dir
-        return env
+        return base.cli_env("CODEX_HOME")
 
     def _ask(self, model: str, system: str, prompt: str, deadline: float) -> tuple[str, dict]:
         from hermes_constants import get_hermes_home
@@ -338,7 +335,7 @@ class CodexCLIClient(base.OpenCodeCLIClient):
         home = Path(get_hermes_home()) / "codex-cli"
         (home / "workspace").mkdir(parents=True, exist_ok=True, mode=0o700)
         env = self._env()
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=home, prefix="system-", suffix=".md") as rules:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=home, prefix="system-", suffix=".md", **({"delete_on_close": False} if os.name == "nt" else {})) as rules:
             rules.write(system)
             rules.flush()
             argv = [self._command, "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",

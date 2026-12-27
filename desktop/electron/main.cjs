@@ -7,9 +7,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
 const readline = require('node:readline');
-const data = process.env.ROBIN_DATA || path.join(app.getPath('home'), '.local/share/robin');
+const windows = process.platform === 'win32';
+const winTools = windows && require('../../lib/windows.cjs');
+const data = process.env.ROBIN_DATA || (windows
+  ? path.join(process.env.LOCALAPPDATA || app.getPath('appData'), 'Robin')
+  : path.join(app.getPath('home'), '.local/share/robin'));
 const profile = process.env.ROBIN_AGENT_HOME || path.join(data, 'agent');
 const home = 'http://127.0.0.1:' + (process.env.ROBIN_PORT || 17170) + '/';
+if (windows) require('./windows.cjs').configure(data, profile);
 const access=new AccessRules(profile);
 let dive=null;
 const CLOSED='Robin\'s window is closed, so this cannot be shown for approval. Ask the owner to open Robin, then repeat this call.';
@@ -46,6 +51,8 @@ function reveal(force=false){
 const microphonePath=path.join(data,'microphone');
 let microphone=fs.existsSync(microphonePath)?fs.readFileSync(microphonePath,'utf8'):'';
 function sources(){
+  if(windows)return once(winTools.voicePython(data),[...winTools.isolated,path.join(__dirname,'win_audio.py'),'list'],{},8000)
+    .then(items=>({items:items||[],selected:microphone}));
   return new Promise(resolve=>execFile('pw-dump',[],{maxBuffer:8388608,timeout:3000},(error,out)=>{
     try{
       const items=JSON.parse(out).map(n=>n.info?.props)
@@ -69,7 +76,8 @@ app.setPath('userData', path.join(data,'window'));
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', (_event,argv) => { if (!argv.includes('--robin-background')) reveal(); });
-  app.whenReady().then(start).catch(() => {
+  app.whenReady().then(()=>windows ? require('./windows.cjs').launch(data, profile, start) : start()).catch(error => {
+    console.error(error);
     if(!background) dialog.showErrorBox('Robin Agent', 'Desktop startup failed. Check the local server and relaunch.');
     app.quit();
   });
@@ -79,6 +87,15 @@ let quitting=false;
 // Robin's eyes follow the mouse, also on the other screen. The position stays in this window.
 let mouseWatcher;
 function watchMouse(on){
+  if(windows){
+    clearInterval(mouseWatcher);
+    if(on)mouseWatcher=setInterval(()=>{
+      if(!win||win.isDestroyed())return;
+      const point=screen.getCursorScreenPoint(),box=win.getContentBounds();
+      send('gaze',{x:point.x-box.x,y:point.y-box.y,width:box.width,height:box.height});
+    },50);
+    return;
+  }
   if(!on){mouseWatcher?.stdin.end();mouseWatcher=null;return;}
   if(mouseWatcher)return;
   const child=mouseWatcher=require('node:child_process').spawn('/usr/bin/python3',['-I',path.join(__dirname,'gaze.py'),String(process.pid)],{stdio:['pipe','pipe','ignore']});
@@ -97,7 +114,7 @@ app.on('before-quit', () => {
   permissions.clear();
   stopVoice();
   socket?.close();
-  phone.stop();phoneSound.stopNow();
+  if(!windows){phone.stop();phoneSound.stopNow();}
   for (const v of tabs.values()) v.webContents?.close();
 });
 // The owner's iPhone shows this same window. While it looks, a closed window counts as one somebody sees.
@@ -174,6 +191,7 @@ function state(d) { voice = {...d,muted:micMuted}; send('voice', voice); dive?.v
 function stopVoice() {
   const child = worker;
   worker = null;
+  if (windows) return winTools.stopTree(child);
   if (child?.pid) { try { process.kill(-child.pid, 'SIGTERM'); } catch {} }
 }
 const MIC_OFF=/^(?:(?:من فضلك|لو سمحت[يى]?|يا روبن|روبن|robin|please)[\s،,]*)*(?:(?:ا?قفل[يى]?|إقفل[يى]?|اغلق[يى]?|أغلق[يى]?|اطف[يى]|طف[يى])\s+(?:ال)?(?:مايك|ميك|مايكروفون|ميكروفون)|(?:turn off|close|mute|shut off)\s+(?:the |your )?(?:mic|mike|microphone)|turn (?:the |your )?(?:mic|microphone) off)(?:[\s،,]*(?:من فضلك|لو سمحت[يى]?|يا روبن|دلوقت[يى]|بقى|please|robin))*[\s.!؟?،]*$/i;
@@ -190,8 +208,10 @@ function startVoice() {
   // Tests run the window without hearing, so nothing is downloaded or listened to.
   if (worker || process.env.ROBIN_NO_VOICE==='1') return;
   state({state:'starting'});
-  const child = worker = spawn('bash',[path.join(__dirname,'voice.sh')],{
-    detached:true, env:{...process.env, ROBIN_DATA:data, ROBIN_MIC_SOURCE:microphone, ROBIN_MIC_MUTED:micMuted?'1':'0', ROBIN_ARABIC_VOICE:speechOptions.arabicVoice,
+  const command = windows ? winTools.voicePython(data) : 'bash';
+  const args = windows ? [...winTools.isolated,path.join(__dirname,'voice.py')] : [path.join(__dirname,'voice.sh')];
+  const child = worker = spawn(command,args,{
+    windowsHide:true, detached:!windows, env:{...process.env, ROBIN_DATA:data, ROBIN_MIC_SOURCE:microphone, ROBIN_MIC_MUTED:micMuted?'1':'0', ROBIN_ARABIC_VOICE:speechOptions.arabicVoice,
       ROBIN_HEARING:speechOptions.language, ROBIN_PRESENT:win.isVisible()?'1':'0'}, stdio:['pipe','pipe','ignore']
   });
   child.stdin.on('error',()=>{});
@@ -539,6 +559,8 @@ async function gmail(url){
 function brave(url){return gmailLink(url)?gmail(url):openBrave(url);}
 function openBrave(url){
   if(!webURL(url))return Promise.resolve({error:'Invalid site.'});
+  if(windows)return require('electron').shell.openExternal(new URL(url).href)
+    .then(()=>({openedIn:'default browser'}),()=>({error:'The default browser could not open the link.'}));
   return new Promise(resolve=>{
     const child=spawn('brave',[new URL(url).href],{detached:true,stdio:'ignore'});
     child.once('error',()=>resolve({error:'Brave could not be started.'}));
@@ -547,14 +569,15 @@ function openBrave(url){
 }
 // The engine folder in use; updates live beside the first one, and runtime.path names the current one.
 function enginePython(){
+  if(windows)return winTools.enginePython(data);
   let root=path.join(__dirname,'../../runtime');
   try{const run=fs.readFileSync(path.join(profile,'runtime.path'),'utf8').trim();if(run)root=path.dirname(run);}catch{}
   return path.join(root,'venv/bin/python');
 }
 function helper(script,request) {
   return new Promise(resolve=>{
-    const p=spawn(enginePython(),['-I',path.join(__dirname,script)],
-      {env:{...process.env,ROBIN_AGENT_HOME:profile},timeout:request.action==='connect'?220000:135000,stdio:['pipe','pipe','pipe']});
+    const p=spawn(enginePython(),['-I','-X','utf8',path.join(__dirname,script)],
+      {windowsHide:true,env:{...process.env,ROBIN_AGENT_HOME:profile},timeout:request.action==='connect'?220000:135000,stdio:['pipe','pipe','pipe']});
     let result='',diagnostics='',settled=false;
     const finish=value=>{if(settled)return;settled=true;resolve(value);};
     const fail=reason=>{if(!settled)console.error('[Robin Agent] '+script+' failed: '+reason);finish({error:'Account operation failed'});};
@@ -639,14 +662,14 @@ function whatsappPage(quiet){
 }
 // A small local program: one JSON line in, one out.
 const once=(command,args,request,timeout,env={})=>new Promise(resolve=>{
-  const p=spawn(command,args,{env:{...process.env,...env},timeout,stdio:['pipe','pipe','ignore']});
+  const p=spawn(command,args,{windowsHide:true,env:{...process.env,...env},timeout,stdio:['pipe','pipe','ignore']});
   let out='';
   p.stdout.setEncoding('utf8').on('data',b=>{out+=b;});
   p.on('error',()=>resolve(null));p.stdin.on('error',()=>{});
   p.on('close',()=>{try{resolve(JSON.parse(out));}catch{resolve(null);}});
   p.stdin.end(JSON.stringify(request)+'\n');
 });
-const hear=async sounds=>await once(path.join(data,'voice-313/bin/python'),['-I',path.join(__dirname,'hear.py')],sounds,600000,{ROBIN_DATA:data})||sounds.map(()=>({error:'hearing failed'}));
+const hear=async sounds=>await once(windows?winTools.voicePython(data):path.join(data,'voice-313/bin/python'),['-I','-X','utf8',path.join(__dirname,'hear.py')],sounds,600000,{ROBIN_DATA:data})||sounds.map(()=>({error:'hearing failed'}));
 const inboxStep=require('./whatsapp-inbox.cjs').inbox();
 let autoWhatsappTimer=null;
 async function autoWhatsapp(){
@@ -744,7 +767,7 @@ async function watchInbox(){
 }
 let announce=()=>{};
 // WeChat: its own window on the desktop, used without taking the mouse. Same rule for sending as WhatsApp.
-const wechatRun=request=>once('/usr/bin/python3',['-I',path.join(__dirname,'wechat.py')],request,150000).then(r=>r||{error:'WeChat did not answer.'});
+const wechatRun=request=>windows?Promise.resolve({error:'WeChat desktop requires Linux.'}):once('/usr/bin/python3',['-I',path.join(__dirname,'wechat.py')],request,150000).then(r=>r||{error:'WeChat did not answer.'});
 async function wechat({method,target,params},client){
   let options={};
   try{options=params?JSON.parse(params):{};}catch{return {error:'params must be JSON.'};}
@@ -842,6 +865,7 @@ const dictionary=require('./dictionary.cjs').dictionary(path.join(data,'dictiona
 let voiceprint={ready:false,on:false,clips:0};
 // KDE's own tool captures every monitor at once; Electron's capture on Wayland waits for a system picker.
 async function spectacle(){
+  if(windows)return [];
   const dir=fs.mkdtempSync(path.join(app.getPath('temp'),'robin-screen-')),file=path.join(dir,'screen.png');
   try{
     await require('node:util').promisify(require('node:child_process').execFile)('spectacle',['-b','-n','-f','-o',file],{timeout:10000});
@@ -855,6 +879,7 @@ async function spectacle(){
   finally{fs.rmSync(dir,{recursive:true,force:true});}
 }
 function screensShots(){
+  if(windows)return Promise.resolve([]);
   return new Promise(resolve=>{
     execFile('/usr/bin/python3',['-I',path.join(__dirname,'screens.py')],
       {timeout:18000,maxBuffer:32*1024*1024},(error,out)=>{
@@ -926,6 +951,7 @@ function deviceInfo(){
     freeMemory:os.freemem(),totalMemory:os.totalmem()};
   const disk=fs.statfsSync(app.getPath('home'));
   info.availableDisk=disk.bavail*disk.bsize;
+  if(windows)return info;
   try {
     const root='/sys/class/power_supply';
     info.batteries=fs.readdirSync(root).filter(n=>/^BAT[0-9]+$/.test(n)).map(name=>({
@@ -953,6 +979,7 @@ async function deviceStatus(){
 }
 // The program using the most processor time, by its short name.
 function busiest(){
+  if(windows)return Promise.resolve('');
   return new Promise(resolve=>require('node:child_process').execFile('top',['-bn2','-d0.5','-o%CPU','-w200'],{timeout:5000,env:{...process.env,LC_ALL:'C'}},(error,out)=>{
     const rows=String(out||'').split(/^top - /m).at(-1).split('\n').map(line=>line.trim().split(/\s+/)).filter(c=>/^\d+$/.test(c[0])&&c.length>11&&c[11]!=='top');
     resolve(!error&&Number(rows[0]?.[8])>=40?rows[0].slice(11).join(' ').slice(0,40):'');
@@ -1206,6 +1233,7 @@ async function openTarget(text){
   return `Opened ${entry.name}.`;
 }
 async function tool(req,client) {
+  if(windows&&['control','wechat'].includes(req.action))return {error:'This desktop action requires Linux.'};
   if(req.action==='shell'){
     send('shell',{session:String(req.session||''),id:String(req.id||''),command:String(req.command||''),output:String(req.output||''),done:!!req.done,failed:!!req.failed});
     return {ok:true};
@@ -1376,17 +1404,26 @@ async function tool(req,client) {
   return {ok:true};
 }
 function workspace(){
-  if(fs.existsSync(endpoint) && fs.lstatSync(endpoint).isSocket()) fs.unlinkSync(endpoint);
+  const token=windows?require('node:crypto').randomBytes(32).toString('hex'):null;
+  if(!windows && fs.existsSync(endpoint) && fs.lstatSync(endpoint).isSocket()) fs.unlinkSync(endpoint);
   socket=net.createServer(client=>{
     let buf='';
     client.on('error',()=>{});
-    client.setTimeout(840000,()=>client.destroy());   // longer than an approval waits, and the work after it
+    client.setEncoding('utf8');
+    client.setTimeout(windows?5000:840000,()=>client.destroy());   // longer than an approval waits, and the work after it
     client.on('data',async b=>{
       buf+=b;
       if(buf.length>80000) return client.destroy();
       if(!buf.includes('\n')) return;
       client.pause();
-      try {const asked=JSON.parse(buf);let result=await asking.run({session:String(asked.session||'')},()=>tool(asked,client));
+      try {
+        const asked=JSON.parse(buf);
+        if(windows){
+          if(asked?._token!==token)return client.destroy();
+          delete asked._token;
+          client.setTimeout(840000);
+        }
+        let result=await asking.run({session:String(asked.session||'')},()=>tool(asked,client));
         if(client.unseen&&result?.error)result={...result,error:CLOSED};
         else if(client.unanswered&&/^(?:Denied|Not done)/.test(String(result?.error||'')))result={...result,error:SILENT};
         client.end(JSON.stringify(result)+'\n');}
@@ -1398,7 +1435,13 @@ function workspace(){
     });
   });
   socket.on('error',()=>send('notice','Desktop tools unavailable'));
-  socket.listen(endpoint,()=>fs.chmodSync(endpoint,0o600));
+  if(windows){
+    const file=path.join(profile,'desktop.json');
+    socket.listen(0,'127.0.0.1',()=>{
+      fs.writeFileSync(file,JSON.stringify({port:socket.address().port,token}),{mode:0o600});
+      app.once('before-quit',()=>fs.rmSync(file,{force:true}));
+    });
+  }else socket.listen(endpoint,()=>fs.chmodSync(endpoint,0o600));
 }
 async function start(){
   win=new BrowserWindow({width:1300,height:830,minWidth:880,minHeight:600,show:!background,skipTaskbar:background,frame:false,transparent:true,backgroundColor:'#00000000',hasShadow:false,autoHideMenuBar:true,
@@ -1411,7 +1454,7 @@ async function start(){
     if(!Object.hasOwn(freeRobin.actions,action))throw Error('Unknown action');
     return freeRobin.actions[action](value);
   });
-  dive=new DiveSession({
+  if(!windows)dive=new DiveSession({
     BrowserWindow,globalShortcut,home,
     preload:path.join(__dirname,'dive-preload.cjs'),
     icon:path.join(__dirname,'../robin.png'),
@@ -1446,7 +1489,7 @@ async function start(){
     win.setFullScreen(false);
     setTimeout(()=>{if(!win.isDestroyed()&&win.isVisible())win.setFullScreen(true);},300);
   };
-  const place=()=>freeRobin.on?freeRobin.shown():setTimeout(()=>require('./external-screen.cjs').toExternalScreen().catch(()=>{}).then(()=>{if(!win.isDestroyed()&&win.isVisible())filled();}),400);
+  const place=()=>freeRobin.on?freeRobin.shown():windows?filled():setTimeout(()=>require('./external-screen.cjs').toExternalScreen().catch(()=>{}).then(()=>{if(!win.isDestroyed()&&win.isVisible())filled();}),400);
   win.on('show',()=>{if(!win.isMinimized())place();});
   if(win.isVisible())place();
   win.on('hide',()=>{freeRobin.hidden();present(false);watchMouse(false);if(phone.watching||dive?.active)present(true);releaseHiddenWhatsapp();});
@@ -1469,7 +1512,7 @@ async function start(){
   });
   ipc('timerDue',()=>alerts.timer());
   ipc('visible',()=>seen());
-  ipc('phone',action=>action==='pair'?phone.pair():action==='forget'?phone.forget():phone.status());
+  ipc('phone',action=>windows?{error:'iPhone pairing requires Linux.'}:action==='pair'?phone.pair():action==='forget'?phone.forget():phone.status());
   ipc('music',(method,target)=>method==='state'?music.state():method==='enable'?brave(music.state().fix):music.control(String(method||''),target));
   wc.on('will-navigate',e=>e.preventDefault());
   wc.setWindowOpenHandler(({url})=>{open(url);return {action:'deny'};});
@@ -1759,8 +1802,7 @@ async function start(){
   });
   workspace();
   await win.loadURL(home);
-  void phoneSound.clear();
-  phone.start();
+  if(!windows){void phoneSound.clear();phone.start();}
   void alerts.poll();
   const timer=setInterval(()=>void alerts.poll(),15000);
   win.once('closed',()=>clearInterval(timer));

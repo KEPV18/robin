@@ -1,0 +1,29 @@
+# Robin for Windows x64
+
+Extract the entire ZIP to a short path in your user folder. Open **Robin.exe**.
+Keep the other files next to it. You do not need WSL, Git, Node.js or a system Python.
+
+The first launch needs an internet connection and a few GB of free space. Robin uses
+the bundled uv to set up Python, the agent and audio packages. It downloads OpenCode
+and Codex from npm, then downloads the voice models. Allow microphone access for
+desktop apps under **Settings → Privacy & security → Microphone**. You can type while
+the voice models download. To exit completely, use **Quit** in Voice settings.
+
+Data, accounts and models live in `%LOCALAPPDATA%\Robin`. Keep this folder private.
+For an update, quit and extract the new package to a fresh folder. For setup errors,
+check `%LOCALAPPDATA%\Robin\setup.log` and restart online to retry missing downloads.
+For native library errors, check the Microsoft Visual C++ x64 redistributable.
+
+This build uses Windows audio, Electron screen capture with approval, and the default
+browser for external links. Linux-only features include KDE Dive, global mouse and
+keyboard control, WeChat desktop automation, scheduled shutdown, PipeWire echo
+cancellation, iPhone pairing and some hardware sensors. GitHub and Android TV
+integrations need gh and adb respectively on PATH.
+
+## Build from a checkout
+
+Run `python windows/build.py` with Python 3.12+ and Git. The output is
+`dist/Robin-Windows-x64.zip`. The build verifies Electron and uv checksums and
+the upstream engine revision. Robin's LICENSE and NOTICE are in resources/app,
+the engine's MIT license and uv notices are under resources/app/runtime, and
+Electron and Chromium notices are next to Robin.exe.

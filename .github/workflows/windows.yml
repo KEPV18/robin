@@ -1,0 +1,37 @@
+name: Windows x64
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build and extract the distribution
+        run: |
+          python windows/build.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar -xf dist/Robin-Windows-x64.zip -C dist
+      - name: Test the packaged desktop and gateway
+        run: |
+          $env:ROBIN_WINDOWS_EXE = (Resolve-Path dist/Robin/Robin.exe).Path
+          node --test test/desktop-app.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Robin-Windows-x64
+          path: dist/Robin-Windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
