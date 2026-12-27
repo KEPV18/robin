@@ -134,6 +134,10 @@ This unsigned beta supports local voice, the agent, desktop tabs, screen sharing
 and approved mouse and keyboard actions. See the [Windows guide](windows/README.md)
 for build steps, troubleshooting and Linux-only features.
 
+The Windows x64 workflow builds and tests the ZIP on Windows. Pushing a
+`windows-v*-beta.*` tag also publishes the tested ZIP and SHA-256 checksum
+as a GitHub prerelease.
+
 ### Linux
 
 On Linux, three commands:

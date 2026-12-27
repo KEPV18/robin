@@ -1,5 +1,10 @@
 # Robin for Windows x64
 
+حمّل **Robin-Windows-x64.zip** وفك الضغط بالكامل وافتح **Robin.exe**. أول تشغيل محتاج إنترنت عشان ينزّل المتطلبات تلقائيًا. النسخة تجريبية ومش موقّعة رقميًا، وممكن يظهر تحذير SmartScreen. عشان تخرج من البرنامج خالص، كليك يمين على أيقونته جنب الساعة واختار **Quit Robin**.
+
+Download **Robin-Windows-x64.zip** from the release assets. This beta is unsigned,
+so Windows SmartScreen may show a warning.
+
 Extract the entire ZIP to a short path in your user folder. Open **Robin.exe**.
 Keep the other files next to it. You do not need WSL, Git, Node.js or a system Python.
 
