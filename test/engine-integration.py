@@ -138,7 +138,9 @@ async def admit(adapter, prompt):
 
 
 async def wait_status(adapter, run_id, expected):
-    for _ in range(150):
+    # Windows may cold-start Git Bash and a fresh Python environment while Defender scans it.
+    deadline = asyncio.get_running_loop().time() + (60 if sys.platform == 'win32' else 15)
+    while asyncio.get_running_loop().time() < deadline:
         code, result = await api(adapter._handle_get_run, f"/v1/runs/{run_id}", method="GET", run_id=run_id)
         assert code == 200, result
         if result["status"] in expected:

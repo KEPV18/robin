@@ -66,14 +66,16 @@ def merged(root,req):
 
 
 def save(path, data):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode='wb') as tmp:
-        try:
+    # Windows cannot replace or unlink the temporary file while our own handle is open.
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as tmp:
             tmp.write(data)
             tmp.flush()
             os.fsync(tmp.fileno())
-            os.replace(tmp.name, path)
-        finally:
-            Path(tmp.name).unlink(missing_ok=True)
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
 
 def remove_chat(root, key, runtime):
