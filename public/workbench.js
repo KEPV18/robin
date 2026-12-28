@@ -82,6 +82,7 @@
       return response;
     };
     const render=pages.get(key);
+    if(!render){status('This panel is unavailable.');return;}
     await guard(()=>render({...ctx,body,button,status,guard,invoke,alive:()=>root.isConnected}))();
   }
 
@@ -144,6 +145,7 @@
       button(actions,'Link new record',()=>editor({kind:c.kind==='project'?'task':'note'},id));
       if(c.kind==='project'){
         heading(body,'Progress');
+        if(pages.has('agenda'))button(body,'Set up a progress check',()=>open('agenda'));
         message(body,report.done+' complete · '+report.open.length+' remaining · '+report.blocked+' blocked');
       }
       if(report.related.length)heading(body,'Linked records');
@@ -173,7 +175,7 @@
       const actions=row(body);
       button(actions,'New record',()=>editor(),'primary');
       if(view.undo)button(actions,'Undo last change',()=>change({action:'undo'}));
-      if(pages.has('library'))button(actions,'Files',()=>open('library'));
+      if(pages.has('library')&&/^Win/i.test(navigator.platform))button(actions,'Files',()=>open('library'));
       if(!view.cards.length)message(body,'Start with a project. Link people, tasks, files and decisions to keep their sources together.');
       const search=field(body,'Find a record',filter,{type:'search',placeholder:'Name, topic or source'});
       const choose=field(body,'Show',kind,{choices:[['','All types'],...names]});

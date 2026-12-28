@@ -128,6 +128,8 @@ speaker.rate = synth.espeak_Initialize(2, 0, os.fsencode(espeakng_loader.get_dat
 assert speaker.rate > 0
 assert len(speaker._render_espeak_arabic("أهلا يا روبن")[1]) > 4000
 assert voice.command('Hey Robin!',False) == ''`, desktop], {env});
+    execFileSync(voice, ['-I','-X','utf8','-u',path.join(root,'test/windows-library.py')],
+      {env:{...env,ROBIN_TEST_APP:path.dirname(runtime)},windowsHide:true,timeout:120000,stdio:'inherit'});
     assert.ok(Array.isArray(JSON.parse(execFileSync(voice, ['-I', path.join(desktop, 'win_audio.py'), 'list']))));
   }
   const page = await until(async () => (await (await fetch(`http://127.0.0.1:${port + 2}/json/list`, { signal: AbortSignal.timeout(3000) })).json())
@@ -174,5 +176,17 @@ assert voice.command('Hey Robin!',False) == ''`, desktop], {env});
   await until(()=>value('document.querySelector(".wb-alert")?.textContent.includes("Forgotten")'),8000,'project removal');
   await click('Undo last change');
   await until(()=>value('document.querySelector(".wb-card")?.textContent.startsWith("Northwind")'),8000,'project undo');
+  await value('window.robinUi.openPanel("agenda")');
+  await until(()=>value('document.querySelector(".wb button")?.textContent==="Prepare my brief"'),8000,'local brief panel');
+  assert.equal(await value('document.querySelector(".wb input[type=checkbox]").checked'),false);
+  await click('Prepare my brief');
+  await until(()=>value('document.querySelector(".wb").textContent.includes("messages to review")'),8000,'brief counts');
+  if(windows){
+    await value('window.robinUi.openPanel("library")');
+    await until(()=>value('document.querySelector(".wb button")?.textContent==="Create a document"'),8000,'library');
+    await click('Create a document');
+    assert.equal(await value('document.querySelector(".wb select")?.value'),'docx');
+    assert.deepEqual(await value('window.robinDesktop.library("status").then(r=>r.roots)'),[]);
+  }
   assert.deepEqual(tab.events.filter((e) => e.method === 'Runtime.exceptionThrown').length, 0);
 });

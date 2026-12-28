@@ -86,6 +86,9 @@ with TemporaryDirectory(prefix='robin-library-') as root:
     for file in (data/'library'/grant['id']).iterdir():
         raw=file.read_bytes()
         assert all(x not in raw for x in [b'quarterly.xlsx',b'Laila',b'automobile',b'315 London'])
+    (files/'quarterly.xlsx').write_bytes(docs.create('.xlsx',{**payload,'rows':[['Revenue'],[1],[2]]})[0])
+    rejected(lambda:call('compare',ref=result['ref'],column='Revenue'))
+    assert call('watch',ref=result['ref'],column='Revenue')['new']=='2'
     (files/'quarterly.pptx').unlink()
     assert not any('Laila' in h['excerpt'] for h in call('search',query='Laila')['matches'])
     rejected(lambda:call('reveal',ref=match['ref']))

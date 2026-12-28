@@ -205,13 +205,13 @@ class Library:
             hits.extend(sorted(matches,key=lambda hit:-hit['score'])[:2])
         return sorted(hits,key=lambda hit:-hit['score'])[:12]
 
-    def current(self, ref):
+    def current(self, ref, watch=False):
         row = self.db.execute('SELECT value FROM entries WHERE id=?', (ref,)).fetchone()
         if not row:
             raise ValueError('File no longer indexed.')
         record = self.unpack(ref, row[0])
         stamp, data = approved(self.folder, record['name'], True)
-        if stamp != record['stamp']:
+        if not watch and stamp != record['stamp']:
             raise ValueError('File changed. Refresh the folder.')
         return record['name'], data
 
@@ -253,8 +253,8 @@ def run(data, request):
                 if index.semantic and vector is None:
                     vector = model().encode([query])[0]
                 combined.extend(index.search(query, vector))
-            elif action in ('compare', 'reveal'):
-                name, raw = index.current(request['ref'])
+            elif action in ('compare', 'reveal', 'watch'):
+                name, raw = index.current(request['ref'], watch=action=='watch')
                 if action=='reveal':
                     return dict(file=str(index.folder / name))
                 comparison = documents.compare(Path(name).suffix.lower(),raw,request.get('sheet',''),request['column'])

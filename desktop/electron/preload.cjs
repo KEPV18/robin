@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('robinDesktop',{
   githubStatus:fn=>{on('githubProgress',event=>{if(event.done)fn(event.success===true);});},
   chats:fn=>{on('chats',fn);},
   quick:fn=>{on('quick',fn);},
+  agenda:(action,args)=>ipc.invoke('agenda',action,args),
   library:(action,args)=>ipc.invoke('library',action,args),
   phone:action=>ipc.invoke('phone',action),
   timerDue:()=>ipc.invoke('timerDue'),

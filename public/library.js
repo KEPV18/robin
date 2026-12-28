@@ -3,7 +3,6 @@
   register('library',async({body,button,invoke,status,guard,open,alive})=>{
     const call=(action,args)=>invoke('library',action,args);
     if(!/^Win/i.test(navigator.platform)){message(body,'The document library is available in Robin for Windows.');return;}
-    const state=await call('status');
     const manager=node('div'),results=node('div'),activity=node('div');
     const top=row(body);
     button(top,'Create a document',()=>compose(),'primary');
@@ -22,11 +21,10 @@
         message(detail,h.excerpt);
         const actions=row(detail);
         button(actions,'Show in Explorer',()=>call('reveal',h));
-        button(actions,'Link to project',async b=>{
+        button(actions,'Link to project',async()=>{
           const view=await api('');
           const options=view.cards.filter(c=>c.kind==='project');
           if(!options.length)return status('Create a project first.');
-          b.disabled=true;
           const form=node('div');
           const pick=field(form,'Project',options[0].id,{choices:options.map(c=>[c.id,c.name])});
           button(form,'Save private reference',async()=>{

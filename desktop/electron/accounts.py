@@ -250,7 +250,7 @@ def sheet_preview(data):
                          429:'Google Sheets is busy. Retry shortly.'}.get(status,'Could not verify Google Sheets access. Check the connection and retry.')}
 
 
-def notification_feed(service, since=0, now=None):
+def notification_feed(service, since=0, now=None, today=False):
     from datetime import datetime, timedelta, timezone
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
@@ -276,7 +276,7 @@ def notification_feed(service, since=0, now=None):
     def add(key,title,body):
         items.append(dict(id=service+'/'+key,at=int(now.timestamp()*1000),title=title,body=body))
     if service=='calendar':
-        end=now+timedelta(minutes=30)
+        end=(now+timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0) if today else now+timedelta(minutes=30)
         for e in pages(client.events().list, calendarId='primary',timeMin=now.isoformat(),
                        timeMax=end.isoformat(),singleEvents=True,orderBy='startTime',
                        fields='nextPageToken,items(id,status,summary,start,attendees(self,responseStatus))'):
@@ -442,7 +442,7 @@ def run(data):
     service = data.get("target")
     github = root / "gh"
     if action=='notificationFeed' and service in ('gmail','calendar','tasks'):
-        return notification_feed(service,data.get('since',0))
+        return notification_feed(service,data.get('since',0),today=data.get('today') is True)
     if action=='backup':
         path=grant('drive')
         if not path.exists():

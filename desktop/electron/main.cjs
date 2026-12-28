@@ -126,7 +126,7 @@ const {Phone}=require('./phone/remote.cjs');
 const {PhoneSound}=require('./phone/audio.cjs');
 const phoneSound=new PhoneSound();
 let mutedBefore=false,stayAwake=null,hiddenForPhone=false;
-let screenLocked=false;
+let screenLocked=false,agenda=null;
 const journal=new (require('./journal.cjs').Journal)(data);
 const library=windows?new (require('./library.cjs').LibraryService)({
   data,dialog,shell:require('electron').shell,window:()=>win,journal,locked:()=>screenLocked,permissions
@@ -1566,7 +1566,11 @@ async function start(){
   ipc('visible',()=>seen());
   ipc('library',async(action,args)=>{
     if(!library)return {error:'Local library tools require Windows.'};
-    try{return await library.ui(action,args);}
+    try{
+      const result=await library.ui(action,args);
+      if(action==='forget'&&result.forgotten)agenda?.dropRoot(args.id);
+      return result;
+    }
     catch(e){return {error:e.message};}
   });
   ipc('phone',action=>action==='pair'&&!screenLocked?phone.pair():action==='forget'?phone.forget():phone.status());
@@ -1708,7 +1712,8 @@ async function start(){
       type==='mail-error'?'Check your Gmail connection.':'Check the task schedule.';
     const arabic={calendar:'عندك ميعاد قرب.',tasks:'عندك تذكير بمهمة.',timer:'المؤقت خلص.',connection:'في حساب جوجل محتاج مراجعة.',
       mail:'وصلك إيميل جديد.',gmail:'وصلك إيميل جديد.',schedule:'في تحديث مجدول جاهز.',work:'في جديد في شغل الفريق.','mail-error':'راجع ربط الجيميل.'}[type]||'راجع المهام المجدولة.';
-    send('activity',{type,count,unread,body,arabic});
+    const dailyBrief=type==='work'&&String(item?.id||'').startsWith('brief-');
+    send('activity',{type,count,unread,body:dailyBrief?item.body:body,arabic:dailyBrief?item.body:arabic});
     const detail=item&&type==='work'?String(item.body||'').slice(0,400):item?[String(item.sender||'').replace(/\s*<.*/,''),item.title].filter(Boolean).join(' · ').slice(0,160):'';
     const {Notification}=require('electron');
     if(Notification.isSupported()) {
@@ -1757,7 +1762,23 @@ async function start(){
     }catch{}
   },15000).unref();
   ipc('activity',read=>read===true ? alerts.read() : typeof read==='string' ? alerts.read(read.slice(0,300)) : alerts.snapshot());
-  ipc('morning',()=>({...morning(profile,data),...addons.facts()}));
+  agenda=new (require('./agenda.cjs').Agenda)({
+    data,library,account,journal,activity:()=>alerts.snapshot(),morning:()=>morning(profile,data),
+    notify:(id,title,body)=>alerts.work(id,title,body),locked:()=>screenLocked||quitting,
+    metrics:async()=>{
+      const response=await fetch(new URL('/api/metrics',home),{signal:AbortSignal.timeout(8000)});
+      if(!response.ok)throw Error('No sensor data.');
+      return response.json();
+    }
+  });
+  ipc('agenda',async(action,args)=>{
+    try{return await agenda.ui(action,args);}
+    catch(error){return {error:error.message};}
+  });
+  ipc('morning',()=>{
+    const snapshot=morning(profile,data);
+    return {...snapshot,...addons.facts(),...(agenda.lastBrief?.date===snapshot.today?{localCounts:agenda.lastBrief.line}:{})};
+  });
   // Once a day what Robin has learned goes to the owner's Drive. Keys and sign-ins never do.
   let backingUp=null;
   const backupNow=()=>backingUp||=account({action:'backup',data}).then(result=>{
@@ -1871,12 +1892,15 @@ async function start(){
   if(!windows)void phoneSound.clear();
   else {
     const power=require('electron').powerMonitor;
-    power.on('lock-screen',()=>{screenLocked=true;permissions.clear();library?.cancel();phone.stop();});
+    power.on('lock-screen',()=>{screenLocked=true;permissions.clear();if(agenda)agenda.epoch++;library?.cancel();phone.stop();});
     power.on('unlock-screen',()=>{screenLocked=false;phone.start();});
   }
   phone.start();
   void alerts.poll();
-  const timer=setInterval(()=>void alerts.poll(),15000);
+  // Share the existing foreground service timer. Disabled agendas make no account or folder calls.
+  const poll=()=>{void alerts.poll();void agenda.tick().catch(()=>{});};
+  const timer=setInterval(poll,15000);
+  setTimeout(()=>{if(!quitting)void agenda.tick().catch(()=>{});},5000).unref();
   win.once('closed',()=>clearInterval(timer));
   // An existing server may predate the first installation of the desktop tool.
   // Only ask that server to reload an idle, unchanged account configuration.
