@@ -16,7 +16,10 @@ test('an interrupted request is picked up once, recent ones only', async (t) => 
     steps: [{ id: 's1', name: 'mail', status: 'done' }, { id: 's2', name: 'sheets', status: 'running' }], answer: '', ended: false,
     resume: { prompt: 'Do the thing ' + id, lang: 'en', worker: '', resumes: 0 }, ...extra });
   await fsp.writeFile(path.join(home, 'jobs.json'), JSON.stringify([
-    job('fresh'),
+    job('fresh', { status:'queued', steps:[] }),
+    job('sent'),
+    job('active', { status:'running', steps:[], resume:{prompt:'Check the order',dispatched:true} }),
+    job('approval', { status:'waiting', steps:[] }),
     job('twice', { resume: { prompt: 'Again', lang: 'en', worker: '', resumes: 1 } }),
     job('old', { createdAt: now - 3 * 3600000 }),
     { id: 'done1', title: 'Finished', status: 'done', createdAt: now, steps: [], answer: 'ok', ended: true },
@@ -32,7 +35,7 @@ test('an interrupted request is picked up once, recent ones only', async (t) => 
   const again = jobs.filter((j) => j.resumedFrom);
   assert.deepEqual(again.map((j) => [j.resumedFrom, j.title]), [['fresh', 'Job fresh']]);
   assert.ok(['queued', 'running', 'failed'].includes(again[0].status));
-  for (const id of ['fresh', 'twice', 'old']) assert.equal(jobs.find((j) => j.id === id).status, 'failed', id);
+  for (const id of ['fresh', 'twice', 'old', 'sent', 'active', 'approval']) assert.equal(jobs.find((j) => j.id === id).status, 'failed', id);
   const full = await fetch(`http://127.0.0.1:${port}/api/jobs/${again[0].id}`).then((r) => r.json()).catch(() => null);
   const words = full?.job?.words ?? full?.words ?? '';
   if (words) assert.equal(words, 'Do the thing fresh', 'the note to the engine is not part of the words shown');

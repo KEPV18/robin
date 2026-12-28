@@ -66,6 +66,10 @@ assert item['text']=='Shipping & billing' and '%40' in transport.calls[-1][1]
 for _ in range(3):
     rejected(graph.mail)
 assert not transport.responses
+transport.responses=[(503,{}),(200,{'value':[]})]
+with patch.object(m.time,'sleep') as backoff:
+    assert graph.mail()==[]
+    backoff.assert_called_once()
 
 created={'id':'one/two'}
 checked={**created,'subject':'Plan','isDraft':True,'toRecipients':[],'ccRecipients':[],'bccRecipients':[]}

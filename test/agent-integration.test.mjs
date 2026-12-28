@@ -107,6 +107,24 @@ globalThis.fetch = async (url, options) => {
           controller.enqueue(token.slice(0, -9));
           controller.enqueue(token.slice(-9));
           done('Robin ✓');
+        } else if (['exit failure','failed helper','unverified','missing result','read recovery'].includes(state.prompt)) {
+          const send = event => controller.enqueue(frame(event));
+          if (state.prompt === 'failed helper') {
+            send({event:'subagent.start',subagent_id:'analyst'});
+            send({event:'subagent.complete',subagent_id:'analyst',status:'failed'});
+          } else if (state.prompt === 'read recovery') {
+            for (const error of [true,false]) {
+              send({event:'tool.started', tool:'read_file', preview:'fixture.txt'});
+              send({event:'tool.completed', tool:'read_file', error});
+            }
+          } else {
+            send({event:'tool.started',tool:'terminal',preview:'fixture'});
+            if (state.prompt === 'exit failure') send({event:'tool.completed',tool:'terminal',exit_code:5});
+            if (state.prompt === 'unverified') send({event:'tool.completed',tool:'terminal',preview:'{"verified":false}'});
+          }
+          done('Everything worked.');
+        } else if (state.prompt === 'recover same run') {
+          controller.close();
         } else if (['needs approval','remember approval','cancel me'].includes(state.prompt)) {
           controller.enqueue(frame({
             event: 'approval.request', request_id: 'decision-1', execution_generation: 7,
@@ -130,6 +148,11 @@ globalThis.fetch = async (url, options) => {
         }
       },
     }));
+  }
+  if (!action && state.prompt === 'recover same run') {
+    assert.equal(options.method, 'GET');
+    if (!state.queried) { state.queried=true; return new Response('',{status:503}); }
+    return Response.json({status:'completed',run_id:id,output:'Saved once',runtime:state.runtime});
   }
   if (action === 'approval') {
     decisions.push(JSON.parse(options.body));
@@ -217,6 +240,7 @@ test('Robin HTTP handlers and upstream run protocol', async (t) => {
     const finishedEvents = await finished(id);
     assert.equal(finishedEvents.find((event) => event.type === 'approval_required').args.command, 'echo fixture');
     assert.equal(finishedEvents.at(-1).status, 'done');
+    assert.equal(finishedEvents.find(event => event.type === 'done').receipt.state, 'declined');
   });
 
   await t.test('accepts the v1 engine: prompt_id approvals and a runtime without names', async () => {
@@ -226,6 +250,23 @@ test('Robin HTTP handlers and upstream run protocol', async (t) => {
     assert.deepEqual(decisions.at(-1), { choice: 'deny', request_id: 'decision-2', execution_generation: 8 });
     assert.equal((await finished(id)).at(-1).status, 'done');
     assert.equal((await finished(await job('unnamed runtime'))).at(-1).status, 'done');
+  });
+
+  await t.test('tool evidence and helper failures override optimistic summaries',async()=>{
+    for (const prompt of ['exit failure','failed helper','unverified','missing result']) {
+      const trace = await finished(await job(prompt));
+      assert.equal(trace.at(-1).status,'failed');
+      assert.equal(trace.find(e => e.type === 'error').receipt.state,'incomplete');
+      assert.ok(!trace.some(e => e.type === 'done' || e.type === 'answer'));
+    }
+    const recovered=await finished(await job('read recovery'));
+    assert.equal(recovered.find(e=>e.type==='done').receipt.recovered,1);
+    assert.equal(recovered.at(-1).status,'done');
+    const n=runRequests.length;
+    const same=await finished(await job('recover same run'));
+    assert.equal(same.find(e=>e.type==='done').receipt.reconnected,true);
+    assert.equal(same.find(e=>e.type==='answer').text,'Saved once');
+    assert.equal(runRequests.length,n+1);
   });
 
   await t.test('permanent approval is sent only when offered by the engine',async()=>{

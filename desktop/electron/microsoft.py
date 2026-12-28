@@ -64,8 +64,13 @@ class Graph:
     def request(self, path, params=None, body=None):
         # Only application-defined paths are passed here. Never follow links returned by a message.
         headers={'Authorization':'Bearer '+self.token, 'Accept':'application/json'}
-        result=self.session.request('POST' if body else 'GET', ROOT+path,
-            headers=headers,params=params,json=body,allow_redirects=False,timeout=(6,18))
+        for attempt in range(2):
+            result=self.session.request('POST' if body is not None else 'GET', ROOT+path,
+                headers=headers,params=params,json=body,allow_redirects=False,timeout=(6,18))
+            # A brief upstream outage permits one more read, never a second write.
+            if body is not None or attempt or result.status_code not in (502,503,504):
+                break
+            time.sleep(0.3)
         if result.status_code in (401,403):
             raise UserError('Microsoft denied this operation. Check the signed-in account and permissions.')
         if result.status_code==429:

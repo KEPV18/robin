@@ -27,6 +27,7 @@ import {
   onEngineLine,
 } from './lib/agent-runtime.mjs';
 import { limitsReader, nvidiaWatch, nvidiaRefusal } from './lib/limits.mjs';
+import { receipt, recordResult, completionRules, canResume } from './lib/verification.mjs';
 import { loadJobs, saveJobs } from './lib/job-store.mjs';
 import { streamPilot } from './lib/pilot-model.mjs';
 import { topics, route, started as topicStarted, ended as topicEnded, forgotten as topicForgotten } from './lib/topics.mjs';
@@ -101,15 +102,15 @@ function emitTo(job, event, data) {
   if (event === 'answer') job.answer = data.text = withoutEcho(data.text, job.prompt);
   if (event === 'done') job.answer = withoutEcho(job.answer, job.prompt);
   if (event === 'tool_start') {
-    job.steps.push({ id: data.id, name: data.name, status: 'running', detail: JSON.stringify(data.args || {}) });
+    job.steps.push({ id: data.id, name: data.name, status: 'running', input: data.args?.preview, detail: JSON.stringify(data.args || {}) });
   }
-  if (event === 'tool_result') {
-    const step = job.steps.find((x) => x.id === data.id);
-    if (step) {
-      step.status = data.error || /مرفوض|فشل/.test(data.result) ? 'failed' : 'done';
-      step.detail = String(data.result).slice(0, 300);
-    }
+  if (event === 'tool_result') recordResult(job.steps, data);
+  if (event === 'subagent_start' && data.id) (job.helpers ??= new Set()).add(data.id);
+  if (event === 'subagent_done') {
+    job.helpers?.delete(data.id);
+    if (/^(failed|error|cancelled|interrupted|timeout|timed_out)$/i.test(data.status)) job.failedHelpers = (job.failedHelpers || 0) + 1;
   }
+  if (event === 'approval_resolved' && data.approved === false) job.denied = true;
   if (event === 'approval_required') job.status = 'waiting';
   if (event === 'approval_resolved') job.status = 'running';
   if (event === 'error') { job.status = 'failed'; job.error = data.message; }
@@ -130,7 +131,9 @@ function publicJob(job, full = false) {
     conversation: job.conversationId,
     ...(job.resumedFrom ? { resumedFrom: job.resumedFrom } : {}),
     ...(job.status === 'running' ? { sendRequested: sendRequested(job, jobs.values()), words: String(job.prompt).replace(/\n\[[\s\S]*$/, '').slice(0, 300) } : {}),
-    steps: job.steps.map((st) => ({ id: st.id, name: st.name, status: st.status })),
+    steps: job.steps.map((st) => ({ id: st.id, name: st.name, status: st.status,
+      ...(st.verified && { verified: true }), ...(st.recovered && { recovered: true }) })),
+    ...(job.receipt && { receipt: job.receipt }),
     answer: agentText(job.answer).slice(-400),
     ...(job.status === 'failed' && job.error ? { error: agentText(job.error).slice(0, 300) } : {}),
   };
@@ -206,6 +209,9 @@ async function runRobinJob(job) {
   const signal = job.session.controller.signal;
   if (job.worker === 'instinct') {
     emitTo(job, 'context', {});
+    job.dispatched = true;
+    await persistJobs();
+    if (signal.aborted) return;
     const text = agentText(await askInstinct(ownWords(job.prompt), { home: AGENT_HOME, signal }));
     emitTo(job, 'answer', { text });
     emitTo(job, 'done', { aborted: signal.aborted });
@@ -237,9 +243,12 @@ async function runRobinJob(job) {
     ? `${instructions}\n\n--- what you already know (local memory) ---\n${ctx.text}`
     : instructions;
   // Keep the admission request alive during cancellation so we can stop any run it created.
+  job.dispatched = true;
+  await persistJobs();
+  if (signal.aborted) return;
   const id = await startRun(withPlan(job.input || job.prompt, steps), {
     worker,
-    sessionId: job.conversationId, instructions: scopedInstructions, signal: AbortSignal.timeout(10000),
+    sessionId: job.conversationId, instructions: scopedInstructions + '\n\n' + completionRules, signal: AbortSignal.timeout(35000),
   });
   job.agentRunId = id;
   await persistJobs();
@@ -261,8 +270,20 @@ async function runRobinJob(job) {
           throw new Error('The gateway reported a provider or model different from the saved selection.');
         }
       }
+      if (!event.aborted) {
+        job.receipt = receipt(job);
+        if (event.recovered) job.receipt.reconnected = true;
+        if (job.receipt.state === 'incomplete') {
+          const missing = job.receipt.unresolved.join(', ');
+          const message = 'Unconfirmed steps (' + missing + '). Check the result before repeating an action.';
+          // Keep any useful explanation, but never announce an unverified operation as successful.
+          job.answer = agentText(event.answer || job.answer || '');
+          emitTo(job, 'error', { message, receipt: job.receipt });
+          return;
+        }
+      }
       if (event.answer) emitTo(job, 'answer', { text: agentText(event.answer) });
-      emitTo(job, 'done', { aborted: Boolean(event.aborted) });
+      emitTo(job, 'done', { aborted: Boolean(event.aborted), receipt: job.receipt });
     } else {
       const { type, ...data } = event;
       emitTo(job, type, data);
@@ -353,7 +374,7 @@ function persistJobs(ending) {
     return {
       ...publicJob(job), answer: agentText(job.answer), error: job.error, conversationId: job.conversationId, ended,
       // What is needed to pick the request up again if Robin stops before it is finished.
-      ...(!ended ? { resume: { prompt: job.prompt, lang: job.lang, worker: job.worker, resumes: job.resumes || 0 } } : {}),
+      ...(!ended ? { resume: { prompt: job.prompt, lang: job.lang, worker: job.worker, resumes: job.resumes || 0, dispatched: Boolean(job.dispatched) } } : {}),
       ...(job.resumedFrom ? { resumedFrom: job.resumedFrom } : {}),
     };
   }));
@@ -364,7 +385,7 @@ async function finishJob(job) {
   try {
     if (!job.check) await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer });
     if (job.worker === 'helper' && job.conversationId) await topicEnded(job.conversationId.slice(6), { status: job.status, answer: agentText(job.answer) }).catch(() => {});
-    if (job.worker !== 'instinct' && !job.check) {
+    if (job.worker !== 'instinct' && !job.check && !job.denied) {
       await learn({ prompt: ownWords(job.prompt), status: job.status,
         tools: job.steps.filter((s) => s.status === 'done').map((s) => s.name) }).catch(() => {});
     }
@@ -404,12 +425,12 @@ for (const stored of await loadJobs()) {
   const { id, title, answer, createdAt, status, steps, conversationId } = stored;
   const terminal = ['done', 'failed', 'stopped'].includes(status);
   const restored = {
-    id, title, answer, createdAt, steps, conversationId, status: terminal ? status : 'failed',
+    id, title, answer, createdAt, steps, conversationId, receipt: stored.receipt, status: terminal ? status : 'failed',
     events: [], subscribers: new Set(), ended: true,
   };
   if (answer) restored.events.push({ event: 'answer', data: { text: answer } });
   if (status === 'done' || status === 'stopped') {
-    restored.events.push({ event: 'done', data: { aborted: status === 'stopped' } });
+    restored.events.push({ event: 'done', data: { aborted: status === 'stopped', receipt: stored.receipt } });
   } else {
     const message = stored.error || (terminal ? 'Robin Agent did not complete the request.'
       : 'Robin Agent restarted before confirming completion.');
@@ -421,11 +442,10 @@ for (const stored of await loadJobs()) {
   jobs.set(id, restored);
   if (!terminal) interrupted.push({ stored, restored });
 }
-// A request Robin was in the middle of when it stopped is picked up again once, within two hours. The engine is told
-// which steps already ran, so nothing that sends, changes or deletes is done twice without a fresh approval.
+// Resume queued requests and old read-only jobs once. Never replay a possibly dispatched operation.
 for (const { stored, restored } of interrupted) {
   const resume = stored.resume;
-  if (!resume?.prompt || (resume.resumes || 0) >= 1 || Date.now() - (stored.createdAt || 0) > 2 * 3600000) continue;
+  if (!resume?.prompt || !canResume(stored) || (resume.resumes || 0) >= 1 || Date.now() - (stored.createdAt || 0) > 2 * 3600000) continue;
   const ran = (stored.steps || []).map((step) => `${step.name} ${step.status === 'done' ? '✓' : step.status === 'failed' ? '✗' : '(unfinished)'}`).join(', ');
   const job = createJob({ prompt: resume.prompt + `\n[Robin restarted while doing this request${ran ? '. Steps that already ran: ' + ran : ''}. ` +
     'Check what was already done before acting; never repeat anything that was sent, changed or deleted. Then finish what is left and report the result.]',

@@ -1558,6 +1558,15 @@
       completedIn=Date.now()-start;
       const d = JSON.parse(e.data || '{}');
       const j = jobs.get(id);
+      if(d.receipt?.state==='declined'){
+        if(j)j.status='stopped';
+        card?.emit('done',{...d,aborted:true});
+        progress('stop');
+        setMode('idle',baseText());
+        setTranscript('Permission declined. '+(answer||'The declined step was skipped.'));
+        refreshPanel();
+        return;
+      }
       card?.emit('done',d);
       if (j) j.status = d.aborted ? 'stopped' : 'done';
       progress(d.aborted?'stop':'done');
@@ -1841,6 +1850,10 @@
     at('approval_required',d=>{task.state='waiting';job.status='waiting';needApproval({jobId:task.id,id:d.id,name:d.name,args:d.args,risk:d.risk,canRemember:d.canRemember===true});showTeam();});
     at('approval_resolved',()=>{task.state='running';job.status='running';approvalOver(task.id);showTeam();});
     at('done',d=>{
+      if(d.receipt?.state==='declined'){
+        finish('stopped','Permission declined. '+text);
+        return;
+      }
       window.robinCompanion?.answered(d.aborted?'':text,null);
       if(!d.aborted)window.robinEffects?.cue('done');
       finish(d.aborted?'stopped':'done',d.aborted?'':window.robinQuota?.(text,null,english)||text);
