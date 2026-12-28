@@ -5,6 +5,7 @@ use serde_json::json;
 
 #[cfg(windows)]
 mod ax;
+mod library;
 #[cfg(windows)]
 mod vault;
 
@@ -67,6 +68,12 @@ impl Request {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--scan") {
+        if library::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(windows)]
     if let Some(mode) = std::env::args().nth(1) {
         if mode == "--protect" || mode == "--unprotect" {

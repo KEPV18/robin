@@ -114,6 +114,7 @@ app.on('before-quit', () => {
   quitting=true;
   githubLogin?.control('cancel');
   dive?.dispose?.();
+  library?.cancel();
   permissions.clear();
   stopVoice();
   socket?.close();
@@ -126,6 +127,10 @@ const {PhoneSound}=require('./phone/audio.cjs');
 const phoneSound=new PhoneSound();
 let mutedBefore=false,stayAwake=null,hiddenForPhone=false;
 let screenLocked=false;
+const journal=new (require('./journal.cjs').Journal)(data);
+const library=windows?new (require('./library.cjs').LibraryService)({
+  data,dialog,shell:require('electron').shell,window:()=>win,journal,locked:()=>screenLocked,permissions
+}):null;
 const locked=()=>windows?Promise.resolve(screenLocked):new Promise(resolve=>execFile('busctl',['--user','call','org.freedesktop.ScreenSaver','/ScreenSaver','org.freedesktop.ScreenSaver','GetActive'],{timeout:1500},(error,out)=>resolve(!error&&/true/.test(out))));
 const seen=()=>!!win&&!win.isDestroyed()&&(win.isVisible()||phone.watching||dive?.active);
 const phone=new Phone({
@@ -1286,6 +1291,12 @@ async function tool(req,client) {
     return {ok:true};
   }
   if(githubLogin?.busy())return {error:'Finish GitHub sign-in before using desktop tools.'};
+  if(req.action==='library'||(req.action==='office'&&req.method==='create')){
+    if(!library)return {error:'Document tools require the Windows desktop.'};
+    if(!seen()||screenLocked)return {error:CLOSED};
+    try{return await library.tool(req,client);}
+    catch{return {error:'Could not complete that request. Check the selected folders and document format in Files.'};}
+  }
   if(req.action==='dictionary'){
     if(req.method==='list')return {terms:dictionary.list()};
     if(req.method==='remove')return dictionary.remove(req.target);
@@ -1553,6 +1564,11 @@ async function start(){
   });
   ipc('timerDue',()=>alerts.timer());
   ipc('visible',()=>seen());
+  ipc('library',async(action,args)=>{
+    if(!library)return {error:'Local library tools require Windows.'};
+    try{return await library.ui(action,args);}
+    catch(e){return {error:e.message};}
+  });
   ipc('phone',action=>action==='pair'&&!screenLocked?phone.pair():action==='forget'?phone.forget():phone.status());
   ipc('music',(method,target)=>method==='state'?music.state():method==='enable'?brave(music.state().fix):music.control(String(method||''),target));
   wc.on('will-navigate',e=>e.preventDefault());
@@ -1855,7 +1871,7 @@ async function start(){
   if(!windows)void phoneSound.clear();
   else {
     const power=require('electron').powerMonitor;
-    power.on('lock-screen',()=>{screenLocked=true;phone.stop();});
+    power.on('lock-screen',()=>{screenLocked=true;permissions.clear();library?.cancel();phone.stop();});
     power.on('unlock-screen',()=>{screenLocked=false;phone.start();});
   }
   phone.start();
