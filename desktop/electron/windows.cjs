@@ -9,6 +9,7 @@ const root = path.resolve(__dirname, '../..');
 const runtime = path.join(root, 'runtime');
 const uv = path.join(runtime, 'uv.exe');
 const { enginePython, voicePython, isolated } = require('../../lib/windows.cjs');
+const gitRoot = data => path.join(data, 'runtime/git-2.56.1.2');
 const modelBin = (data, name) => path.join(data, 'runtime', name, 'bin');
 
 function configure(data, profile) {
@@ -60,6 +61,16 @@ async function prepare(data, profile, stage) {
     try { await work(); }
     catch (error) { fs.appendFileSync(path.join(data, 'setup.log'), label + '\n' + error.message + '\n'); }
   };
+  const git = gitRoot(data);
+  const bash = path.join(git, 'usr/bin/bash.exe');
+  if (!fs.existsSync(bash) || !fs.existsSync(path.join(git,'cmd/git.exe'))) {
+    await stage('Preparing local file tools…');
+    await run(enginePython(data), [...isolated, path.join(root, 'windows/models.py'), 'git', local], opts);
+  }
+  await run(bash, ['--noprofile', '--norc', '-c', 'exit 0'], { ...opts, timeout:15000 });
+  process.env.HERMES_GIT_BASH_PATH = bash;
+  // Scope the portable tools to Robin. Keep Windows system utilities first.
+  process.env.PATH = [process.env.PATH, path.join(git, 'cmd'), path.dirname(bash)].join(';');
   for (const name of ['opencode', 'codex']) {
     if (!fs.existsSync(path.join(modelBin(data, name), name + '.exe'))) {
       await optional('Downloading ' + name + '…', () =>

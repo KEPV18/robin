@@ -219,4 +219,9 @@ with patch.object(httpx.Client, "send", mock_model):
         if tasks:
             loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
         loop.close()
+        if sys.platform == "win32":
+            import hermes_logging
+            import logging
+            hermes_logging.release_profile_log_handlers(home)
+            logging.shutdown()
 print("Engine integration passed: provider routes, tools, approval, cancellation, identity, and persisted context.")

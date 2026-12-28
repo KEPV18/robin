@@ -1,0 +1,26 @@
+#hologram:has(.wb){width:min(455px,calc(100vw - 32px));color-scheme:dark}
+#hologram .wb{font:14px/1.45 system-ui,sans-serif;overflow-wrap:anywhere;text-align:left;color:#e8ebf2}
+#hologram .wb [hidden],#hologram .wb-alert:empty{display:none}
+#hologram .wb h2{font:600 21px/1.25 system-ui,sans-serif;margin:10px 0}
+#hologram .wb h3{font:650 11px/1.3 system-ui,sans-serif;letter-spacing:.12em;color:#9cded5;text-transform:uppercase;margin:20px 0 9px}
+#hologram .wb p{white-space:pre-wrap;user-select:text;color:#bdc7d6;font-size:13px;margin:9px 0;line-height:1.5}
+#hologram .wb .wb-alert{background:#263737;border-left:3px solid #88ded1;color:#e8f7f3;padding:10px;border-radius:5px;position:sticky;top:0;z-index:1}
+#hologram .wb label{display:block;margin:10px 0;font-size:13px}
+#hologram .wb :is(input:not([type=checkbox]),select,textarea){font:inherit;display:block;box-sizing:border-box;min-width:0;width:100%;margin-top:4px;padding:9px 11px;border-radius:9px;background:#151a22;color:#eff3fd;resize:vertical;border:1px solid #495361;user-select:text}
+#hologram .wb .wb-choice{display:flex;gap:9px;align-items:center;cursor:pointer}
+#hologram .wb input[type=checkbox]{margin:0;width:17px;height:17px;flex:none;accent-color:#9cded5}
+#hologram .wb button{font:500 13px/1.35 system-ui,sans-serif;margin:5px 0;padding:9px 11px;border:1px solid #404753;background:#21262e;color:#edf2f9;border-radius:9px;white-space:normal;overflow-wrap:anywhere;text-transform:none;letter-spacing:normal;text-align:center;min-height:36px;width:100%;cursor:pointer}
+#hologram .wb button.primary{background:#9cded5;color:#071e1e;border-color:transparent;font-weight:650}
+#hologram .wb button.wb-plain{border-color:transparent;text-align:left;background:transparent;color:#b8c8db;padding-inline:0}
+#hologram .wb button.wb-card{text-align:left;padding:12px 14px;font-size:14px}
+#hologram .wb button.danger{color:#ffb2af;border-color:#a35155}
+#hologram .wb .wb-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#hologram .wb .wb-row>*{width:auto;flex:1 1 100px;min-width:0}
+#hologram .wb button:disabled{opacity:.6;cursor:progress}
+#hologram .wb button:hover{border-color:#9cded5}
+#hologram .wb :focus-visible{outline:2px solid #aee9e0;outline-offset:2px}
+#hologram .wb small{display:block;font-size:12px;color:#a7b6cb;margin-top:5px}
+#hologram .wb details{background:#1c212a;padding:10px;border-radius:8px;margin:7px 0}
+#hologram .wb .wb-links{max-height:145px;overflow:auto;padding:0 10px;border-radius:10px;border:1px solid #444f5c}
+#hologram .wb :is(img,video){display:block;max-width:100%;border-radius:10px}
+@media(max-width:470px){#hologram .wb .wb-row>*{flex-basis:125px}}

@@ -106,8 +106,12 @@ assert "terms" in json.loads(robin_workspace.handle({"action":"dictionary","meth
       { env: { ...env, HERMES_HOME: env.ROBIN_AGENT_HOME }, timeout: 10000 });
     execFileSync(python, ['-I', path.join(root, 'test/windows-control.py')]);
     const runtime = path.join(path.dirname(windows), 'resources/app/runtime');
+    const git = path.join(home, 'runtime/git-2.56.1.2');
+    env.HERMES_GIT_BASH_PATH=path.join(git, 'usr/bin/bash.exe');
+    env.PATH=[env.PATH,path.join(git,'cmd'),path.join(git,'usr/bin')].join(';');
+    assert.ok(fs.existsSync(env.HERMES_GIT_BASH_PATH));
     execFileSync(python, ['-I', '-X', 'utf8', '-u', path.join(root, 'test/engine-integration.py'), runtime],
-      { cwd: home, timeout: 120000, stdio: 'inherit' });
+      { cwd: home, timeout: 180000, env, windowsHide:true, stdio: 'inherit' });
     const voice = path.join(home, 'voice-313/Scripts/python.exe');
     const desktop = path.join(path.dirname(windows), 'resources/app/desktop/electron');
     execFileSync(voice, ['-I', '-X', 'utf8', '-c', `import sys, os, ctypes
@@ -155,5 +159,20 @@ assert voice.command('Hey Robin!',False) == ''`, desktop], {env});
   assert.match(await value('document.querySelector(".setup-step").textContent'), /engine/i);
   await value('[...document.querySelectorAll("button")].find(b => /Finish setup/.test(b.textContent)).click()');
   await until(async () => (await (await fetch(`http://127.0.0.1:${port}/api/setup`)).json()).done, 8000, 'setup to be marked done');
+  await value('window.robinUi.openPanel("projects")');
+  const click = name => value('[...document.querySelectorAll(".wb button")].find(b => b.textContent===' + JSON.stringify(name) + ')?.click()');
+  await until(()=>value('document.querySelector(".wb button")?.textContent==="New record"'),8000,'project tools');
+  await click('New record');
+  assert.equal(await value('document.querySelector(".wb input[type=checkbox]").checked'),false);
+  await value('document.querySelector(".wb input[maxlength]").value="Northwind"');
+  await click('Save');
+  await until(()=>value('document.querySelector(".wb-card")?.textContent.startsWith("Northwind")'),8000,'project card');
+  await value('document.querySelector(".wb-card").click()');
+  await until(()=>value('document.querySelector(".wb h2")?.textContent==="Northwind"'),8000,'project details');
+  await click('Forget this record');
+  await click('Remove and unlink');
+  await until(()=>value('document.querySelector(".wb-alert")?.textContent.includes("Forgotten")'),8000,'project removal');
+  await click('Undo last change');
+  await until(()=>value('document.querySelector(".wb-card")?.textContent.startsWith("Northwind")'),8000,'project undo');
   assert.deepEqual(tab.events.filter((e) => e.method === 'Runtime.exceptionThrown').length, 0);
 });

@@ -9,6 +9,43 @@ import sys
 import tarfile
 import tempfile
 import urllib.request
+import zipfile
+
+GIT = "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip"
+GIT_SHA = "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28"
+
+
+def install_git(root):
+    """The Hermes file tools require real bash even when Git is missing or WSL is disabled."""
+    target = root / "git-2.56.1.2"
+    if (target / "usr/bin/bash.exe").is_file() and (target / "cmd/git.exe").is_file():
+        return
+    cache = Path(os.environ["ROBIN_PACKAGE_CACHE"]) / "mingit.zip" if os.environ.get("ROBIN_PACKAGE_CACHE") else None
+    with tempfile.TemporaryDirectory(dir=root) as temp:
+        archive = cache if cache and cache.is_file() else Path(temp)/"mingit.zip"
+        if not archive.exists():
+            for attempt in range(3):
+                try:
+                    with urllib.request.urlopen(GIT, timeout=180) as source, archive.open("wb") as output:
+                        shutil.copyfileobj(source, output)
+                    if archive.stat().st_size != 52686313:
+                        raise OSError("Incomplete Git for Windows download")
+                    break
+                except OSError:
+                    if attempt == 2:
+                        raise
+                    time.sleep(2**attempt)
+        with archive.open("rb") as source:
+            if hashlib.file_digest(source, "sha256").hexdigest() != GIT_SHA:
+                raise ValueError("Git for Windows checksum mismatch")
+        folder = Path(temp)/"unpacked"
+        with zipfile.ZipFile(archive) as package:
+            package.extractall(folder)
+        # MinGit ships GNU bash as sh.exe. Its name affects POSIX mode and nested shell scripts.
+        shutil.copyfile(folder/"usr/bin/sh.exe", folder/"usr/bin/bash.exe")
+        if target.exists():
+            target.rename(root / ("git-incomplete-" + str(time.time_ns())))
+        folder.rename(target)
 
 PACKAGES = {
     "opencode": (
@@ -25,6 +62,8 @@ PACKAGES = {
 
 
 def install(name, root):
+    if name == 'git':
+        return install_git(root)
     url, checksum, folder = PACKAGES[name]
     target = root / name
     if (target / "bin" / (name + ".exe")).is_file():

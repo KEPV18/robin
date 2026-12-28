@@ -1024,6 +1024,7 @@
       ['voice','Voice and microphone','Your voice, strictness, microphone, spoken replies, saved names'],
       ['models','Model','Which model answers and what is left of each plan'],
       ['security','Accounts and permissions','Google, GitHub and what Robin may do without asking'],
+      ['projects','Projects & memory','People, decisions, tasks and sources'],
       ['memory','Memory','What Robin remembers about you'],
       ['usage','Token usage','What each conversation used'],
       ['capabilities','What Robin can do','Abilities, limits and keyboard shortcuts']
@@ -2334,15 +2335,19 @@
     lastPanel = key;
     if (!key) return;
 
+    if (['projects','library','agenda','workplace'].includes(key) && window.robinWorkbench) {
+      return window.robinWorkbench.show(key,{panel:panelContent(),desktop,note,run:runPrompt,
+        open:next=>window.robinUi.openPanel(next,null,true)});
+    }
     if (key === 'capabilities') {
       const panel=panelContent();
       section('WHAT ROBIN CAN DO');
       panel.append(
-        el('p','Talk or type in English or Egyptian Arabic. Robin plans multi-step work, shows the checklist with real tool evidence, and reports only confirmed results.'),
+        el('p','Talk or type in English. Arabic remains available in Voice settings. Robin plans multi-step work, shows the checklist with real tool evidence, and reports only confirmed results.'),
         el('p','Files and computer · Read and write files inside your user folder, inspect folders, search text, open apps and sites, take screenshots (with permission), and run safe shell commands. Anything risky waits for your approval.'),
         el('p','Connected accounts · Gmail, Calendar, Drive, Docs, Sheets, Slides, Contacts, Tasks, Forms, YouTube, Meet, Chat and Classroom through Google; GitHub sign-in. Reading or changing data uses the permissions you grant, and mail is drafted for review before sending.'),
         el('p','Memory and skills · Remembers facts you ask it to keep, recalls past jobs with verified tool steps, and loads local skills or custom procedures you save.'),
-        el('p','Voice · Local “Hey Robin” wake word, English/Arabic speech recognition with noise and distance checks, Egyptian text-to-speech, echo protection, barge-in and 30-second silence reset.'),
+        el('p','Voice · Local “Hey Robin” wake word, English and optional Arabic recognition with noise and distance checks, British voice choices, echo protection, barge-in and 30-second silence reset.'),
         el('p','Your screens · Robin stands on your desktop and moves between your screens: drag it, or say “go to screen 2”. Ask it to click, type, scroll or look, and it asks once which screens it may use. Risky actions still ask each time. “Stop dive” or '+stopDiveKeys+' takes its hands off.'),
         el('p','Scheduled updates · Read-only inbox, calendar and task reminders plus a local to-do list and timers. Notifications stay in the Notifications panel.'),
         el('p','Limits · No silent sending, deleting, destructive shell commands or system administration. External actions need approval or saved permissions. Robin says plainly when something is unavailable instead of inventing a result.')
@@ -2380,6 +2385,7 @@
     }
 
     if (key === 'memory') {
+      button('Projects, people & decisions',()=>window.robinUi.openPanel('projects',null,true));
       section(t('memoryTitle'));
       try {
         const d = await fetch('/api/memory').then((r) => r.json());
