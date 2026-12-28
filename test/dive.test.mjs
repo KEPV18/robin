@@ -185,7 +185,7 @@ test('Dive starts only after the owner picks labeled screens, then hides the mai
   assert.equal(bars.length,1);
   assert.match(bars[0].loaded[0],/dive\.html\?mode=bar$/);
   assert.equal(shortcuts[0][0],'register');
-  assert.equal(shortcuts[0][1],'CommandOrControl+Shift+Escape');
+  assert.equal(shortcuts[0][1],process.platform==='win32'?'CommandOrControl+Alt+Shift+Escape':'CommandOrControl+Shift+Escape');
   assert.equal(notifications.at(-1).active,true);
   assert.deepEqual(session.summary().screens.map(s=>s.name),['HDMI-A-1']);
   assert.match(await session.start({source:'button'}).then(r=>r.error),/already active/);
@@ -206,7 +206,7 @@ test('Dive starts only after the owner picks labeled screens, then hides the mai
   assert.equal(overlays[0].destroyed,true);
   assert.equal(bars[0].destroyed,true);
   assert.equal(permissions.cleared,1);
-  assert.deepEqual(shortcuts.at(-1),['unregister','CommandOrControl+Shift+Escape']);
+  assert.deepEqual(shortcuts.at(-1),['unregister',process.platform==='win32'?'CommandOrControl+Alt+Shift+Escape':'CommandOrControl+Shift+Escape']);
   assert.equal(session.active,false);
   assert.match(JSON.stringify(notifications.at(-1)),/stoppedReason":"owner"/);
   assert.deepEqual(await session.stop('owner'),{ok:true,active:false,alreadyStopped:true});
@@ -470,7 +470,7 @@ function pilotAx(overrides={}){
       {type:'Edit',name:'Display',x:1300,y:150},
     ],
     text:[],
-    focused:null,
+    focused:{type:'Edit',name:'Display',x:1300,y:150},
     password:false,
     ...overrides,
   };

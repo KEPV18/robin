@@ -115,7 +115,7 @@ app.on('before-quit', () => {
   permissions.clear();
   stopVoice();
   socket?.close();
-  if(!windows){phone.stop();phoneSound.stopNow();}
+  phone.stop();if(!windows)phoneSound.stopNow();
   for (const v of tabs.values()) v.webContents?.close();
 });
 // The owner's iPhone shows this same window. While it looks, a closed window counts as one somebody sees.
@@ -123,7 +123,8 @@ const {Phone}=require('./phone/remote.cjs');
 const {PhoneSound}=require('./phone/audio.cjs');
 const phoneSound=new PhoneSound();
 let mutedBefore=false,stayAwake=null,hiddenForPhone=false;
-const locked=()=>new Promise(resolve=>execFile('busctl',['--user','call','org.freedesktop.ScreenSaver','/ScreenSaver','org.freedesktop.ScreenSaver','GetActive'],{timeout:1500},(error,out)=>resolve(!error&&/true/.test(out))));
+let screenLocked=false;
+const locked=()=>windows?Promise.resolve(screenLocked):new Promise(resolve=>execFile('busctl',['--user','call','org.freedesktop.ScreenSaver','/ScreenSaver','org.freedesktop.ScreenSaver','GetActive'],{timeout:1500},(error,out)=>resolve(!error&&/true/.test(out))));
 const seen=()=>!!win&&!win.isDestroyed()&&(win.isVisible()||phone.watching||dive?.active);
 const phone=new Phone({
   win:()=>win,
@@ -156,10 +157,10 @@ const phone=new Phone({
       if(was){win.showInactive();if(was==='small')win.minimize();}
     }
     // The phone brings its own microphone. Afterwards the laptop's is as the owner left it.
-    if(first){mutedBefore=micMuted;if(micMuted)muteMic(false);}
-    if(!on&&mutedBefore){mutedBefore=false;if(!micMuted&&win.isVisible())muteMic(true);}
+    if(first){mutedBefore=micMuted;if(micMuted&&!windows)muteMic(false);}
+    if(!on&&mutedBefore){mutedBefore=false;if(!micMuted&&(windows||win.isVisible()))muteMic(true);}
     if(first||!on){
-      void phoneSound.set(on);
+      if(!windows)void phoneSound.set(on);
       worker?.stdin.write(JSON.stringify({phone:on})+'\n'+JSON.stringify({present:on||win.isVisible()})+'\n');
       size();
     }
@@ -223,6 +224,13 @@ function startVoice() {
     if (child !== worker) return;
     try {
       const msg = JSON.parse(line);
+      if(msg.state==='phone-pcm'){
+        if(windows&&phone.watching&&typeof msg.pcm==='string'&&msg.pcm.length<65536){
+          const pcm=Buffer.from(msg.pcm,'base64');
+          for(const listener of phoneSound.listeners)listener(pcm);
+        }
+        return;
+      }
       if(micMuted && ['level','activated','command','listening','ready','transcribing','microphone','test-result','unclear'].includes(msg.state))return;
       if(!micMuted && msg.state==='muted')return;
       if(msg.state==='test-result'){send('voiceTest',String(msg.text||''));return;}
@@ -1536,7 +1544,7 @@ async function start(){
   });
   ipc('timerDue',()=>alerts.timer());
   ipc('visible',()=>seen());
-  ipc('phone',action=>windows?{error:'iPhone pairing requires Linux.'}:action==='pair'?phone.pair():action==='forget'?phone.forget():phone.status());
+  ipc('phone',action=>action==='pair'&&!screenLocked?phone.pair():action==='forget'?phone.forget():phone.status());
   ipc('music',(method,target)=>method==='state'?music.state():method==='enable'?brave(music.state().fix):music.control(String(method||''),target));
   wc.on('will-navigate',e=>e.preventDefault());
   wc.setWindowOpenHandler(({url})=>{open(url);return {action:'deny'};});
@@ -1827,7 +1835,13 @@ async function start(){
   workspace();
   await win.loadURL(home);
   if(windows)require('./windows.cjs').trayMenu(reveal);
-  if(!windows){void phoneSound.clear();phone.start();}
+  if(!windows)void phoneSound.clear();
+  else {
+    const power=require('electron').powerMonitor;
+    power.on('lock-screen',()=>{screenLocked=true;phone.stop();});
+    power.on('unlock-screen',()=>{screenLocked=false;phone.start();});
+  }
+  phone.start();
   void alerts.poll();
   const timer=setInterval(()=>void alerts.poll(),15000);
   win.once('closed',()=>clearInterval(timer));

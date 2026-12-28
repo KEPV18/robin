@@ -21,8 +21,12 @@ import hearing_model  # noqa: E402
 terms = Dictionary(Path(os.environ.get('ROBIN_DATA', '.')) / 'dictionary.json')
 
 
+_output = threading.Lock()
+
+
 def emit(state, **kw):
-    print(json.dumps(dict(state=state, **kw)), flush=True)
+    with _output:
+        print(json.dumps(dict(state=state, **kw)), flush=True)
 
 
 def download(url, dest):
@@ -451,6 +455,22 @@ def audio_process(mode, source=''):
     return subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, creationflags=flags)
 
 
+def phone_audio(samples, rate, cancelled):
+    """The iPhone expects 44.1 kHz stereo S16. Only Robin's own voice enters this pipe."""
+    import numpy as np
+    if not len(samples):
+        return
+    mono = np.interp(np.arange(0, len(samples), rate / 44100),
+                     np.arange(len(samples)), samples).astype('<i2')
+    start = time.monotonic()
+    for offset in range(0, len(mono), 1764):
+        if not phone_on or cancelled.is_set():
+            return
+        stereo = np.repeat(mono[offset:offset + 1764], 2)
+        emit('phone-pcm', pcm=base64.b64encode(stereo.tobytes()).decode('ascii'))
+        cancelled.wait(max(0, start + (offset + len(stereo) / 2) / 44100 - time.monotonic()))
+
+
 class Playback:
     def __init__(self,speaker,text):
         self.player=None
@@ -471,6 +491,16 @@ class Playback:
                 return
             audio=speaker.render(first)
             if self.cancelled.is_set():
+                return
+            if sys.platform == 'win32' and phone_on:
+                while phone_on and not self.cancelled.is_set():
+                    line=next(lines,None)
+                    upcoming=pool.submit(speaker.render,line) if line else None
+                    rate,pcm=audio
+                    phone_audio(np.frombuffer(pcm,dtype='<i2'),rate,self.cancelled)
+                    if not upcoming:
+                        break
+                    audio=upcoming.result()
                 return
             with audio_process('play') as player:
                 self.player=player
@@ -1134,6 +1164,8 @@ def run():
                     if not playing:
                         status()
                 elif 'phone' in cmd:
+                    if playing and phone_on != bool(cmd['phone']):
+                        playing.stop()
                     phone_on=bool(cmd['phone'])
                     if phone_on:
                         # The phone takes its own sound out of what it hears.

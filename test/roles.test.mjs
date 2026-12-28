@@ -9,6 +9,12 @@ import { needsPlan, ownWords, plan, withPlan, askInstinct } from '../lib/team.mj
 const page = { console }; page.globalThis = page; vm.createContext(page);
 vm.runInContext(await fsp.readFile(new URL('../public/assistant.js', import.meta.url), 'utf8'), page);
 
+async function planner(home, text) {
+  const file = path.join(home, 'planner.cjs');
+  const result = JSON.stringify({ type:'item.completed', item:{type:'agent_message', text} });
+  await fsp.writeFile(file, 'process.stdin.resume();process.stdin.on("end",()=>console.log(' + JSON.stringify(result) + '));');
+  return [process.execPath, file];
+}
 test('only larger jobs get a plan', () => {
   for (const job of ['Check the returned tasks in the sheet and then tell Rania how many are left', 'Fix the problem with the movies folder on my home server, it does not open'])
     assert.equal(needsPlan(job), true, job);
@@ -17,11 +23,7 @@ test('only larger jobs get a plan', () => {
 });
 test('a plan is words only, and a missing one never stops the job', async (t) => {
   const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'robin-roles-')); t.after(() => fsp.rm(home, { recursive: true }));
-  const fake = async (text) => {
-    const file = path.join(home, 'codex');
-    await fsp.writeFile(file, "#!/bin/sh\ncat >/dev/null\ncat <<'END'\n" + JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text } }) + '\nEND\n', { mode: 0o700 });
-    return file;
-  };
+  const fake = text => planner(home, text);
   assert.equal(await plan('job', { home, command: await fake('1. Look.\n2. Write.\nCheck: it is there.') }), '1. Look.\n2. Write.\nCheck: it is there.');
   assert.equal(await plan('job', { home, command: await fake('Sorry') }), '');
   assert.equal(await plan('job', { home, command: path.join(home, 'missing') }), '');
@@ -42,8 +44,7 @@ test('helpers work on the model the owner chose, and a plan out of credits waits
   assert.equal(WORKER, null);
   const home = await fsp.mkdtemp(path.join(os.tmpdir(), 'robin-credits-')); t.after(() => fsp.rm(home, { recursive: true }));
   await fsp.mkdir(path.join(home, 'limits'));
-  const codex = path.join(home, 'codex');
-  await fsp.writeFile(codex, "#!/bin/sh\ncat >/dev/null\necho '" + JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '1. Look.' } }) + "'\n", { mode: 0o700 });
+  const codex = await planner(home, '1. Look.');
   const blocked = (minutes, credits) => fsp.writeFile(path.join(home, 'limits/codex-cli.json'), JSON.stringify({ blocked: true, credits, at: Date.now() - minutes * 60000 }));
   await blocked(30, true);
   assert.equal(await plan('job', { home, command: codex }), '');

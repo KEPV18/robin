@@ -26,7 +26,7 @@ function axMock(overrides={}){
     window:{...WINDOW},
     elements:ELEMENTS.map(e=>({...e})),
     text:[],
-    focused:null,
+    focused:{type:'Edit',name:'Display',x:1300,y:150},
     password:false,
     marks:null,
     ...overrides,

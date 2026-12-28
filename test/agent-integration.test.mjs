@@ -187,7 +187,11 @@ test('Robin HTTP handlers and upstream run protocol', async (t) => {
     assert.equal(changed.status, 200);
     assert.equal(changed.value.has_key, true);
     assert.doesNotMatch(JSON.stringify(changed.value), /private-test-key/);
-    assert.equal((await stat(path.join(profile, 'providers.json'))).mode & 0o777, 0o600);
+    const store = path.join(profile, 'providers.json');
+    if (process.platform === 'win32') {
+      assert.doesNotMatch(await readFile(store, 'utf8'), /private-test-key/);
+      assert.doesNotMatch(await readFile(path.join(profile, 'gateway.key'), 'utf8'), /test-only-gateway-key/);
+    } else assert.equal((await stat(store)).mode & 0o777, 0o600);
     const second = await finished(await job('repeat last request'));
     assert.equal(second.find((event) => event.type === 'answer').text, 'Previous: read a fixture');
     assert.equal(runRequests[0].session_id, runRequests[1].session_id);

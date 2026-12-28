@@ -4,6 +4,9 @@
 const https=require('node:https'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {randomBytes,createHash,timingSafeEqual,X509Certificate}=require('node:crypto');
 const {execFileSync,execFile}=require('node:child_process');
+const vault=require('../../../lib/vault.cjs');
+const {voicePython,isolated}=require('../../../lib/windows.cjs');
+const windows=process.platform==='win32';
 const PORT=Number(process.env.ROBIN_PHONE_PORT)||17443;
 
 // Home network, Tailscale and this computer. Never the open internet.
@@ -20,10 +23,25 @@ function hosts(){
   return [...found,os.hostname().toLowerCase()+'.local'];
 }
 class Pairing{
-  constructor(dir){this.file=path.join(dir,'phone.json');}
-  read(){try{return JSON.parse(fs.readFileSync(this.file,'utf8'));}catch{return null;}}
+  constructor(dir){this.file=path.join(dir,'phone.json');this.python=voicePython(dir);}
+  read(){try{return JSON.parse(vault.read(this.file));}catch{return null;}}
+  helper(mode,input=''){
+    const python=fs.existsSync(this.python)?this.python:process.versions.electron?null:'python';
+    if(!python)throw Error('Repair the local voice environment to pair your phone.');
+    return execFileSync(python,[...isolated,path.join(__dirname,'pair.py'),mode],
+      {input,encoding:'utf8',windowsHide:true,timeout:10000,maxBuffer:2e6,stdio:['pipe','pipe','ignore']});
+  }
+  picture(saved){
+    const link=this.link(saved);
+    return windows?this.helper('picture',link):picture(link);
+  }
   // A new code always replaces the old one, so a lost phone is shut out by pairing again.
   create(){
+    if(windows){
+      const saved={token:randomBytes(32).toString('base64url'),...JSON.parse(this.helper('certificate'))};
+      vault.write(this.file,JSON.stringify(saved));
+      return saved;
+    }
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'robin-phone-'));
     try{
       const key=path.join(dir,'key'),cert=path.join(dir,'cert');
@@ -110,8 +128,8 @@ const inside=(wc,code)=>wc.executeJavaScriptInIsolatedWorld(907,[{code}]).catch(
 
 class Phone{
   // robin: {win, density(), onWatch(on), mic(pcm), quiet(), order(text), point(x,y), open(panel), stop(), history(id), listeners}
-  constructor(robin,dir){
-    Object.assign(this,{robin,pairing:new Pairing(dir),layers:new Map(),waiting:new Set(),viewers:new Set(),notes:[],watching:false,seen:0,size:{part:1,quality:62},streams:new Set(),parts:{},state:{},chat:{id:'',rows:[]},held:null,last:null,turn:Promise.resolve()});
+  constructor(robin,dir,{bind='0.0.0.0',port=PORT}={}){
+    Object.assign(this,{bind,port,robin,pairing:new Pairing(dir),layers:new Map(),waiting:new Set(),viewers:new Set(),notes:[],watching:false,seen:0,size:{part:1,quality:62},streams:new Set(),parts:{},state:{},chat:{id:'',rows:[]},held:null,last:null,turn:Promise.resolve()});
     const file=name=>fs.readFileSync(path.join(__dirname,name),'utf8');
     // The atom cloud is the laptop's own file, so both screens always show the same Robin.
     const cloud=()=>{try{return fs.readFileSync(path.join(__dirname,'../../../public/neural-orb.js'),'utf8');}catch{return '';}};
@@ -128,7 +146,7 @@ class Phone{
     this.server.on('tlsClientError',(error,socket)=>this.met(socket?.remoteAddress,'no secure connection ('+(error.code||'error')+')'));
     this.server.on('connection',socket=>this.met(socket.remoteAddress,'reached'));
     this.server.keepAliveTimeout=30000;
-    this.server.listen(PORT,'0.0.0.0');
+    this.server.listen(this.port,this.bind);
   }
   // Which network the phone came from, once a minute: the first thing to know when it does not connect.
   met(address,what){
@@ -136,13 +154,26 @@ class Phone{
     if(line[0]===' '||Date.now()-(this.told?.[line]||0)<60000)return;
     (this.told||={})[line]=Date.now();console.log('[Robin Agent] phone: '+line);
   }
-  stop(){this.rest();this.server?.close();this.server?.closeAllConnections();this.server=null;}
-  async pair(){this.stop();const saved=this.pairing.create();this.start();return {picture:await picture(this.pairing.link(saved)),watching:false};}
+  stop(){this.token=null;this.rest();this.server?.close();this.server?.closeAllConnections();this.server=null;}
+  async pair(){
+    this.stop();
+    try{
+      const saved=this.pairing.create();
+      const qr=await this.pairing.picture(saved);
+      this.start();
+      if(!this.server?.listening)await require('node:events').once(this.server,'listening',{signal:AbortSignal.timeout(5000)});
+      return {picture:qr,watching:false};
+    }catch{
+      this.stop();
+      this.pairing.forget();
+      return {error:'Could not prepare a secure phone connection. Check the installation.'};
+    }
+  }
   status(){return {paired:!!this.pairing.read(),watching:this.watching,hosts:hosts(),port:PORT};}
   forget(){this.stop();this.pairing.forget();return this.status();}
   allowed(req){
     const given=/^Bearer (.{20,100})$/.exec(req.headers.authorization||'')?.[1];
-    return near(req.socket.remoteAddress)&&!!given&&timingSafeEqual(createHash('sha256').update(given).digest(),this.token);
+    return !!this.token&&near(req.socket.remoteAddress)&&!!given&&timingSafeEqual(createHash('sha256').update(given).digest(),this.token);
   }
   async body(req,limit){
     const parts=[];let size=0;
@@ -197,7 +228,12 @@ class Phone{
     if(req.method==='POST'&&url.pathname==='/ask'){
       const text=String(JSON.parse(await this.body(req,20000)||'{}')?.text??'').trim().slice(0,4000);
       if(!text)return json({done:false,said:''});
-      return json(await (this.asking=(this.asking||Promise.resolve()).catch(()=>{}).then(()=>this.robin.ask?.(text)??{done:false,said:''})));
+      if(this.asking)return json({done:false,busy:true,said:''});
+      if(!this.allowed(req))return json({done:false,said:''});
+      try{
+        this.asking=Promise.resolve(this.robin.ask?.(text)??{done:false,said:''});
+        return json(await this.asking);
+      }finally{this.asking=null;}
     }
     if(req.method==='POST'&&url.pathname==='/bye'){this.rest();return json({});}
     res.writeHead(404);res.end();

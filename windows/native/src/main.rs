@@ -5,6 +5,8 @@ use serde_json::json;
 
 #[cfg(windows)]
 mod ax;
+#[cfg(windows)]
+mod vault;
 
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -65,6 +67,15 @@ impl Request {
 }
 
 fn main() {
+    #[cfg(windows)]
+    if let Some(mode) = std::env::args().nth(1) {
+        if mode == "--protect" || mode == "--unprotect" {
+            if vault::pipe(mode == "--unprotect").is_err() {
+                std::process::exit(1);
+            }
+            return;
+        }
+    }
     let req: Result<Request, _> = serde_json::from_reader(std::io::stdin().lock());
     #[cfg(windows)]
     if let Ok(request) = req {

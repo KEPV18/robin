@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { privateDirectory, makeWritable } from './private-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,7 +9,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const { addons } = createRequire(import.meta.url)('../desktop/electron/addons.cjs');
 const PLUGIN = fileURLToPath(new URL('../desktop/robin_workspace/__init__.py', import.meta.url));
-function home() { return fs.mkdtempSync(path.join(os.tmpdir(), 'robin-addons-')); }
+function home() { return privateDirectory('robin-addons-'); }
 function put(data, name, card, code) {
   const folder = path.join(data, 'addons', name); fs.mkdirSync(folder, { recursive: true, mode: 0o700 }); fs.chmodSync(folder, 0o700);
   fs.writeFileSync(path.join(folder, 'addon.json'), JSON.stringify(card)); if (code) fs.writeFileSync(path.join(folder, 'index.cjs'), code);
@@ -32,7 +33,7 @@ test('an add-on gets what Robin hands over and answers its own actions only', as
 test('a broken add-on, or one that others can change, says so and stops nothing else', async () => {
   const data = home(), said = [];
   put(data, 'a-broken', { actions: ['broken'] }, 'throw Error("no luck")'); put(data, 'b-garden', { actions: ['garden'] }, GOOD);
-  fs.chmodSync(put(data, 'c-open', { actions: ['open-door'] }, GOOD), 0o777);
+  makeWritable(put(data, 'c-open', { actions: ['open-door'] }, GOOD));
   const a = addons({ data, host: { data, began() { throw Error('late'); } }, say: line => said.push(line) });
   assert.match(a.run({ action: 'broken' }).error, /no luck/); assert.match(a.run({ action: 'open-door' }).error, /changed by others/);
   assert.equal((await a.run({ action: 'garden', target: 1 })).got, 1); a.start(); assert.equal(said.length, 3);
@@ -41,7 +42,7 @@ test('a broken add-on, or one that others can change, says so and stops nothing 
 test('the model hears about an add-on only where it is installed and set up', () => {
   const data = home(), folder = put(data, 'garden', { actions: ['garden'], texts: [{ file: 'a.txt' }, { file: 'b.txt', with: 'site.json' }] });
   fs.writeFileSync(path.join(folder, 'a.txt'), 'Garden: action garden {x:1}.\n'); fs.writeFileSync(path.join(folder, 'b.txt'), 'The site is {place}.\n');
-  const ask = where => JSON.parse(execFileSync('python3', ['-B', '-c', `import importlib.util,json,sys
+  const ask = where => JSON.parse(execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-B', '-c', `import importlib.util,json,sys
 s=importlib.util.spec_from_file_location('w',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);print(json.dumps(m.add_ons()))`, PLUGIN], { env: { ...process.env, HERMES_HOME: path.join(where, 'agent') } }));
   assert.deepEqual(ask(home()), [[], '']);
   assert.deepEqual(ask(data), [['garden'], 'Garden: action garden {x:1}. ']);

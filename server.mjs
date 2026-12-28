@@ -608,7 +608,7 @@ export async function handleRequest(req, res) {
     if (url.pathname === '/api/skills') {
       const dirs = await fsp.readdir(path.join(AGENT_HOME, 'skills'), { recursive: true }).catch(() => []);
       const skills = dirs.filter((file) => path.basename(file) === 'SKILL.md')
-        .map((file) => ({ name: path.dirname(file) })).slice(0, 60);
+        .map((file) => ({ name: path.dirname(file).split(path.sep).join("/") })).slice(0, 60);
       return json(res, 200, { source: 'robin', skills });
     }
 

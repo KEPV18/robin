@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import { privateDirectory, assertPrivate } from './private-fixture.mjs';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,7 +43,7 @@ test('the list shows the plan of a multi-step job, never tools or single actions
   assert.deepEqual(checklist('plan',[{id:'1',name:'Read the sheet',status:'completed'},{id:'2',name:'Retry',status:'in_progress'}],finished)[1].evidence,['read_file ✓','sheets_read ✗']);
 });
 test('local reports and read-only mail are deduplicated and morning data uses calendar boundaries',async t=>{
-  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'robin-notify-'));
+  const profile=privateDirectory('robin-notify-');
   t.after(()=>fs.rmSync(profile,{recursive:true,force:true}));
   const folder=path.join(profile,'cron/output/test-job');
   fs.mkdirSync(folder,{recursive:true});
@@ -71,7 +72,7 @@ test('local reports and read-only mail are deduplicated and morning data uses ca
   assert.deepEqual(m.snapshot().items.map(i=>i.read),[true,false]);
   assert.equal(run().snapshot().unread,1);
   assert.equal(m.read().unread,0);
-  assert.equal(fs.statSync(path.join(profile,'activity-state.json')).mode&0o777,0o600);
+  assertPrivate(path.join(profile,'activity-state.json'));
 });
 test('local timers require explicit commands and bounded durations',()=>{
   const {duration}=globalThis.robinAssistant;

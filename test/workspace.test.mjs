@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import { privateDirectory, assertPrivate } from './private-fixture.mjs';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import workspace from '../desktop/electron/workspace.cjs';
@@ -78,7 +79,7 @@ test('caption remains across idle time and is replaced on new content',()=>{
 import os from 'node:os';
 import path from 'node:path';
 test('desktop rules are scoped, reversible and private across restarts', async t=>{
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'robin-access-'));
+  const dir=privateDirectory('robin-access-');
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const {AccessRules,permissionKey}=workspace;
   const rules=new AccessRules(dir);
@@ -107,7 +108,7 @@ test('desktop rules are scoped, reversible and private across restarts', async t
   for(const method of ['events.delete','events.insert','events.update'])
     assert.equal(restored.allows(permissionKey({...req,method})),false);
   assert.equal(restored.allows(permissionKey({...req,target:'gmail'})),false);
-  assert.equal(fs.statSync(restored.path).mode & 0o777,0o600);
+  assertPrivate(restored.path);
   assert.doesNotMatch(fs.readFileSync(restored.path,'utf8'),/private example/);
   restored.save('ask',restored.rules);
   assert.equal(restored.allows(key),false);

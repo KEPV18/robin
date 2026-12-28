@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import vault from '../lib/vault.cjs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -6,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 export function initProfile(profile, runtime, soul) {
   fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
   for (const [name, value] of [
-    ['gateway.key', randomBytes(32).toString('hex') + '\n'],
+    ['gateway.key', () => vault.pack(randomBytes(32).toString('hex') + '\n', 'gateway.key')],
     ['SOUL.md', fs.readFileSync(soul)],
     ['config.yaml', JSON.stringify({
       // Codex first once signed in, then the free OpenCode model, which needs no account.
@@ -31,7 +32,8 @@ export function initProfile(profile, runtime, soul) {
       approvals: { mode: 'manual' },
     }, null, 2) + '\n'],
   ]) {
-    try { fs.writeFileSync(path.join(profile, name), value, { flag: 'wx', mode: 0o600 }); }
+    if (name === 'gateway.key' && vault.read(path.join(profile, name)) !== null) continue;
+    try { fs.writeFileSync(path.join(profile, name), typeof value === 'function' ? value() : value, { flag: 'wx', mode: 0o600 }); }
     catch (error) { if (error.code !== 'EEXIST') throw error; }
   }
   const configFile = path.join(profile,'config.yaml');

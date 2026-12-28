@@ -6,6 +6,7 @@ import os from 'node:os';
 import { initProfile } from '../tools/init-profile.mjs';
 import { windowsMetrics } from '../lib/metrics.mjs';
 import windows from '../desktop/electron/windows.cjs';
+import vault from '../lib/vault.cjs';
 
 test('updating a Windows installation preserves keys, model choice, approvals and personality', t => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'Robin profile '));
@@ -14,7 +15,8 @@ test('updating a Windows installation preserves keys, model choice, approvals an
   const read = name => fs.readFileSync(path.join(profile, name), 'utf8');
   initProfile(profile, 'first/entry.py', soul);
   const key = read('gateway.key');
-  assert.match(key, /^[0-9a-f]{64}\n$/);
+  assert.match(vault.unpack(key, 'gateway.key'), /^[0-9a-f]{64}\n$/);
+  if (process.platform === 'win32') assert.ok(key.startsWith(vault.marker));
   const config = JSON.parse(read('config.yaml'));
   assert.equal(config.approvals.mode, 'manual');
   config.model.provider = 'ollama';

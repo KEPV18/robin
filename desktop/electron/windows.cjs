@@ -65,12 +65,12 @@ async function prepare(data, profile, stage) {
         run(enginePython(data), [...isolated, path.join(root, 'windows/models.py'), name, local], opts));
     }
   }
-  const voiceReady = path.join(data, 'voice-313/ready-win-1');
+  const voiceReady = path.join(data, 'voice-313/ready-win-2');
   if (!fs.existsSync(voiceReady) || !fs.existsSync(voicePython(data))) {
     await optional('Installing local speech recognition and audio…', async () => {
       await run(uv, ['venv', '--allow-existing', '--managed-python', '--python', '3.13', path.dirname(voiceReady)], opts);
       await run(uv, ['pip', 'install', '--python', voicePython(data), 'faster-whisper==1.2.1', 'numpy<3',
-        'espeakng-loader==0.2.4', 'sounddevice==0.5.6'], opts);
+        'espeakng-loader==0.2.4', 'sounddevice==0.5.6', 'cryptography==51.0.1', 'qrcode==8.3.1'], opts);
       fs.writeFileSync(voiceReady, '');
     });
   }

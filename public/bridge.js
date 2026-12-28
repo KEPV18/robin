@@ -506,25 +506,26 @@
       desktop.audio({say:'أهلاً يا ريس، أنا روبن. إزاي أقدر أساعدك النهارده؟'});
       refreshPanel();
     });
-    if(!onWindows&&desktop.phone)iphone();
+    if(desktop.phone)phonePairing();
     button('Privacy & permissions',()=>openPanel('security'));
     panelContent().append(el('p','Local microphone while this app is open. Say Hey Robin, wait for LISTENING, then speak. Command text goes to your selected provider.'));
   }
   // The same window on the owner's iPhone. The code holds the key, so it is drawn only when asked for.
-  function iphone(){
+  function phonePairing(){
     const box=el('div'),code=el('div');code.className='phone-code';
     const paint=async()=>{
       const status=await desktop.phone('status').catch(()=>null);
       box.replaceChildren();if(!status)return;
-      box.append(el('p',status.paired?'iPhone · '+(status.watching?'connected now':'paired')+'. It shows this window and works on this laptop.':'Robin on your iPhone: the same window, run by this laptop.'));
-      button(status.paired?'Pair the iPhone again':'Pair an iPhone',async()=>{
+      box.append(el('p',status.paired?'Phone · '+(status.watching?'connected now':'paired')+'. It shows this window and works on this laptop.':'Connect Robin on Android or iPhone over your private network. A paired phone can ask Robin to act on this computer.'));
+      button(status.paired?'Pair a different phone':'Pair Android or iPhone',async()=>{
         const made=await desktop.phone('pair').catch(()=>null);
-        if(!made?.picture)return note('The code could not be made.');
+        if(!made?.picture)return note(made?.error||'The code could not be made.');
+        void paint();
         const image=new Image(240,240);image.alt='Pairing code';image.src='data:image/svg+xml;base64,'+btoa(made.picture);
-        code.replaceChildren(image,el('p','Open Robin on the iPhone and point it at this code. A new code shuts out the phone paired before.'));
+        code.replaceChildren(image,el('p','Scan in Robin on your phone. Keep this code private. Pairing again revokes the previous phone.'));
         setTimeout(()=>code.replaceChildren(),120000);
       },'primary',box);
-      if(status.paired)button('Forget the iPhone',async()=>{await desktop.phone('forget');code.replaceChildren();void paint();},null,box);
+      if(status.paired)button('Forget the phone',async()=>{await desktop.phone('forget');code.replaceChildren();void paint();},null,box);
     };
     void paint();panelContent().append(box,code);
   }

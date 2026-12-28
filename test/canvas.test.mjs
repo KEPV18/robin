@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { privateDirectory, assertPrivate } from './private-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +11,7 @@ const hasSqlite=process.getBuiltinModule?.('node:sqlite');
 const sqlite=hasSqlite?test:test.skip;
 function setup(t){
   const {Canvas}=require('../desktop/electron/canvas.cjs');
-  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'robin-test-'));
+  const dir=privateDirectory('robin-test-');
   const file=path.join(dir,'board.sqlite');
   let store=new Canvas(file);
   t.after(()=>{store.db.close();fs.rmSync(dir,{recursive:true});});
@@ -52,7 +53,7 @@ sqlite('live reference task, immutable positions, failed HTTP, search, pins, WAV
   assert.equal(snapshot.edges.length,7);
   const lines=b.detail('a/log').data.lines.filter(x=>x.line.startsWith('entry'));
   assert.equal(lines.length,100);assert.equal(lines[0].line,'entry 0');
-  assert.equal(fs.statSync(file).mode&0o777,0o600);
+  assertPrivate(file);
   assert.equal(Buffer.from(b.action('audio',{id:'a'}),'base64').toString('ascii',0,4),'RIFF');
   const next=restart();
   assert.deepEqual(next.snapshot('s'),snapshot);

@@ -3,6 +3,7 @@
 // Robin works the same without any. An add-on that fails is said in the log and in its own actions, and stops nothing else.
 const fs=require('node:fs');
 const path=require('node:path');
+const {privateFiles}=require('../../lib/private-files.cjs');
 
 function addons({data,host={},say=line=>console.error('[Robin Agent] '+line)}){
   const root=path.join(data,'addons'),list=[],why=error=>String(error?.message||error).slice(0,200);
@@ -13,8 +14,8 @@ function addons({data,host={},say=line=>console.error('[Robin Agent] '+line)}){
     const own={name,actions:Array.isArray(card.actions)?card.actions.map(String):[]};
     try{
       // It runs with Robin's own rights, so nobody but the owner may be able to change it.
-      const s=fs.statSync(folder);
-      if(s.uid!==process.getuid()||s.mode&0o022)throw Error('its folder can be changed by others');
+      const files=[root,folder,path.join(folder,'addon.json'),path.join(folder,'index.cjs')];
+      if(!privateFiles(files,{writeOnly:true}))throw Error('its folder can be changed by others');
       Object.assign(own,{made:require(path.join(folder,'index.cjs')).create(host)});
     }catch(error){own.failed=why(error);say(`add-on ${name}: ${own.failed}`);}
     list.push(own);
