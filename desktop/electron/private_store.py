@@ -6,7 +6,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 
 MARKER = 'ROBIN-DPAPI-1:'
 TOOL = Path(__file__).resolve().parents[2] / 'runtime/robin-access.exe'
@@ -15,16 +14,12 @@ TOOL = Path(__file__).resolve().parents[2] / 'runtime/robin-access.exe'
 def pipe(value, decrypt=False):
     if not TOOL.is_file():
         raise RuntimeError('The Windows protection helper is missing. Repair Robin.')
-    for attempt in range(2):
-        proc = subprocess.run([str(TOOL), '--unprotect' if decrypt else '--protect'],
-                              input=value, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              creationflags=subprocess.CREATE_NO_WINDOW, timeout=10)
-        if not proc.returncode and proc.stdout:
-            return proc.stdout
-        # A Windows process can fail to initialise under load. No plaintext fallback.
-        if attempt or proc.returncode == 1:
-            raise RuntimeError(f'Cannot access protected data in this Windows account (helper exit {proc.returncode}).')
-        time.sleep(0.2)
+    proc = subprocess.run([str(TOOL), '--unprotect' if decrypt else '--protect'],
+                          input=value, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          creationflags=subprocess.CREATE_NO_WINDOW, timeout=10)
+    if proc.returncode or not proc.stdout:
+        raise RuntimeError(f'Cannot access protected data in this Windows account (helper exit {proc.returncode}).')
+    return proc.stdout
 
 
 def pack(value, purpose):

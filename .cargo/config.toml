@@ -1,0 +1,4 @@
+# DPAPI and accessibility run before the optional Python/audio runtime is installed.
+# Use the static CRT so a clean Windows account need not install a VC redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

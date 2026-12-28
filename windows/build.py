@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -34,6 +35,19 @@ def fetch(file, artifact):
         if hashlib.file_digest(source, "sha256").hexdigest() != digest:
             raise RuntimeError(f"Checksum mismatch. Remove {file} and retry.")
     return ZipFile(file)
+
+
+def verify_protection(runtime):
+    # Do not inherit a developer PATH containing the VC runtime. Test the exact packaged executable.
+    command = str(runtime / "robin-access.exe")
+    env = {**os.environ, "PATH": str(Path(os.environ["SystemRoot"]) / "System32")}
+    def run(flag, payload):
+        return subprocess.run([command, flag], input=payload, capture_output=True, cwd=runtime,
+                              timeout=20, env=env, check=True).stdout
+    sample = b"Robin protection check"
+    protected = run("--protect", sample)
+    if not protected or sample in protected or run("--unprotect", protected) != sample:
+        raise RuntimeError("Packaged Windows protection failed the clean PATH test.")
 
 
 def rust_notices(native, runtime):
@@ -93,6 +107,7 @@ def build(out, stock=None):
         runtime.mkdir(parents=True)
         shutil.copyfile(native / "target" / target / "release/robin-access.exe", runtime / "robin-access.exe")
         shutil.copyfile(native / "target" / target / "release/robin_audio.dll", runtime / "robin_audio.dll")
+        verify_protection(runtime)
         rust_notices(native, runtime)
         with fetch(cache / "uv.whl", UV) as uv:
             for name in uv.namelist():
