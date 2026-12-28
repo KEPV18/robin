@@ -1025,6 +1025,7 @@
       ['models','Model','Which model answers and what is left of each plan'],
       ['security','Accounts and permissions','Google, GitHub and what Robin may do without asking'],
       ['workplace','Connected tools',onWindows?'Outlook, Teams and Home Assistant':'Home Assistant'],
+      ...(onWindows?[['review','Specialist review','Choose a team, compare findings and plan the next action']]:[]),
       ['agenda','Daily brief','Priorities, local checks and quiet hours'],
       ['projects','Projects & memory','People, decisions, tasks and sources'],
       ...(onWindows?[['library','Files & Office','Local search, create documents and review activity']]:[]),
@@ -2351,7 +2352,7 @@
     lastPanel = key;
     if (!key) return;
 
-    if (['projects','library','agenda','workplace'].includes(key) && window.robinWorkbench) {
+    if (['projects','library','agenda','workplace','review'].includes(key) && window.robinWorkbench) {
       return window.robinWorkbench.show(key,{panel:panelContent(),desktop,note,run:runPrompt,
         open:next=>window.robinUi.openPanel(next,null,true)});
     }

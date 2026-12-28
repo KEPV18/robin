@@ -138,6 +138,8 @@ assert voice.command('Hey Robin!',False) == ''`, desktop], {env});
       {env:{...env,ROBIN_TEST_APP:path.dirname(runtime)},windowsHide:true,timeout:120000,stdio:'inherit'});
     execFileSync(voice, ['-I','-X','utf8','-u',path.join(root,'test/microsoft.py')],
       {env:{...env,ROBIN_TEST_APP:path.dirname(runtime)},windowsHide:true,timeout:30000,stdio:'inherit'});
+    execFileSync(python, ['-I','-X','utf8','-u',path.join(root,'test/specialists.py')],
+      {env:{...env,ROBIN_TEST_APP:path.dirname(runtime)},windowsHide:true,timeout:60000,stdio:'inherit'});
     execFileSync(python, ['-I','-X','utf8','-u',path.join(root,'test/schedule-inbox.py'),runtime],
       {env:{...env,ROBIN_TEST_APP:path.dirname(runtime)},windowsHide:true,timeout:60000,stdio:'inherit'});
     assert.ok(Array.isArray(JSON.parse(execFileSync(voice, ['-I', path.join(desktop, 'win_audio.py'), 'list']))));
@@ -192,6 +194,11 @@ assert voice.command('Hey Robin!',False) == ''`, desktop], {env});
   await click('Prepare my brief');
   await until(()=>value('document.querySelector(".wb").textContent.includes("messages to review")'),8000,'brief counts');
   if(windows){
+    await value('window.robinUi.openPanel("review")');
+    await until(()=>value('document.querySelector(".wb")?.textContent.includes("Start review")'),8000,'specialists');
+    assert.equal(await value('document.querySelectorAll(".wb input[type=checkbox]").length'),4);
+    await click('Start review');
+    await until(()=>value('document.querySelector(".wb-alert")?.textContent.includes("objective")'),5000,'team validation');
     await value('window.robinUi.openPanel("workplace")');
     await until(()=>value('document.querySelector(".wb")?.textContent.includes("Get sign-in code")'),8000,'connections');
     assert.equal(await value('document.querySelectorAll(".wb input:checked").length'),0);

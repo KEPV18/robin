@@ -116,6 +116,7 @@ app.on('before-quit', () => {
   dive?.dispose?.();
   library?.cancel();
   microsoft?.stop();
+  reviews?.stop();
   permissions.clear();
   stopVoice();
   socket?.close();
@@ -139,6 +140,7 @@ const connectionOptions={data,journal,permissions,locked:()=>screenLocked||quitt
     title:'Robin · Review',message:info.title,detail:info.detail+'\n\n'+info.explanation});
   return answer.response===1&&!screenLocked;
 }};
+const reviews=windows?new (require('./review.cjs').Review)(connectionOptions):null;
 const homeDevices=new Home(connectionOptions);
 const microsoft=windows?new Microsoft(connectionOptions):null;
 const locked=()=>windows?Promise.resolve(screenLocked):new Promise(resolve=>execFile('busctl',['--user','call','org.freedesktop.ScreenSaver','/ScreenSaver','org.freedesktop.ScreenSaver','GetActive'],{timeout:1500},(error,out)=>resolve(!error&&/true/.test(out))));
@@ -1581,6 +1583,11 @@ async function start(){
   });
   ipc('timerDue',()=>alerts.timer());
   ipc('visible',()=>seen());
+  ipc('review',async(action,args)=>{
+    if(!reviews||screenLocked)return {error:'Review requires an unlocked Windows desktop.'};
+    try{return await reviews.ui(action,args);}
+    catch(error){return {error:error.message};}
+  });
   ipc('connections',async(service,action,args)=>{
     if(screenLocked)return {error:'Unlock Robin first.'};
     const connector=service==='home'?homeDevices:service==='microsoft'?microsoft:null;
@@ -1921,7 +1928,7 @@ async function start(){
   if(!windows)void phoneSound.clear();
   else {
     const power=require('electron').powerMonitor;
-    power.on('lock-screen',()=>{screenLocked=true;permissions.clear();if(agenda)agenda.epoch++;library?.cancel();microsoft?.stop();homeDevices.revision++;phone.stop();});
+    power.on('lock-screen',()=>{screenLocked=true;permissions.clear();if(agenda)agenda.epoch++;library?.cancel();microsoft?.stop();reviews?.stop();homeDevices.revision++;phone.stop();});
     power.on('unlock-screen',()=>{screenLocked=false;phone.start();});
   }
   phone.start();

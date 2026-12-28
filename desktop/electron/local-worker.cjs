@@ -3,18 +3,20 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const win = require('../../lib/windows.cjs');
 
-function localWorker(data, script, request, {timeout=60000,signal,limit=1024*1024}={}) {
+function localWorker(data, script, request, {timeout=60000,signal,limit=1024*1024,engine=false}={}) {
   return new Promise((resolve,reject)=>{
     const input=JSON.stringify(request);
     if(Buffer.byteLength(input)>1800000)return reject(Error('Request is too large.'));
     if(signal?.aborted)return reject(Error('Cancelled.'));
     const windows=process.platform==='win32';
-    const python=windows?win.voicePython(data):path.join(data,'voice-313/bin/python');
+    if(engine&&!windows)return reject(Error('This review needs Robin for Windows.'));
+    const python=engine?win.enginePython(data):windows?win.voicePython(data):path.join(data,'voice-313/bin/python');
     const env={ROBIN_DATA:data, PYTHONUTF8:'1', TOKENIZERS_PARALLELISM:'false'};
     for(const [name,value] of Object.entries(process.env)){
       if(/^(?:PATH|SystemRoot|WINDIR|LOCALAPPDATA|APPDATA|USERPROFILE|TEMP|TMP|HOME|LANG|SSL_CERT_FILE|SystemDrive|COMSPEC)$/i.test(name))
         env[name]=value;
     }
+    if(engine)env.HERMES_HOME=process.env.ROBIN_AGENT_HOME||path.join(data,'agent');
     const child=spawn(python,[...win.isolated,path.join(__dirname,script)],{
       windowsHide:true,env,stdio:['pipe','pipe','ignore']
     });
