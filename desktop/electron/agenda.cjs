@@ -23,7 +23,7 @@ function brief({activity={},cards=[],yesterday={},today=new Date(),calendar=[],o
   const merged=[...mail,...outlook].filter((item,n,all)=>all.findIndex(m=>m.id===item.id)===n);
   const priority=merged.map(m=>{
     const subject=clean(m.title),snippet=clean(m.body);
-    const urgent=/\b(urgent|today|deadline|overdue|asap|action required|approval needed|due by|please confirm)\b/i.test(subject+' '+snippet);
+    const urgent=m.important===true||/\b(urgent|today|deadline|overdue|asap|action required|approval needed|due by|please confirm)\b/i.test(subject+' '+snippet);
     const asks=/\?|\b(could you|can you|please|waiting|follow up|reply|confirm|review)\b/i.test(subject+' '+snippet);
     const old=now-m.at>=86400000;
     const auto=/no[-_. ]?reply|mailer-daemon|unsubscribe/i.test(clean(m.sender)+' '+snippet);

@@ -115,6 +115,7 @@ app.on('before-quit', () => {
   githubLogin?.control('cancel');
   dive?.dispose?.();
   library?.cancel();
+  microsoft?.stop();
   permissions.clear();
   stopVoice();
   socket?.close();
@@ -131,6 +132,15 @@ const journal=new (require('./journal.cjs').Journal)(data);
 const library=windows?new (require('./library.cjs').LibraryService)({
   data,dialog,shell:require('electron').shell,window:()=>win,journal,locked:()=>screenLocked,permissions
 }):null;
+const {Home,Microsoft}=require('./connections.cjs');
+const connectionOptions={data,journal,permissions,locked:()=>screenLocked||quitting,confirm:async info=>{
+  if(screenLocked||!win?.isVisible())return false;
+  const answer=await dialog.showMessageBox(win,{type:'question',buttons:['Cancel','Continue'],defaultId:0,cancelId:0,
+    title:'Robin · Review',message:info.title,detail:info.detail+'\n\n'+info.explanation});
+  return answer.response===1&&!screenLocked;
+}};
+const homeDevices=new Home(connectionOptions);
+const microsoft=windows?new Microsoft(connectionOptions):null;
 const locked=()=>windows?Promise.resolve(screenLocked):new Promise(resolve=>execFile('busctl',['--user','call','org.freedesktop.ScreenSaver','/ScreenSaver','org.freedesktop.ScreenSaver','GetActive'],{timeout:1500},(error,out)=>resolve(!error&&/true/.test(out))));
 const seen=()=>!!win&&!win.isDestroyed()&&(win.isVisible()||phone.watching||dive?.active);
 const phone=new Phone({
@@ -1291,6 +1301,13 @@ async function tool(req,client) {
     return {ok:true};
   }
   if(githubLogin?.busy())return {error:'Finish GitHub sign-in before using desktop tools.'};
+  if(req.action==='home'||req.action==='microsoft'){
+    if(!win?.isVisible()||screenLocked)return {error:CLOSED};
+    const service=req.action==='home'?homeDevices:microsoft;
+    if(!service)return {error:'This connector is unavailable.'};
+    try{return await service.tool(req,client);}
+    catch{return {error:'No verified result. Check the connected service and its permissions. Do not repeat a change automatically.'};}
+  }
   if(req.action==='library'||(req.action==='office'&&req.method==='create')){
     if(!library)return {error:'Document tools require the Windows desktop.'};
     if(!seen()||screenLocked)return {error:CLOSED};
@@ -1564,6 +1581,18 @@ async function start(){
   });
   ipc('timerDue',()=>alerts.timer());
   ipc('visible',()=>seen());
+  ipc('connections',async(service,action,args)=>{
+    if(screenLocked)return {error:'Unlock Robin first.'};
+    const connector=service==='home'?homeDevices:service==='microsoft'?microsoft:null;
+    if(!connector)return {error:'Unknown service.'};
+    if(service==='microsoft'&&action==='loginPage'){
+      if(!win.isVisible())return {error:'Show Robin first.'};
+      await require('electron').shell.openExternal('https://microsoft.com/devicelogin');
+      return {opened:true};
+    }
+    try{return await connector.ui(action,args);}
+    catch(error){return {error:error.message};}
+  });
   ipc('library',async(action,args)=>{
     if(!library)return {error:'Local library tools require Windows.'};
     try{
@@ -1763,7 +1792,7 @@ async function start(){
   },15000).unref();
   ipc('activity',read=>read===true ? alerts.read() : typeof read==='string' ? alerts.read(read.slice(0,300)) : alerts.snapshot());
   agenda=new (require('./agenda.cjs').Agenda)({
-    data,library,account,journal,activity:()=>alerts.snapshot(),morning:()=>morning(profile,data),
+    data,library,account,journal,microsoft:microsoft?()=>microsoft.briefing():null,activity:()=>alerts.snapshot(),morning:()=>morning(profile,data),
     notify:(id,title,body)=>alerts.work(id,title,body),locked:()=>screenLocked||quitting,
     metrics:async()=>{
       const response=await fetch(new URL('/api/metrics',home),{signal:AbortSignal.timeout(8000)});
@@ -1892,7 +1921,7 @@ async function start(){
   if(!windows)void phoneSound.clear();
   else {
     const power=require('electron').powerMonitor;
-    power.on('lock-screen',()=>{screenLocked=true;permissions.clear();if(agenda)agenda.epoch++;library?.cancel();phone.stop();});
+    power.on('lock-screen',()=>{screenLocked=true;permissions.clear();if(agenda)agenda.epoch++;library?.cancel();microsoft?.stop();homeDevices.revision++;phone.stop();});
     power.on('unlock-screen',()=>{screenLocked=false;phone.start();});
   }
   phone.start();

@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 with TemporaryDirectory() as home:
     os.environ.update(HERMES_HOME=home, ROBIN_AGENT_HOME=home, HERMES_EXEC_ASK='1')
     sys.path.insert(0, str(Path(sys.argv[1]) / 'engine'))
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'desktop/electron'))
+    sys.path.insert(0, str(Path(os.getenv('ROBIN_TEST_APP', Path(__file__).resolve().parents[1])) / 'desktop/electron'))
     import hermes_bootstrap
     from tools.cronjob_tools import cronjob
     from cron.jobs import list_jobs
@@ -53,7 +53,11 @@ with TemporaryDirectory() as home:
         status=run({'action':'status'})
         assert status['calendar']==status['drive']=='calendar+drive' and not status['gmail_alerts']
         assert 'fixture' not in json.dumps(status)
-        assert grant('drive').stat().st_mode&0o777==0o600
+        if sys.platform=='win32':
+            assert grant('drive').read_text().startswith('ROBIN-DPAPI-1:')
+            assert 'fixture' not in grant('drive').read_text()
+        else:
+            assert grant('drive').stat().st_mode&0o777==0o600
         assert run(dict(action='disconnect',target='drive'))['disconnected']
         assert not run({'action':'status'})['calendar']
     print('Simulated Google consent, partial grants, private storage and grouped disconnection passed.')

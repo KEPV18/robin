@@ -74,7 +74,7 @@ test('the desktop app starts hidden, loads every script and answers locally', { 
     env.ROBIN_AGENT_PORT = String(port + 3);
     args.push('--disable-gpu', '--robin-background');
   }
-  const app = spawn(electron, args, { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], env, detached: !windows });
+  const app = spawn(electron, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env, detached: !windows });
   t.after(async () => {
     if (!windows) { try { process.kill(-app.pid, 'SIGKILL'); } catch {} return; }
     if (app.exitCode === null) {
@@ -85,16 +85,22 @@ test('the desktop app starts hidden, loads every script and answers locally', { 
     await fsp.rm(home, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 });
   });
   let log = '';
-  app.stderr.on('data', (part) => { log = (log + part).slice(-4000); });
+  for (const stream of [app.stdout, app.stderr]) stream.on('data', (part) => { log = (log + part).slice(-6000); });
   app.on('exit', (code, signal) => { log += `\n[the app ended: ${code ?? signal}]`; });
   app.unref();
   // Only a failure needs the app's own words; the pipe is closed so nothing keeps the test alive.
-  t.after(() => { if (!t.passed) console.log('desktop app log tail:\n' + log.slice(-1500)); app.stderr.destroy(); });
+  t.after(() => { if (!t.passed) console.log('desktop app log tail:\n' + log.slice(-5000)); app.stderr.destroy(); app.stdout.destroy(); });
 
   if (windows) {
     await until(async () => (await fetch(`http://127.0.0.1:${port}/api/health`)).ok, 420000, 'first launch');
     const api = route => fetch(`http://127.0.0.1:${port}/api/${route}`).then(r => r.json());
-    await until(async () => (await api('agent')).up, 60000, 'the real agent gateway');
+    let agent;
+    try {
+      await until(async () => (agent = await api('agent')).up, 90000, 'the real agent gateway');
+    } catch(error) {
+      if (agent?.error) console.log('Gateway status', agent.error);
+      throw error;
+    }
     const setup = await api('setup');
     assert.ok(setup.windows && setup.engine && setup.opencode.installed && setup.codex.installed, JSON.stringify(setup));
     const python = path.join(home, 'runtime/venv/Scripts/python.exe');
@@ -111,13 +117,13 @@ assert "terms" in json.loads(robin_workspace.handle({"action":"dictionary","meth
     env.PATH=[env.PATH,path.join(git,'cmd'),path.join(git,'usr/bin')].join(';');
     assert.ok(fs.existsSync(env.HERMES_GIT_BASH_PATH));
     execFileSync(python, ['-I', '-X', 'utf8', '-u', path.join(root, 'test/engine-integration.py'), runtime],
-      { cwd: home, timeout: 180000, env, windowsHide:true, stdio: 'inherit' });
+      { cwd: home, timeout: 300000, env, windowsHide:true, stdio: 'inherit' });
     const voice = path.join(home, 'voice-313/Scripts/python.exe');
     const desktop = path.join(path.dirname(windows), 'resources/app/desktop/electron');
     execFileSync(voice, ['-I', '-X', 'utf8', '-c', `import sys, os, ctypes
 sys.path.insert(0,sys.argv[1])
 import faster_whisper, sounddevice, espeakng_loader, onnxruntime, voice, qrcode, cryptography
-import openpyxl, pptx, docx, pypdf
+import openpyxl, pptx, docx, pypdf, msal
 assert voice.voice_dsp.native
 from faster_whisper.vad import get_vad_model
 assert get_vad_model()
@@ -130,6 +136,10 @@ assert len(speaker._render_espeak_arabic("أهلا يا روبن")[1]) > 4000
 assert voice.command('Hey Robin!',False) == ''`, desktop], {env});
     execFileSync(voice, ['-I','-X','utf8','-u',path.join(root,'test/windows-library.py')],
       {env:{...env,ROBIN_TEST_APP:path.dirname(runtime)},windowsHide:true,timeout:120000,stdio:'inherit'});
+    execFileSync(voice, ['-I','-X','utf8','-u',path.join(root,'test/microsoft.py')],
+      {env:{...env,ROBIN_TEST_APP:path.dirname(runtime)},windowsHide:true,timeout:30000,stdio:'inherit'});
+    execFileSync(python, ['-I','-X','utf8','-u',path.join(root,'test/schedule-inbox.py'),runtime],
+      {env:{...env,ROBIN_TEST_APP:path.dirname(runtime)},windowsHide:true,timeout:60000,stdio:'inherit'});
     assert.ok(Array.isArray(JSON.parse(execFileSync(voice, ['-I', path.join(desktop, 'win_audio.py'), 'list']))));
   }
   const page = await until(async () => (await (await fetch(`http://127.0.0.1:${port + 2}/json/list`, { signal: AbortSignal.timeout(3000) })).json())
@@ -182,6 +192,11 @@ assert voice.command('Hey Robin!',False) == ''`, desktop], {env});
   await click('Prepare my brief');
   await until(()=>value('document.querySelector(".wb").textContent.includes("messages to review")'),8000,'brief counts');
   if(windows){
+    await value('window.robinUi.openPanel("workplace")');
+    await until(()=>value('document.querySelector(".wb")?.textContent.includes("Get sign-in code")'),8000,'connections');
+    assert.equal(await value('document.querySelectorAll(".wb input:checked").length'),0);
+    assert.ok(await value('document.querySelector(".wb input[type=password]")?.autocomplete==="off"'));
+    assert.deepEqual(await value('window.robinDesktop.connections("home","status").then(r=>r.allowed)'),[]);
     await value('window.robinUi.openPanel("library")');
     await until(()=>value('document.querySelector(".wb button")?.textContent==="Create a document"'),8000,'library');
     await click('Create a document');

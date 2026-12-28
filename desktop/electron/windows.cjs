@@ -95,13 +95,13 @@ async function prepare(data, profile, stage) {
       fs.writeFileSync(voiceReady, '');
     });
   }
-  const docsReady = path.join(data, 'voice-313/documents-win-1');
+  const docsReady = path.join(data, 'voice-313/documents-win-2');
   if (fs.existsSync(voiceReady) && !fs.existsSync(docsReady)) {
     await optional('Installing private document and spreadsheet tools…', async () => {
       await run(uv, ['pip', 'install', '--python', voicePython(data),
         'python-docx==1.2.0', 'python-pptx==1.0.2', 'openpyxl==3.1.5', 'defusedxml==0.7.1',
-        'lxml==6.2.1', 'pypdf==7.4.2', 'Pillow==13.0.0'], opts);
-      await run(voicePython(data), [...isolated, '-c', 'import docx,pptx,openpyxl,defusedxml,pypdf,PIL'], opts);
+        'lxml==6.2.1', 'pypdf==7.4.2', 'Pillow==13.0.0', 'msal==1.40.0'], opts);
+      await run(voicePython(data), [...isolated, '-c', 'import docx,pptx,openpyxl,defusedxml,pypdf,PIL,msal'], opts);
       fs.writeFileSync(docsReady, '');
     });
   }

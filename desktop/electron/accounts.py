@@ -9,6 +9,9 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import private_store
+
 os.umask(0o077)
 for key in ("GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
     os.environ.pop(key, None)
@@ -33,9 +36,19 @@ services = {
 
 
 def save(path, creds):
-    temp = path.with_suffix(".tmp")
-    temp.write_text(creds.to_json())
-    temp.replace(path)
+    private_store.write(path, creds.to_json())
+
+
+def read_grant(path):
+    from google.oauth2.credentials import Credentials
+    path = Path(path)
+    raw = path.read_text(encoding='utf8')
+    info = json.loads(private_store.unpack(raw, path.name))
+    credentials = Credentials.from_authorized_user_info(info)
+    if sys.platform == 'win32' and not raw.startswith(private_store.MARKER):
+        if path.is_file() and path.read_text(encoding='utf8') == raw:
+            private_store.write(path, raw)
+    return credentials
 
 
 def request_body(description, params):
@@ -87,12 +100,17 @@ def desktop_config(client):
     if not client:
         return None
     try:
-        config=json.loads(Path(client).read_text()).get('installed',{})
+        source = Path(client)
+        raw = source.read_text(encoding='utf8')
+        owned = source == root.parent/'google_client_secret.json'
+        config=json.loads(private_store.unpack(raw, source.name) if owned else raw).get('installed',{})
         if (config.get('auth_uri')=='https://accounts.google.com/o/oauth2/auth'
                 and config.get('token_uri')=='https://oauth2.googleapis.com/token'
                 and config.get('client_id') and config.get('client_secret')
                 and any(url in ('http://localhost','http://localhost/','http://127.0.0.1','http://127.0.0.1/')
                         for url in config.get('redirect_uris',[]))):
+            if owned and sys.platform == 'win32' and not raw.startswith(private_store.MARKER):
+                private_store.write(source, raw)
             return {k:config[k] for k in ('auth_uri','token_uri','client_id','client_secret','redirect_uris')}
     except (ValueError, OSError, TypeError, AttributeError):
         pass
@@ -164,24 +182,20 @@ def connect(client, selected):
         (root/'inbox-since').write_text(str(int(time.time())))
     if Path(client)!=root.parent/'google_client_secret.json':
         private=root.parent/'google_client_secret.json'
-        temp=private.with_suffix('.tmp')
-        temp.write_text(json.dumps({'installed':config}))
-        temp.chmod(0o600)
-        temp.replace(private)
+        private_store.write(private, json.dumps({'installed':config}))
     save(target,creds)
     return {'message':'Connected to '+', '.join(selected)}
 
 
 def excel_preview(key,gid,page):
     """An Excel file that was uploaded to Drive and is only displayed by Google Sheets."""
-    from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
     path=grant('drive')
     if not path.exists():
         return {'error':'This is an Excel file on Google Drive. Connect Google Drive in Robin to open it.'}
     sys.path.insert(0,str(Path(__file__).parent))
     import excel
-    files=build('drive','v3',credentials=Credentials.from_authorized_user_file(path),static_discovery=True).files()
+    files=build('drive','v3',credentials=read_grant(path),static_discovery=True).files()
     info=files.get(fileId=key,fields='name,mimeType,size',supportsAllDrives=True).execute()
     if info.get('mimeType')!=excel.TYPE:
         return {'error':'Robin can preview Google Sheets and .xlsx files. This file is another type; open it in Brave.'}
@@ -199,7 +213,6 @@ def excel_preview(key,gid,page):
 
 
 def sheet_preview(data):
-    from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
     key=data.get('key','')
     gid=data.get('gid')
@@ -210,7 +223,7 @@ def sheet_preview(data):
     if not path.exists():
         return {'error':'Connect Google Sheets in Robin before opening this file.'}
     try:
-        creds=Credentials.from_authorized_user_file(path)
+        creds=read_grant(path)
         token=creds.token
         api=build('sheets','v4',credentials=creds,static_discovery=True).spreadsheets()
         book=api.get(spreadsheetId=key,fields='properties(title),sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))').execute()
@@ -252,13 +265,12 @@ def sheet_preview(data):
 
 def notification_feed(service, since=0, now=None, today=False):
     from datetime import datetime, timedelta, timezone
-    from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
     dedicated = service == 'gmail' and grant('gmail_alerts').exists()
     path = grant('gmail_alerts' if dedicated else service)
     if not path.exists():
         return {'disconnected':True}
-    creds = Credentials.from_authorized_user_file(path)
+    creds = read_grant(path)
     client = build(service, services[service][0], credentials=creds, static_discovery=True)
     now = now or datetime.now().astimezone()
     def pages(method, **args):
@@ -369,9 +381,8 @@ def mail(data, client=None):
     if not path.exists():
         return {'error':'Connect Gmail in Robin first.'}
     if client is None:
-        from google.oauth2.credentials import Credentials
         from googleapiclient.discovery import build
-        client=build('gmail','v1',credentials=Credentials.from_authorized_user_file(path),static_discovery=True)
+        client=build('gmail','v1',credentials=read_grant(path),static_discovery=True)
     messages=client.users().messages()
     action=data['action']
     def headers(item):
@@ -447,11 +458,10 @@ def run(data):
         path=grant('drive')
         if not path.exists():
             return {'error':'Connect Google Drive in Robin first.'}
-        from google.oauth2.credentials import Credentials
         from googleapiclient.discovery import build
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import backup
-        creds=Credentials.from_authorized_user_file(path)
+        creds=read_grant(path)
         result=backup.run(build('drive','v3',credentials=creds,static_discovery=True).files(),
                           data['data'],os.environ['ROBIN_AGENT_HOME'])
         save(path,creds)
@@ -515,9 +525,8 @@ def run(data):
     if service=='gmail_alerts':
         if action!='poll' or not path.exists():
             raise ValueError()
-        from google.oauth2.credentials import Credentials
         from googleapiclient.discovery import build
-        creds=Credentials.from_authorized_user_file(path)
+        creds=read_grant(path)
         started=int(time.time())
         marker=cursor.read_text()
         messages=poll_inbox(build('gmail','v1',credentials=creds,static_discovery=True),int(marker))
@@ -527,9 +536,8 @@ def run(data):
         return {'messages':messages}
     if action != "google" or not path.exists():
         return {"error": "Open the GOOGLE button in Robin and connect this service first."}
-    from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
-    creds = Credentials.from_authorized_user_file(path)
+    creds = read_grant(path)
     resource = build(service, version, credentials=creds, static_discovery=True)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import google_easy
@@ -537,7 +545,7 @@ def run(data):
     method = method.removeprefix(service + ".") if method.removeprefix(service + ".") in google_easy.COMMANDS.get(service, ()) else method
     if method in google_easy.COMMANDS.get(service, ()):
         result = google_easy.run(service, method, params, resource, lambda: build(
-            'sheets', 'v4', credentials=Credentials.from_authorized_user_file(grant('sheets')), static_discovery=True))
+            'sheets', 'v4', credentials=read_grant(grant('sheets')), static_discovery=True))
         save(path, creds)
         text = json.dumps(result, ensure_ascii=False)
         return result if len(text) <= 10000 or method in ('fromSheet', 'likedMusic') else {'result': text[:10000], 'truncated': True}
