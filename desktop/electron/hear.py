@@ -10,7 +10,7 @@ root = Path(os.environ.get('ROBIN_DATA', '.')) / 'models' / 'desktop'
 sounds, out = json.loads(sys.stdin.readline()), []
 sys.path.insert(0, str(Path(__file__).parent))
 import hearing_model  # noqa: E402
-name = next((n for n in ('turbo', 'small', 'base') if (root / n / 'model.bin').exists()), None)
+name = next((n for n in ('turbo', 'small', 'small.en', 'base', 'base.en') if (root / n / 'model.bin').exists()), None)
 if not name:
     print(json.dumps([{'error': 'the hearing model is missing'}] * len(sounds)))
     sys.exit()

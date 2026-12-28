@@ -1,6 +1,8 @@
 """Install the native model programs privately, without npm or cmd.exe shims."""
 import base64
 import hashlib
+import os
+import time
 from pathlib import Path
 import shutil
 import sys
@@ -29,8 +31,22 @@ def install(name, root):
         return
     with tempfile.TemporaryDirectory(dir=root) as temp:
         archive = Path(temp) / "package.tgz"
-        with urllib.request.urlopen("https://registry.npmjs.org/" + url, timeout=120) as source, archive.open("wb") as output:
-            shutil.copyfileobj(source, output)
+        cache = os.environ.get("ROBIN_PACKAGE_CACHE")
+        cached = Path(cache) / (name + ".tgz") if cache else None
+        if cached and cached.is_file():
+            archive = cached
+        else:
+            for attempt in range(3):
+                try:
+                    with urllib.request.urlopen("https://registry.npmjs.org/" + url, timeout=240) as source, archive.open("wb") as output:
+                        shutil.copyfileobj(source, output)
+                        if source.headers.get("Content-Length") and int(source.headers["Content-Length"]) != output.tell():
+                            raise OSError("Incomplete package")
+                    break
+                except OSError:
+                    if attempt == 2:
+                        raise
+                    time.sleep(2**attempt)
         with archive.open("rb") as source:
             if hashlib.file_digest(source, "sha512").digest() != base64.b64decode(checksum):
                 raise ValueError(f"Invalid download for {name}")

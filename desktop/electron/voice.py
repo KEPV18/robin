@@ -18,6 +18,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dictionary import Dictionary  # noqa: E402
 from voiceprint import Voiceprint  # noqa: E402
 import hearing_model  # noqa: E402
+import local_models  # noqa: E402
+import voice_dsp  # noqa: E402
+
+BRITISH = ('robin', 'bf_isabella', 'bf_emma', 'bf_alice', 'bf_lily')
 terms = Dictionary(Path(os.environ.get('ROBIN_DATA', '.')) / 'dictionary.json')
 
 
@@ -43,12 +47,32 @@ def download(url, dest):
 
 def setup():
     emit('speech-model')
+    if sys.platform == 'win32':
+        return hearing_model.load(local_models.ensure(root.parent, 'base'), 4, False)
     from faster_whisper import WhisperModel
     folder = root / 'base'
     folder.mkdir(parents=True, exist_ok=True)
     for filename in ('config.json', 'model.bin', 'tokenizer.json', 'vocabulary.txt'):
         download('https://huggingface.co/Systran/faster-whisper-base/resolve/main/' + filename, folder / filename)
     return WhisperModel(str(folder), device='cpu', compute_type='int8', cpu_threads=4)
+
+
+def recognisers(language, quality, card=True):
+    if sys.platform == 'win32' and language == 'en':
+        emit('speech-model')
+        for name in (('small.en', 'base.en') if quality == 'accurate' else ('base.en',)):
+            try:
+                folder = local_models.ensure(root.parent, name)
+                model = hearing_model.load(folder, 6 if name == 'small.en' else 4, card)
+                # Keep just one recogniser resident even for wake and follow-up.
+                return model, model, name
+            except (RuntimeError, OSError, ValueError):
+                if name == 'base.en' and not (root / 'base/model.bin').exists():
+                    raise
+        emit('speech-fallback')
+    wake = english_model(None, card) if (root/'base.en/model.bin').is_file() else None
+    main = multilingual_model(None, card) or setup()
+    return main, wake or main, 'base.en' if wake else 'base'
 
 
 COMMON_PHRASES=("I'm listening.", "Good morning, Boss!", "صباح النور يا ريس!", "I'm good, Boss.", "How are you?", "Hey, Boss!",
@@ -160,13 +184,34 @@ class Speaker:
             raise RuntimeError('phonemes')
         self.synth.espeak_TextToPhonemes.restype = c.c_char_p
         folder = root.parent / 'kokoro'
-        folder.mkdir(exist_ok=True)
-        for name in ['kokoro-v1.0.onnx', 'voices-v1.0.bin']:
-            download('https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/' + name,folder/name)
+        folder.mkdir(parents=True, exist_ok=True)
+        model = folder / 'kokoro-v1.0.onnx'
+        if sys.platform == 'win32':
+            # Reuse a verified full model after an upgrade. New installs use the smaller int8 build.
+            full = local_models.FILES['kokoro-full/kokoro-v1.0.onnx']
+            if local_models.matches(model, full):
+                local_models.fetch(folder/'voices-v1.0.bin', local_models.FILES['kokoro/voices-v1.0.bin'])
+            else:
+                local_models.ensure(root.parent, 'kokoro')
+                model = folder / 'kokoro-v1.0.int8.onnx'
+        else:
+            for name in ['kokoro-v1.0.onnx', 'voices-v1.0.bin']:
+                download('https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/' + name, folder/name)
         opt = ort.SessionOptions()
         opt.intra_op_num_threads = 4
-        self.model = ort.InferenceSession(str(folder / 'kokoro-v1.0.onnx'), opt, providers=['CPUExecutionProvider'])
-        self.style = np.load(folder / 'voices-v1.0.bin')['bf_emma']
+        opt.add_session_config_entry('session.intra_op.allow_spinning', '0')
+        self.model = ort.InferenceSession(str(model), opt, providers=['CPUExecutionProvider'])
+        with np.load(folder / 'voices-v1.0.bin', allow_pickle=False) as voices:
+            self.styles = {k: voices[k] for k in BRITISH[1:] if k in voices}
+        self.styles['robin'] = .58*self.styles['bf_isabella'] + .42*self.styles['bf_emma']
+        self.configure(os.environ.get('ROBIN_ENGLISH_VOICE', 'robin'), os.environ.get('ROBIN_SPEECH_RATE', '1.02'))
+
+    def configure(self, voice, rate):
+        with self.render_lock:
+            self.name = voice if voice in self.styles else 'robin'
+            self.style = self.styles[self.name]
+            self.speed = max(.85, min(1.2, float(rate)))
+            self.cache.clear()
 
     def render(self, line):
         with self.render_lock:
@@ -289,7 +334,7 @@ class Speaker:
     def _render_english(self, line):
         import ctypes as c
         import numpy as np
-        if self.synth.espeak_SetVoiceByName(b'en'):
+        if self.synth.espeak_SetVoiceByName(b'English (Great Britain)') and self.synth.espeak_SetVoiceByName(b'en'):
             raise RuntimeError('English voice missing')
         ptr = c.c_char_p(line.encode())
         phones = []
@@ -317,7 +362,7 @@ class Speaker:
         if not ids:
             return 24000,b''
         audio = self.model.run(None, {'tokens':np.array([[0,*ids,0]],dtype='int64'),
-                                     'style':self.style[len(ids)], 'speed':np.array([1.0],dtype='f')})[0]
+                                     'style':self.style[len(ids)], 'speed':np.array([self.speed],dtype='f')})[0]
         return 24000, (np.clip(audio,-1,1)*32767).astype('<i2').tobytes()
 
 
@@ -326,6 +371,10 @@ def subtract_echo(samples, reference):
     import numpy as np
     if reference is None or len(reference)<len(samples):
         return samples
+    if voice_dsp.native:
+        result = voice_dsp.subtract(samples, reference)
+        if result is not None:
+            return result
     length=len(samples)
     n=1<<(len(reference)+length-1).bit_length()
     corr=np.fft.irfft(np.fft.rfft(reference,n)*np.fft.rfft(samples[::-1],n),n)[length-1:len(reference)]
@@ -590,6 +639,10 @@ def command(text, armed):
 def clean_utterance(audio):
     """Apply gain only to admitted speech. Keep room noise out of the trigger."""
     import numpy as np
+    if voice_dsp.native:
+        result = voice_dsp.clean(audio)
+        if result is not None:
+            return result
     samples=audio.astype('f',copy=True)
     samples-=np.mean(samples)
     # Roll off desk rumble below the speech band. Preserve consonants.
@@ -1021,11 +1074,9 @@ class CleanMic:
 
 def run():
     global phone_on
-    language=os.environ.get('ROBIN_HEARING','auto')
-    # The light English model only waits for the wake phrase; the strong one hears the request.
-    english=english_model(None) if (root/'base.en/model.bin').is_file() else None
-    whisper=multilingual_model(None) or setup()
-    english=english or whisper
+    language=os.environ.get('ROBIN_HEARING','en' if sys.platform == 'win32' else 'auto')
+    quality=os.environ.get('ROBIN_HEARING_QUALITY', 'fast')
+    whisper,english,model_name=recognisers(language, quality)
     testing=recording=False
     wake_level=0.
     refused,refused_at=None,-1e9
@@ -1090,7 +1141,7 @@ def run():
 
     def status():
         emit('muted' if mic.muted else ('listening' if armed else 'ready'), speaker=bool(speaker),
-             followUp=follow_up, conversation=conversation, englishModel='base.en' if english is not whisper else 'base',testing=testing)
+             followUp=follow_up, conversation=conversation, englishModel=model_name,testing=testing)
 
     emit('voiceprint',**owner.status())
     if not mic.muted:
@@ -1140,6 +1191,9 @@ def run():
                             armed=follow_up=True
                             segment=Segment(True)
                             status()
+                    if speaker and cmd.get('englishVoice') and (
+                            speaker.name != cmd['englishVoice'] or speaker.speed != cmd.get('speechRate', 1.02)):
+                        speaker.configure(cmd['englishVoice'], cmd.get('speechRate', 1.02))
                     if speaker and cmd.get('arabicVoice'):
                         speaker.arabic.name=cmd['arabicVoice']
                         if speaker.arabic.name=='off':
@@ -1436,8 +1490,7 @@ def run():
                     # The graphics card went away or is full. Go on without it, and hear this sentence again.
                     if not hearing_model.on_card(whisper) and not hearing_model.on_card(english):
                         raise
-                    whisper=multilingual_model(whisper,False)
-                    english=english_model(whisper,False)
+                    whisper,english,model_name=recognisers(options['language'], quality, False)
                     prompt,unclear=understand(whisper,english,heard,armed,options)
                 if not armed and prompt is None and score is not None and len(heard)<48000:
                     owner.note(score,len(heard)/16000,'no-wake-phrase')

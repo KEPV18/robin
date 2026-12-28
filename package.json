@@ -1,6 +1,6 @@
 {
   "name": "robin",
-  "version": "1.0.0",
+  "version": "2.0.0-beta.1",
   "private": true,
   "description": "ROBIN \u2014 local agent console: a voice-capable assistant that runs on your own machine",
   "type": "module",

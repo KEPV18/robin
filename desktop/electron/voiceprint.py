@@ -7,6 +7,8 @@ Copyright 2026 XD Inc., Apache License 2.0. See NOTICE.
 import json
 import os
 import time
+import sys
+import private_store
 from functools import lru_cache
 from pathlib import Path
 
@@ -93,7 +95,8 @@ class Voiceprint:
     def load(self):
         import numpy as np
         try:
-            data = json.loads(self.store.read_text())
+            raw = self.store.read_text(encoding='utf8')
+            data = json.loads(private_store.unpack(raw, self.store.name))
             vector = np.array(data['voiceprint'], 'f')
             if vector.shape != (192,) or not np.isfinite(vector).all() or not vector.any():
                 raise ValueError('voiceprint')
@@ -103,16 +106,21 @@ class Voiceprint:
             self.learned = unit(more) if more.shape == (192,) and np.isfinite(more).all() and more.any() else None
             extra = [np.array(v, 'f') for v in data.get('confirmed') or []]
             self.more = [unit(v) for v in extra if v.shape == (192,) and np.isfinite(v).all() and v.any()][-MORE:]
-        except (OSError, ValueError, KeyError, TypeError):
+            if sys.platform == 'win32' and not raw.startswith(private_store.MARKER):
+                self.save()
+        except FileNotFoundError:
+            if self.store.exists():
+                raise
             self.print, self.learned, self.more, self.on = None, None, [], False
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            # A broken enrolled profile must never turn owner protection off.
+            raise RuntimeError('Could not verify the stored voiceprint.') from exc
 
     def save(self):
-        temp = self.store.with_suffix('.tmp')
-        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f:
-            json.dump({'on': self.on, 'level': self.level, 'voiceprint': [round(float(v), 6) for v in self.print],
+        text = json.dumps({'on': self.on, 'level': self.level, 'voiceprint': [round(float(v), 6) for v in self.print],
                        **({} if self.learned is None else {'learned': [round(float(v), 6) for v in self.learned]}),
-                       **({'confirmed': [[round(float(v), 6) for v in p] for p in self.more]} if self.more else {})}, f)
-        temp.replace(self.store)
+                       **({'confirmed': [[round(float(v), 6) for v in p] for p in self.more]} if self.more else {})})
+        private_store.write(self.store, text)
 
     def forget(self):
         self.store.unlink(missing_ok=True)

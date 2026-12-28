@@ -66,7 +66,9 @@ const tabs = new Map();
 const searches = new Map();
 const clips=new Map();
 const ARABIC_VOICES=windows?['off','eSpeak NG']:['off','Yasmin','Yara','Hadeer','Mariam','Sarah','Rana','Hanan'];
-let speechOptions = {language:'en',coach:false,output:true,sensitivity:'near',arabicVoice:'off'};
+const BRITISH_VOICES=['robin','bf_isabella','bf_emma','bf_alice','bf_lily'];
+let speechOptions = {language:'en',coach:false,output:true,sensitivity:'near',arabicVoice:'off',
+  englishVoice:'robin',speechRate:1.02,quality:'fast'};
 let githubLogin;
 let freeRobin;
 let win, worker, socket, active = 0, last = 0, serial = 0, voice = {state:'off'};
@@ -157,7 +159,7 @@ const phone=new Phone({
       if(was){win.showInactive();if(was==='small')win.minimize();}
     }
     // The phone brings its own microphone. Afterwards the laptop's is as the owner left it.
-    if(first){mutedBefore=micMuted;if(micMuted&&!windows)muteMic(false);}
+    if(first){mutedBefore=micMuted;if(micMuted&&!windows)muteMic(false,false);}
     if(!on&&mutedBefore){mutedBefore=false;if(!micMuted&&(windows||win.isVisible()))muteMic(true);}
     if(first||!on){
       if(!windows)void phoneSound.set(on);
@@ -188,7 +190,8 @@ function send(channel, value) {
 }
 // Every launch starts listening. Turning the mic off lasts for this session only.
 fs.rmSync(path.join(data,'mic-off'),{force:true});
-let micMuted=false,voiceFalls=[];
+const mutePath=path.join(data,'microphone-off');
+let micMuted=fs.existsSync(mutePath),voiceFalls=[];
 function state(d) { voice = {...d,muted:micMuted}; send('voice', voice); dive?.voice?.(voice); music.duck(['listening','transcribing','speaking'].includes(d.state)); }
 function stopVoice() {
   const child = worker;
@@ -198,8 +201,14 @@ function stopVoice() {
 }
 const MIC_OFF=/^(?:(?:من فضلك|لو سمحت[يى]?|يا روبن|روبن|robin|please)[\s،,]*)*(?:(?:ا?قفل[يى]?|إقفل[يى]?|اغلق[يى]?|أغلق[يى]?|اطف[يى]|طف[يى])\s+(?:ال)?(?:مايك|ميك|مايكروفون|ميكروفون)|(?:turn off|close|mute|shut off)\s+(?:the |your )?(?:mic|mike|microphone)|turn (?:the |your )?(?:mic|microphone) off)(?:[\s،,]*(?:من فضلك|لو سمحت[يى]?|يا روبن|دلوقت[يى]|بقى|please|robin))*[\s.!؟?،]*$/i;
 const QUIET=/^(?:(?:يا روبن|روبن|robin|خلاص|بس|طيب|عرفنا|فهمنا|فهمت|كفاي[ةه]|please)[\s،,]*)*(?:ا?سكت[يى]?|إسكت[يى]?|اسكتو|كفاي[ةه] كلام|بطل[يى]? كلام|stop talking|be quiet|shut up|silence)(?:[\s،,]*(?:يا روبن|روبن|خلاص|بقى|شوي[ةه]|robin|please))*[\s.!؟?،]*$/i;
-function muteMic(muted){
+function muteMic(muted,persist=true){
   micMuted=muted;
+  if(persist){
+    try{
+      if(muted)fs.writeFileSync(mutePath,'',{mode:0o600});
+      else fs.rmSync(mutePath,{force:true});
+    }catch{send('notice','Could not save your microphone preference for next time.');}
+  }
   if(worker){
     worker.stdin.write(JSON.stringify({muted,source:microphone})+'\n');
     if(voice.state==='speaking')state(voice);
@@ -214,7 +223,8 @@ function startVoice() {
   const args = windows ? [...winTools.isolated,path.join(__dirname,'voice.py')] : [path.join(__dirname,'voice.sh')];
   const child = worker = spawn(command,args,{
     windowsHide:true, detached:!windows, env:{...process.env, ROBIN_DATA:data, ROBIN_MIC_SOURCE:microphone, ROBIN_MIC_MUTED:micMuted?'1':'0', ROBIN_ARABIC_VOICE:speechOptions.arabicVoice,
-      ROBIN_HEARING:speechOptions.language, ROBIN_PRESENT:win.isVisible()?'1':'0'}, stdio:['pipe','pipe','ignore']
+      ROBIN_HEARING:speechOptions.language, ROBIN_HEARING_QUALITY:speechOptions.quality,
+      ROBIN_ENGLISH_VOICE:speechOptions.englishVoice, ROBIN_SPEECH_RATE:String(speechOptions.speechRate), ROBIN_PRESENT:win.isVisible()?'1':'0'}, stdio:['pipe','pipe','ignore']
   });
   child.stdin.on('error',()=>{});
   child.stdin.write(JSON.stringify(speechOptions)+'\n');
@@ -1535,8 +1545,7 @@ async function start(){
     permissions.clear();
     win.setSkipTaskbar(true);
     win.hide();
-    // A closed Robin always waits for “Hey Robin”. The microphone button counts only while the window is open.
-    if(micMuted)muteMic(false);
+    // An explicit mute survives hiding, closing the window and restarting.
   });
   ipc('quit',()=>{app.quit();});
   wc.on('did-start-navigation',(_event,_url,inPlace,mainFrame)=>{
@@ -1629,9 +1638,17 @@ async function start(){
   });
   ipc('audio',cmd=>{
     if(cmd?.language) {
+      const prior=speechOptions;
       speechOptions = {language:['auto','ar','en'].includes(cmd.language)?cmd.language:'auto',coach:!!cmd.coach,output:cmd.output!==false,interruptions:cmd.interruptions===true,continuous:cmd.continuous===true,meter:true,sensitivity:['near','quiet','strict'].includes(cmd.sensitivity)?cmd.sensitivity:speechOptions.sensitivity,
+        quality:['fast','accurate'].includes(cmd.quality)?cmd.quality:prior.quality,
+        englishVoice:BRITISH_VOICES.includes(cmd.englishVoice)?cmd.englishVoice:prior.englishVoice,
+        speechRate:Number.isFinite(cmd.speechRate)?Math.min(1.2,Math.max(.85,cmd.speechRate)):prior.speechRate,
         arabicVoice:ARABIC_VOICES.includes(cmd.arabicVoice)?cmd.arabicVoice:speechOptions.arabicVoice};
-      worker?.stdin.write(JSON.stringify(speechOptions)+'\n');
+      if(worker && windows && ((prior.language==='en')!==(speechOptions.language==='en') ||
+          (speechOptions.language==='en' && prior.quality!==speechOptions.quality))){
+        stopVoice();
+        startVoice();
+      }else worker?.stdin.write(JSON.stringify(speechOptions)+'\n');
       return voice;
     }
     if(cmd?.voiceprint&&typeof cmd.voiceprint==='object'){

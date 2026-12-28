@@ -338,10 +338,16 @@
   // Robin answers in the language of the latest request. Recognition detects it unless fixed here.
   // Windows speech runs locally on the CPU in both languages.
   const onWindows = /^Win/i.test(globalThis.navigator?.platform);
-  let sameLanguage = (localStorage.getItem('robin.replies') ?? (onWindows?'same':'en'))==='same';
+  let sameLanguage = localStorage.getItem('robin.replies')==='same';
   const arabicVoiceNow = () => sameLanguage?arabicVoice:'off';
   let english = true;
-  let hearing = ['auto','en','ar'].find(v=>v===localStorage.getItem('robin.hearing.v2')) || (onWindows?'auto':'en');
+  let hearing = ['auto','en','ar'].find(v=>v===localStorage.getItem('robin.hearing.v2')) || 'en';
+  const britishVoices={robin:'Robin',bf_isabella:'Isabella',bf_emma:'Emma',bf_alice:'Alice',bf_lily:'Lily'};
+  const britishNames=Object.keys(britishVoices);
+  let englishVoice=britishNames.find(k=>k===localStorage.getItem('robin.uk'))||'robin';
+  const rates=[.9,1,1.02,1.1,1.2];
+  let speechRate=rates.find(n=>n===Number(localStorage.getItem('robin.rate')))||1.02;
+  let quality=localStorage.getItem('robin.quality')==='accurate'?'accurate':'fast';
   let output = localStorage.getItem('robin.speech') !== 'off';
   const ARABIC_VOICES=onWindows?['eSpeak NG']:['Yasmin','Yara','Hadeer','Mariam','Sarah','Rana','Hanan'];
   let arabicVoice=ARABIC_VOICES.find(v=>v===localStorage.getItem('robin.arabicVoice'))||ARABIC_VOICES[0];
@@ -373,6 +379,7 @@
     window.robinCompanion?.voice(d.state);
     if(['listening','transcribing','speaking','failed'].includes(d.state))window.robinIntro?.stop();
     if(d.englishModel)speechModel=d.englishModel;
+    if(d.state==='speech-fallback')note('English recognition is using the available local model.');
     if(typeof d.muted==='boolean')micMuted=d.muted;
     else if(['ready','listening'].includes(d.state))micMuted=false;
     else if(['muted','off'].includes(d.state))micMuted=true;
@@ -485,10 +492,34 @@
     });
     button('Turn microphone off',()=>desktop.audio('off'));
     if(desktop.quit)button('Quit Robin completely',()=>desktop.quit());
-    panelContent().append(el('p','Closing the window keeps Robin waiting for “Hey Robin”, also when the microphone was off. Quit stops that too.'));
+    panelContent().append(el('p','Closing the window keeps “Hey Robin” active only if the microphone is on. Mute is remembered after restart.'));
     panelContent().append(el('p','MIC OFF stops capture only. Voice replies controls the speaker separately.'));
     button('Listen now',listen);
-    button('Test speaker',()=>desktop.audio({say:'Hi, I am Robin. How can I help?'}));
+    section('BRITISH ENGLISH · ON THIS DEVICE');
+    const applyVoice=async preview=>{
+      localStorage.setItem('robin.uk',englishVoice);
+      localStorage.setItem('robin.rate',String(speechRate));
+      localStorage.setItem('robin.quality',quality);
+      await desktop.audio({language:coach?'en':hearing,coach,output,sensitivity,interruptions,continuous,
+        englishVoice,speechRate,quality,arabicVoice:arabicVoiceNow()});
+      if(preview)await desktop.audio({say:'Hi, I’m Robin. Shall we take a look at your day?'});
+      refreshPanel();
+    };
+    button('Voice · '+britishVoices[englishVoice],()=>{
+      englishVoice=britishNames[(britishNames.indexOf(englishVoice)+1)%britishNames.length];
+      return applyVoice(false);
+    });
+    button('Pace · '+Math.round(100*speechRate)+'%',()=>{
+      speechRate=rates[(rates.indexOf(speechRate)+1)%rates.length];
+      return applyVoice(false);
+    });
+    button('Test speaker',()=>applyVoice(true));
+    if(onWindows&&(coach||hearing==='en')){
+      button(quality==='fast'?'Recognition · Fast (base.en)':'Recognition · Detailed (small.en)',()=>{
+        quality=quality==='fast'?'accurate':'fast'; return applyVoice(false);
+      });
+      panelContent().append(el('p','Detailed downloads 486 MB once. Switching restarts the listener. Speech stays on this PC.'));
+    }
     button('Reply language · '+(sameLanguage?'SAME AS MINE':'ENGLISH'),()=>{
       sameLanguage=!sameLanguage;
       localStorage.setItem('robin.replies',sameLanguage?'same':'en');
@@ -2994,7 +3025,7 @@
         if(message) setTranscript(message);
         if(!current && !pending) desktopReply(message,true);
       });
-      desktop.audio({language:coach?'en':hearing,coach,output,sensitivity,interruptions,continuous,arabicVoice:arabicVoiceNow()}).then(()=>desktop.audio('init')).then(audioUpdate);
+      desktop.audio({language:coach?'en':hearing,coach,output,sensitivity,interruptions,continuous,englishVoice,speechRate,quality,arabicVoice:arabicVoiceNow()}).then(()=>desktop.audio('init')).then(audioUpdate);
       const gateway=async()=>{
         const d=await fetch('/api/agent').then(r=>r.json()).catch(()=>({}));
         gatewayUp=!!d.up&&!d.demo;

@@ -30,7 +30,8 @@ async function prepare(data, profile, stage) {
   const local = path.join(data, 'runtime');
   fs.mkdirSync(local, { recursive: true });
   const env = { ...process.env, UV_PYTHON_INSTALL_DIR: path.join(local, 'python'),
-    UV_PROJECT_ENVIRONMENT: path.join(local, 'venv'), UV_NO_PROGRESS: '1' };
+    UV_PROJECT_ENVIRONMENT: path.join(local, 'venv'), UV_NO_PROGRESS: '1',
+    UV_HTTP_TIMEOUT: process.env.UV_HTTP_TIMEOUT || '600', UV_HTTP_RETRIES: '4', UV_CONCURRENT_DOWNLOADS: '6' };
   const opts = { env, windowsHide: true, cwd: local, maxBuffer: 4 * 1024 * 1024 };
   const engine = path.join(runtime, 'engine');
   const marker = path.join(local, 'engine-ready');
@@ -65,13 +66,32 @@ async function prepare(data, profile, stage) {
         run(enginePython(data), [...isolated, path.join(root, 'windows/models.py'), name, local], opts));
     }
   }
-  const voiceReady = path.join(data, 'voice-313/ready-win-2');
+  const voiceReady = path.join(data, 'voice-313/ready-win-3');
+  const checkVoice = (...args) => run(voicePython(data),
+    [...isolated, path.join(root, 'windows/check_voice.py'), ...args], { ...opts, timeout: 40000 });
+  if (fs.existsSync(voiceReady)) {
+    try { await checkVoice(); }
+    catch { fs.rmSync(voiceReady, { force: true }); }
+  }
   if (!fs.existsSync(voiceReady) || !fs.existsSync(voicePython(data))) {
     await optional('Installing local speech recognition and audio…', async () => {
       await run(uv, ['venv', '--allow-existing', '--managed-python', '--python', '3.13', path.dirname(voiceReady)], opts);
-      await run(uv, ['pip', 'install', '--python', voicePython(data), 'faster-whisper==1.2.1', 'numpy<3',
+      await run(uv, ['pip', 'install', '--python', voicePython(data), 'faster-whisper==1.2.1', 'numpy==2.5.5',
+        'onnxruntime==1.22.1', 'msvc-runtime==14.51.36231', 'ctranslate2==4.9.5', 'tokenizers==0.23.3',
         'espeakng-loader==0.2.4', 'sounddevice==0.5.6', 'cryptography==51.0.1', 'qrcode==8.3.1'], opts);
+      await checkVoice('--bootstrap');
+      await checkVoice();
       fs.writeFileSync(voiceReady, '');
+    });
+  }
+  const docsReady = path.join(data, 'voice-313/documents-win-1');
+  if (fs.existsSync(voiceReady) && !fs.existsSync(docsReady)) {
+    await optional('Installing private document and spreadsheet tools…', async () => {
+      await run(uv, ['pip', 'install', '--python', voicePython(data),
+        'python-docx==1.2.0', 'python-pptx==1.0.2', 'openpyxl==3.1.5', 'defusedxml==0.7.1',
+        'lxml==6.2.1', 'pypdf==7.4.2', 'Pillow==13.0.0'], opts);
+      await run(voicePython(data), [...isolated, '-c', 'import docx,pptx,openpyxl,defusedxml,pypdf,PIL'], opts);
+      fs.writeFileSync(docsReady, '');
     });
   }
 }
@@ -92,7 +112,9 @@ function trayMenu(reveal) {
 async function launch(data, profile, start) {
   const { BrowserWindow, app, dialog } = require('electron');
   let progress;
+  const background = process.argv.includes('--robin-background');
   const stage = async text => {
+    if (background) return;
     if (!progress) {
       progress = new BrowserWindow({ width: 510, height: 355, resizable: false, autoHideMenuBar: true,
         icon: path.join(root, 'desktop/robin.png'), backgroundColor: '#10141d',
@@ -113,7 +135,7 @@ async function launch(data, profile, start) {
   } catch (error) {
     const log = path.join(data, 'setup.log');
     fs.appendFileSync(log, String(error.stack || error) + '\n');
-    dialog.showErrorBox('Robin Agent', 'Robin could not start. Check your connection and restart Robin.\n\n' + error.message.slice(0, 350) + '\n\n' + log);
+    if (!background) dialog.showErrorBox('Robin Agent', 'Robin could not start. Check your connection and restart Robin.\n\n' + error.message.slice(0, 350) + '\n\n' + log);
     app.quit();
   }
 }

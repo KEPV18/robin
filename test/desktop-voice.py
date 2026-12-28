@@ -13,9 +13,15 @@ from unittest.mock import patch, MagicMock
 import atexit, shutil, tempfile
 shared = Path(os.environ['ROBIN_DATA'])
 os.environ['ROBIN_DATA'] = tempfile.mkdtemp()
-for item in shared.iterdir():
-    if item.name not in ('voiceprint.json', 'dictionary.json'):
-        (Path(os.environ['ROBIN_DATA']) / item.name).symlink_to(item)
+if sys.platform == 'win32':
+    # voice.root already points to the shared models. Do not require Developer Mode.
+    os.environ['ROBIN_HEARING'] = 'auto'
+    os.environ['ROBIN_HEARING_DEVICE'] = 'cpu'
+    os.environ['ROBIN_ARABIC_VOICE'] = 'eSpeak NG'
+else:
+    for item in shared.iterdir():
+        if item.name not in ('voiceprint.json', 'dictionary.json'):
+            (Path(os.environ['ROBIN_DATA']) / item.name).symlink_to(item)
 atexit.register(shutil.rmtree, os.environ['ROBIN_DATA'], True)
 voice.terms.file = Path(os.environ['ROBIN_DATA']) / 'dictionary.json'
 
@@ -137,7 +143,7 @@ def exercise(interrupt,protected=False,echo=False,unverified=None):
             events.append('interrupted')
     with patch.object(voice,'setup',return_value=model),patch.object(voice,'Speaker',return_value=speaker), \
          patch.object(voice,'emit',side_effect=record),patch.object(voice.subprocess,'Popen',return_value=mic), \
-         patch.object(voice.queue,'SimpleQueue',return_value=inbox),patch.object(voice.threading,'Thread'), \
+         patch.object(voice.queue,'SimpleQueue',return_value=inbox),patch.object(voice,'threading',MagicMock(wraps=voice.threading,Thread=MagicMock())), \
          patch.object(voice,'Playback',Player), \
          patch.object(voice.Voiceprint,'own',lambda self,heard,vad:(None,unverified) if unverified is not None else (heard,1.)):
         try:
@@ -202,6 +208,14 @@ def verify_mute(start_muted):
     input_device=MagicMock()
     input_device.stdout.read.return_value=bytes(5120)
     capture=voice.Capture()
+    original_read=capture.read
+    reads=0
+    def read_frame():
+        nonlocal reads
+        reads+=1
+        assert reads<100, (events, len(players))
+        return original_read()
+    capture.read=read_frame
     capture.muted=start_muted
     class Player:
         error=None
@@ -225,7 +239,7 @@ def verify_mute(start_muted):
          patch.object(voice,'Speaker',return_value=speaker),patch.object(voice,'Playback',Player), \
          patch.object(voice,'capture_source',lambda chosen:chosen), \
          patch.object(voice.subprocess,'Popen',return_value=input_device) as spawn, \
-         patch.object(voice,'emit',side_effect=record),patch.object(voice.threading,'Thread'), \
+         patch.object(voice,'emit',side_effect=record),patch.object(voice,'threading',MagicMock(wraps=voice.threading,Thread=MagicMock())), \
          patch.object(voice.queue,'SimpleQueue',return_value=commands):
         try:
             voice.run()
@@ -269,7 +283,7 @@ def recognition_test():
             raise Finish()
     with patch.object(voice,'Capture',return_value=capture),patch.object(voice,'setup',return_value=model), \
          patch.object(voice,'english_model',return_value=eng),patch.object(voice,'Speaker',return_value=speaker), \
-         patch.object(voice,'emit',side_effect=record),patch.object(voice.threading,'Thread'), \
+         patch.object(voice,'emit',side_effect=record),patch.object(voice,'threading',MagicMock(wraps=voice.threading,Thread=MagicMock())), \
          patch.object(voice.queue,'SimpleQueue',return_value=commands):
         try:voice.run()
         except Finish:pass
@@ -321,7 +335,7 @@ def continuous_fixture(quiet,expected):
         if state=='command':heard.append(fields['text'])
     with patch.object(voice,'Capture',return_value=capture),patch.object(voice,'setup',return_value=model), \
          patch.object(voice,'english_model',return_value=model),patch.object(voice,'Speaker',return_value=speaker), \
-         patch.object(voice,'emit',side_effect=record),patch.object(voice.threading,'Thread'), \
+         patch.object(voice,'emit',side_effect=record),patch.object(voice,'threading',MagicMock(wraps=voice.threading,Thread=MagicMock())), \
          patch.object(voice.queue,'SimpleQueue',return_value=commands):
         try:voice.run()
         except Finish:pass
@@ -341,7 +355,7 @@ def window_fixture(start,expected,then=None):
          patch.object(voice,'multilingual_model',return_value=model), \
          patch.object(voice,'english_model',return_value=model),patch.object(voice,'Speaker',return_value=speaker), \
          patch.object(voice,'emit',side_effect=lambda state,**f:heard.append(f['text']) if state=='command' else None), \
-         patch.object(voice.threading,'Thread'),patch.object(voice.queue,'SimpleQueue',return_value=commands), \
+         patch.object(voice,'threading',MagicMock(wraps=voice.threading,Thread=MagicMock())),patch.object(voice.queue,'SimpleQueue',return_value=commands), \
          patch.dict('os.environ',{'ROBIN_PRESENT':start}):
         try:voice.run()
         except Finish:pass
@@ -394,7 +408,7 @@ def sheet_followup():
     with patch.object(voice,'Capture',return_value=capture),patch.object(voice,'setup',return_value=model), \
          patch.object(voice,'english_model',return_value=model),patch.object(voice,'Speaker',return_value=speaker), \
          patch.object(voice,'Playback',return_value=player),patch.object(voice,'emit',side_effect=record), \
-         patch.object(voice.threading,'Thread'),patch.object(voice.queue,'SimpleQueue',return_value=commands):
+         patch.object(voice,'threading',MagicMock(wraps=voice.threading,Thread=MagicMock())),patch.object(voice.queue,'SimpleQueue',return_value=commands):
         try:voice.run()
         except Finish:pass
     assert len(heard)==1 and 'open google' in heard[0]['text'].lower() and heard[0]['pcm']
@@ -456,7 +470,7 @@ def hear(store,script,orders=()):
     with patch.object(voice,'Capture',return_value=capture),patch.object(voice,'setup',return_value=model), \
          patch.object(voice,'multilingual_model',return_value=model),patch.object(voice,'english_model',return_value=model), \
          patch.object(voice,'Speaker',return_value=speaker),patch.object(voice,'emit',side_effect=lambda state,**f:events.append((state,f))), \
-         patch.object(voice.threading,'Thread'),patch.object(voice.queue,'SimpleQueue',return_value=inbox), \
+         patch.object(voice,'threading',MagicMock(wraps=voice.threading,Thread=MagicMock())),patch.object(voice.queue,'SimpleQueue',return_value=inbox), \
          patch.dict('os.environ',{'ROBIN_PRESENT':'1','ROBIN_DATA':store}):
         try:voice.run()
         except Finish:pass
@@ -466,12 +480,18 @@ LINES=['Robin, this is my voice. Open my task sheet and check which rows are sti
        'Please read the new messages from the team, then tell me what needs an answer today.',
        'At nine in the morning, remind me to call the office and send the weekly report.']
 store=tempfile.mkdtemp()
+atexit.register(shutil.rmtree, store, True)
 record={'voiceprint':{'record':True}}
 events=hear(store,[record,[('bm_george',LINES[0])],record,[('bm_george','Yes.')],record,[('bm_george',LINES[1])],record,[('bm_george',LINES[2])]])
 reports=[f for state,f in events if state=='voiceprint']
 assert not said(events),said(events)
 assert any(f.get('reason')=='short' for f in reports) and reports[-1].get('done') and reports[-1]['on'] and reports[-1]['clips']==0,reports
-assert os.stat(Path(store)/'voiceprint.json').st_mode&0o777==0o600 and os.listdir(store)==['voiceprint.json']
+assert os.listdir(store)==['voiceprint.json']
+if sys.platform=='win32':
+    protected=(Path(store)/'voiceprint.json').read_text()
+    assert protected.startswith('ROBIN-DPAPI-1:') and 'voiceprint' not in protected
+else:
+    assert os.stat(Path(store)/'voiceprint.json').st_mode&0o777==0o600
 tv='The storm is expected to reach the coast by Friday evening, officials said on Tuesday.'
 events=hear(store,[[('am_onyx',tv)],[('af_heart','Open the garage door.')],[('bm_george','What is the status of my tasks?')]])
 assert len(said(events))==1 and 'status' in said(events)[0].lower(),events

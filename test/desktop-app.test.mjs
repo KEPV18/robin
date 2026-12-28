@@ -75,13 +75,14 @@ test('the desktop app starts hidden, loads every script and answers locally', { 
     args.push('--disable-gpu', '--robin-background');
   }
   const app = spawn(electron, args, { cwd: root, stdio: ['ignore', 'ignore', 'pipe'], env, detached: !windows });
-  t.after(() => {
+  t.after(async () => {
     if (!windows) { try { process.kill(-app.pid, 'SIGKILL'); } catch {} return; }
     if (app.exitCode === null) {
       try { execFileSync('taskkill.exe', ['/F', '/T', '/PID', String(app.pid)]); } catch {}
     }
     if (!t.passed && fs.existsSync(path.join(home, 'setup.log')))
       console.log(fs.readFileSync(path.join(home, 'setup.log'), 'utf8').slice(-3000));
+    await fsp.rm(home, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 });
   });
   let log = '';
   app.stderr.on('data', (part) => { log = (log + part).slice(-4000); });
@@ -111,7 +112,11 @@ assert "terms" in json.loads(robin_workspace.handle({"action":"dictionary","meth
     const desktop = path.join(path.dirname(windows), 'resources/app/desktop/electron');
     execFileSync(voice, ['-I', '-X', 'utf8', '-c', `import sys, os, ctypes
 sys.path.insert(0,sys.argv[1])
-import faster_whisper, sounddevice, espeakng_loader, onnxruntime, voice
+import faster_whisper, sounddevice, espeakng_loader, onnxruntime, voice, qrcode, cryptography
+import openpyxl, pptx, docx, pypdf
+assert voice.voice_dsp.native
+from faster_whisper.vad import get_vad_model
+assert get_vad_model()
 synth = ctypes.CDLL(espeakng_loader.get_library_path())
 speaker = voice.Speaker.__new__(voice.Speaker)
 speaker.synth = synth

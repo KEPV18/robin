@@ -46,11 +46,30 @@ def rust_notices(native, runtime):
             print(package["name"], package["version"], file=notices)
             folder = Path(package["manifest_path"]).parent
             for file in sorted(folder.iterdir()):
-                if file.name.lower() in ("license-mit", "license-unicode"):
+                if file.name.lower() in ("license", "license-mit", "license-apache", "license-unicode", "copying", "license.md", "license.txt"):
                     print(file.read_text(encoding="utf-8"), file=notices)
 
 
-def build(out):
+# A previously distributed engine can also be used for offline or slow connections.
+STOCK = "32403a2f050e0b6c3575dbf16f428d9a20f687f7d4b2e5957bb06a6328e64f69"
+
+
+def unpack_engine(stock, dest):
+    with stock.open("rb") as src:
+        if hashlib.file_digest(src, "sha256").hexdigest() != STOCK:
+            raise RuntimeError("Expected the verified Windows beta.2 distribution")
+    prefix = "Robin/resources/app/runtime/engine/"
+    with ZipFile(stock) as archive:
+        for name in archive.namelist():
+            if name.startswith(prefix) and not name.endswith("/"):
+                target = dest / name[len(prefix):]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.read(name))
+    if hashlib.sha256((dest / "uv.lock").read_bytes()).hexdigest() != "d62b333e2f7dd30426cfe25f4d03edb3b9bca63253a48c00e68926c188af7494":
+        raise RuntimeError("Unexpected engine lockfile")
+
+
+def build(out, stock=None):
     native = ROOT / "windows/native"
     target = "x86_64-pc-windows-msvc"
     subprocess.run(["cargo", "build", "--locked", "--release", "--target", target,
@@ -58,10 +77,10 @@ def build(out):
     cache = out / "cache"
     cache.mkdir(parents=True, exist_ok=True)
     repo = cache / "engine"
-    if not repo.exists():
+    if not stock and not repo.exists():
         subprocess.run(["git", "clone", "--no-checkout", "--depth=1", "-b", "v1.0.4",
                         "https://github.com/NousResearch/hermes-agent.git", repo], check=True)
-    if subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip() != ENGINE:
+    if not stock and subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip() != ENGINE:
         raise RuntimeError("Unexpected engine revision")
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         robin = Path(tmp) / "Robin"
@@ -73,22 +92,26 @@ def build(out):
         runtime = app / "runtime"
         runtime.mkdir(parents=True)
         shutil.copyfile(native / "target" / target / "release/robin-access.exe", runtime / "robin-access.exe")
+        shutil.copyfile(native / "target" / target / "release/robin_audio.dll", runtime / "robin_audio.dll")
         rust_notices(native, runtime)
         with fetch(cache / "uv.whl", UV) as uv:
             for name in uv.namelist():
                 if name.endswith(("/uv.exe", "/LICENSE-MIT", "/LICENSE-APACHE")):
                     (runtime / Path(name).name).write_bytes(uv.read(name))
 
-        archive = Path(tmp) / "engine.zip"
-        subprocess.run(["git", "-C", repo, "archive", "--format=zip", "-o", archive, ENGINE,
-                        "--", *ENGINE_FILES], check=True)
-        with ZipFile(archive) as engine:
-            engine.extractall(runtime / "engine")
+        if stock:
+            unpack_engine(stock, runtime / "engine")
+        else:
+            archive = Path(tmp) / "engine.zip"
+            subprocess.run(["git", "-C", repo, "archive", "--format=zip", "-o", archive, ENGINE,
+                            "--", *ENGINE_FILES], check=True)
+            with ZipFile(archive) as engine:
+                engine.extractall(runtime / "engine")
         shutil.copyfile(ROOT / "tools/runtime-entry.py", runtime / "entry.py")
         # Only ship tracked application files. Never include local profiles, tokens, models or node_modules.
         paths = ["LICENSE", "NOTICE", "server.mjs", "SOUL.md", "lib", "public", "tools/init-profile.mjs",
                  "desktop/robin.png", "desktop/electron", "desktop/robin_workspace", "desktop/providers",
-                 "windows/models.py", "windows/setup.html"]
+                 "windows/models.py", "windows/check_voice.py", "windows/setup.html"]
         tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *paths], cwd=ROOT)
         for name in tracked.decode().split("\0"):
             if name and not name.endswith((".sh", "package-lock.json")):
@@ -107,4 +130,6 @@ def build(out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
-    print(build(parser.parse_args().out.resolve()))
+    parser.add_argument("--engine-from", type=Path, help="Reuse the engine in the official Windows beta.2 ZIP")
+    args = parser.parse_args()
+    print(build(args.out.resolve(), args.engine_from))
