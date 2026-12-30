@@ -50,7 +50,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 5. **server.mjs** يضع المهمة في طابور: محادثات مختلفة تعمل بالتوازي (`MAX_PARALLEL = 5`)، وطلبات المحادثة الواحدة بالترتيب (lanes).
 6. **runRobinJob**:
    - يقرأ `SOUL.md` من الملف الشخصي (الشخصية والقواعد).
-   - `buildContext`: ذاكرة محلية (`memory.json`) + آخر المهام + «دليل» الأدوات التي نجحت في نفس المحادثة + فهرس المهارات.
+   - `buildContext`: ذاكرة محلية (`memory.json`) + ملاحظات العقل المشترك اللي تناسب الطلب (`lib/brain.mjs`، لو `~/.config/shared-brain.json` موجود) + آخر المهام + «دليل» الأدوات التي نجحت في نفس المحادثة + فهرس المهارات.
    - لو المزوّد Codex والمهمة لمساعد وكبيرة (`needsPlan`) → Codex يكتب خطة كلامية فقط (`team.plan`، كل أدواته مقفولة، 25 ث حد أقصى)، وتُلصق بالطلب (`withPlan`). المساعد نفسه يعمل على Claude Sonnet (`WORKER`).
    - `startRun` → المحرّك.
 7. **المحرّك (Robin Agent)** يدير حلقة النموذج والأدوات. hooks من `robin_workspace`:
@@ -96,6 +96,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 | `lib/limits.mjs` | قراءة حدود الخطط |
 | `lib/send-request.mjs` | هل المالك نفسه طلب الإرسال؟ (يسمح بالإرسال بدون سؤال ثانٍ) |
 | `lib/memory.mjs` | `memory.json`: حقائق + سجل المهام |
+| `lib/brain.mjs`، `tools/brain.mjs`، `desktop/addons/brain` | العقل المشترك: ملاحظات Obsidian يقراها ويكتب فيها Robin وأي برنامج تاني (MCP أو التيرمنال)؛ `tools/setup-brain.sh` بيركّبه |
 | `lib/skills.mjs` | مهارات Markdown |
 | `lib/voice.mjs` | Whisper/Kokoro لنسخة المتصفح القديمة |
 | `lib/metrics.mjs` | حساسات الجهاز (CPU/GPU/حرارة) |

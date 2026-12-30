@@ -169,6 +169,18 @@ codex login           # sign in to ChatGPT from the terminal instead
 
 The server listens on `127.0.0.1:17170` only. The app also runs as the user service `app-robin@autostart.service`, which restarts it after a crash; after a restart Robin starts hidden, waiting for "Hey Robin".
 
+### One brain for all your programs
+
+Robin's memory can live in an [Obsidian](https://obsidian.md) vault as plain Markdown notes, and other programs can read and write the same notes:
+
+```bash
+tools/setup-brain.sh "$HOME/Documents/Obsidian Vault/Brain"   # then restart Robin
+brain search coffee                                           # the same notes from the terminal
+claude mcp add --scope user shared-brain -- node "$PWD/tools/brain.mjs" mcp --by Claude   # any MCP client
+```
+
+Whatever a program reads there goes to the model it uses, so passwords and keys are refused, and private names do not belong in it.
+
 Your data stays in `~/.local/share/robin` (`ROBIN_DATA`); the agent profile, with the model choice and Robin's personality (`SOUL.md`), is in `~/.local/share/robin/agent` (`ROBIN_AGENT_HOME`).
 
 ## How it is built

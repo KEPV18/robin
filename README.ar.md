@@ -130,6 +130,8 @@ robin-agent status    # المحرّك شغال؟
 
 `robin` اسم مختصر لأمر `robin-agent`، والمثبّت بيسيبه في حاله لو برنامج تاني واخده.
 
+عشان ذاكرة Robin تبقى ملاحظات في Obsidian، وبرامجك التانية تقرا وتكتب في نفس العقل: `tools/setup-brain.sh "$HOME/Documents/Obsidian Vault/Brain"`، وبعدها شغّل Robin من جديد. أي برنامج بيدعم MCP ينضم بـ`node tools/brain.mjs mcp --by اسمه`.
+
 السيرفر بيسمع على `127.0.0.1:17170` بس. والتطبيق بيشتغل كمان كخدمة `app-robin@autostart.service` بترجّعه لو وقع، وبعد الرجوع بيبدأ مخفي ومستني "Hey Robin".
 
 بياناتك في `~/.local/share/robin` (`ROBIN_DATA`)، وملف الوكيل — فيه اختيار النموذج وشخصية Robin (`SOUL.md`) — في `~/.local/share/robin/agent` (`ROBIN_AGENT_HOME`).

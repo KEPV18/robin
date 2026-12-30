@@ -441,6 +441,9 @@ def guard(tool_name="", args=None, tool_call_id="", turn_id="", api_request_id="
     conversation.set(str(session_id or ""))
     if tool_name == "memory" and (turns.get(turn_id) or {}).get("here_only"):
         return {"action": "block", "message": KEEP_HERE}
+    if tool_name == "robin_workspace" and isinstance(args, dict) and args.get("action") == "brain" and str(args.get("method") or "").lower() in ("save", "fix") \
+            and (turns.get(turn_id) or {}).get("here_only"):
+        return {"action": "block", "message": KEEP_HERE}
     if tool_name == "robin_workspace" and isinstance(args, dict) and args.get("action") == "power" and str(args.get("method") or "").lower() == "off" \
             and not (turns.get(turn_id) or {}).get("power"):
         return {"action": "block", "message": "Only the owner's own words can turn the computer off, and they did not ask for it here. Ask them first."}

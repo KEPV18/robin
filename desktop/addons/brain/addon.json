@@ -1,0 +1,5 @@
+{
+  "name": "brain",
+  "actions": ["brain"],
+  "texts": [{ "file": "brain.txt" }]
+}
