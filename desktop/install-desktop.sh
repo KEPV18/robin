@@ -3,7 +3,9 @@ set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DATA="${ROBIN_DATA:-$HOME/.local/share/robin}"
 PROFILE="${ROBIN_AGENT_HOME:-$DATA/agent}"
-BIN="$HOME/.local/bin/robin"
+# The launcher has a name of its own, so that another program called "robin" cannot take its place.
+BIN="$HOME/.local/bin/robin-agent"
+SHORT="$HOME/.local/bin/robin"
 ICON="$HOME/.local/share/icons/robin.png"
 DESKTOP="$HOME/.local/share/applications/robin.desktop"
 
@@ -97,8 +99,16 @@ if command -v firefox >/dev/null 2>&1; then
 fi
 xdg-open "$url" || show_failure "Open $url in your browser."
 LAUNCHER
-} > "$BIN"
-chmod 755 "$BIN"
+} > "$BIN.new"
+chmod 755 "$BIN.new"
+mv -f "$BIN.new" "$BIN"
+# `robin` is the short name for it, but only when it is free or was ours: it may belong to another program.
+if [[ ! -e "$SHORT" && ! -L "$SHORT" ]] || [[ "$SHORT" -ef "$BIN" ]] ||
+   { [[ -f "$SHORT" && ! -L "$SHORT" ]] && grep -q '^ROBIN_DEFAULT_PROFILE=' "$SHORT"; }; then
+  ln -sfn robin-agent "$SHORT"
+else
+  echo "The command robin belongs to another program here. Use robin-agent." >&2
+fi
 cp "$APP_DIR/desktop/robin.png" "$ICON"
 chmod 644 "$ICON"
 cat > "$DESKTOP" <<ENTRY
@@ -120,10 +130,11 @@ desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || printf '%s' "$HOME/Desktop")"
 shortcut="$desktop_dir/robin.desktop"
 if [[ -L "$shortcut" && "$shortcut" -ef "$DESKTOP" ]]; then
   chmod 755 "$DESKTOP"
-elif [[ -f "$shortcut" && ! -L "$shortcut" ]] && grep -Fqx "Exec=\"$BIN\"" "$shortcut"; then
+elif [[ -f "$shortcut" && ! -L "$shortcut" ]] && grep -Fqx -e "Exec=\"$BIN\"" -e "Exec=\"$SHORT\"" "$shortcut"; then
   updated_shortcut="$(mktemp "$DESKTOP.XXXXXX")"
   while IFS= read -r line; do
     if [[ "$line" == Icon=* ]]; then line="Icon=$ICON"; fi
+    if [[ "$line" == "Exec=\"$SHORT\"" ]]; then line="Exec=\"$BIN\""; fi
     printf '%s\n' "$line"
   done < "$shortcut" > "$updated_shortcut"
   cat "$updated_shortcut" > "$shortcut"
@@ -133,8 +144,12 @@ if command -v update-desktop-database >/dev/null; then
   update-desktop-database "$HOME/.local/share/applications"
 fi
 
+autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
+# An entry from before the launcher had its own name.
+if [[ -f "$autostart/robin.desktop" ]]; then
+  sed -i "s#^Exec=\"$SHORT\"#Exec=\"$BIN\"#" "$autostart/robin.desktop"
+fi
 if [[ "${ROBIN_AUTOSTART:-0}" == 1 ]]; then
-  autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
   mkdir -p "$autostart"
   cat > "$autostart/robin.desktop" <<ENTRY
 [Desktop Entry]

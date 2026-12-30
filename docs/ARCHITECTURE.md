@@ -10,7 +10,7 @@ Robin تطبيق سطح مكتب لمساعد صوتي (Electron). كل شيء �
 
 ```
 systemd (app-robin@autostart.service, Restart=on-failure)
-  └─ ~/.local/bin/robin               ← المُشغِّل: يفتح السيرفر إن لم يكن يعمل ثم يفتح النافذة
+  └─ ~/.local/bin/robin-agent         ← المُشغِّل: يفتح السيرفر إن لم يكن يعمل ثم يفتح النافذة
        ├─ node server.mjs              ← سيرفر محلي 127.0.0.1:17170  (الواجهة + طابور المهام + SSE)
        │    └─ Robin Agent "gateway run"  ← المحرّك (العقل)  127.0.0.1:8643
        │         ├─ plugins/model-providers/{claude-cli,codex-cli,opencode-cli,instinct}
@@ -197,7 +197,7 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 
 ```bash
 curl -s http://127.0.0.1:17170/api/jobs        # لازم تكون فاضية قبل أي restart
-systemctl --user restart app-robin@autostart.service && robin   # يبدأ مخفياً، robin يفتح النافذة
+systemctl --user restart app-robin@autostart.service && robin-agent   # يبدأ مخفياً، robin-agent يفتح النافذة
 ROBIN_DATA=$(mktemp -d) ROBIN_AGENT_HOME=$(mktemp -d) node --test test/*.test.mjs
 tools/deploy-live.sh --apply --restart       # نقل كود المحرّك للنسخة الحية بأمان
 python3 -I ~/.local/share/robin/audit/report.py  # مراجعة السجل من آخر نقطة

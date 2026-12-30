@@ -161,9 +161,11 @@ The first time the window opens, **Set up Robin** walks you through four steps, 
 | NVIDIA GPU | optional; makes hearing about ten times faster |
 
 ```bash
-robin status          # is the agent gateway up?
+robin-agent status    # is the agent gateway up?
 codex login           # sign in to ChatGPT from the terminal instead
 ```
+
+`robin` is a short name for `robin-agent`; the installer leaves it alone when another program already owns it.
 
 The server listens on `127.0.0.1:17170` only. The app also runs as the user service `app-robin@autostart.service`, which restarts it after a crash; after a restart Robin starts hidden, waiting for "Hey Robin".
 
