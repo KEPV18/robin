@@ -803,6 +803,10 @@ const repeating=require('./repeat.cjs').repeats({file:path.join(data,'repeat-mes
     wechatQueue=mine.catch(()=>{});
     return mine;
   }});
+// All that Robin does by the clock; the panel "Automatic tasks" shows and changes it.
+const plans=require('./schedule.cjs').schedule({file:path.join(data,'schedule.json'),jobsFile:path.join(profile,'cron/jobs.json'),messages:repeating,
+  engine:request=>once(enginePython(),['-I',path.join(__dirname,'jobs.py')],{...request,home:profile,engine:path.join(path.dirname(enginePython()),'../../engine')},60000)
+    .then(r=>r||{error:'The engine did not answer.'})});
 const names=require('./whatsapp-names.cjs').namesJob({file:path.join(data,'whatsapp-names.json'),saveOne:person=>turn(()=>whatsapp.saveName(person)),
   finished:r=>{
     const people=n=>n===1?'1 person':n+' people',good=r.saved+r.alreadySaved+r.renamed.length;
@@ -828,7 +832,7 @@ async function saveNames(req){
 const tv=require('./tv.cjs').television({data});
 let announceWork=()=>{};
 // What an add-on of this computer may use. Addresses and names of the owner's own sites live with the add-on, never here.
-const addons=require('./addons.cjs').addons({data,host:{data,home:app.getPath('home'),ask:(info,client)=>permissions.ask(info,client),
+const addons=require('./addons.cjs').addons({data,host:{data,auto:(about,run)=>plans.add(about,run),home:app.getPath('home'),ask:(info,client)=>permissions.ask(info,client),
   google:(method,params,client)=>tool({action:'google',target:'sheets',method,params:JSON.stringify(params)},client),
   request:(url,options)=>session.fromPartition('persist:sites').fetch(url,options),
   // One value from the storage of a site that the owner is signed in to, read by an unseen page of that address.
@@ -1688,7 +1692,11 @@ async function start(){
   announce=warn;
   announceWork=(id,title,text)=>alerts.work(id,title,text);
   addons.start();
-  setInterval(()=>repeating.tick().catch(error=>console.error('[Robin Agent] repeated message: '+error.message)),60000).unref();
+  setInterval(()=>{
+    repeating.tick().catch(error=>console.error('[Robin Agent] repeated message: '+error.message));
+    plans.tick().catch(error=>console.error('[Robin Agent] schedule: '+error.message));
+  },60000).unref();
+  ipc('schedule',req=>req?plans.act(req):plans.list());
   // Hearing runs on the graphics card only with the charger, so it starts again when that changes. Never in the middle of a sentence.
   const {powerMonitor}=require('electron');
   let moving=null;
@@ -1725,8 +1733,12 @@ async function start(){
     return result;
   }).finally(()=>{backingUp=null;});
   const backupDue=()=>{try{return Date.now()/1000-JSON.parse(fs.readFileSync(path.join(data,'backup-state.json'),'utf8')).at>86400;}catch{return true;}};
-  setTimeout(()=>{if(backupDue())void backupNow();},300000).unref();
-  setInterval(()=>{if(backupDue())void backupNow();},3600000).unref();
+  plans.add({id:'phone',title:'Tell my phone when long work ends',about:'A note on your phone over KDE Connect, free and only on your own network. It rings as well when you ask for it: "call me when you finish". Run now tries the ringing.',
+    minutes:5,least:1,event:'after long work',label:'Only work that took longer than … minutes'},async()=>{
+    const r=await (await fetch(new URL('/api/phone',home),{method:'POST',signal:AbortSignal.timeout(40000)})).json();
+    if(r.error)warn('Phone',r.error,'connection');
+  });
+  plans.add({id:'backup',title:'Backup to your Drive',about:'Once a day, what Robin has learned. Keys and sign-ins never go.',minutes:60,first:5,fixed:true},forced=>forced||backupDue()?backupNow():null);
   ipc('backup',()=>backupNow());
   let queue=Promise.resolve();
   function serialize(operation){
@@ -1827,7 +1839,7 @@ async function start(){
   workspace();
   await win.loadURL(home);
   if(windows)require('./windows.cjs').trayMenu(reveal);
-  if(!windows){void phoneSound.clear();phone.start();}
+  if(!windows){void phoneSound.clear();phone.start();phone.follows();}
   void alerts.poll();
   const timer=setInterval(()=>void alerts.poll(),15000);
   win.once('closed',()=>clearInterval(timer));

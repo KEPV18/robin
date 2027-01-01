@@ -936,13 +936,7 @@
       button('Google account settings',()=>openPanel('security'));
     }
     section(info.online?'SCHEDULER ONLINE':'SCHEDULER · CHECK CONNECTION');
-    askRow('Remind me tomorrow at 9 AM to…');
-    if(!info.jobs.length) panelContent().append(el('p','No scheduled tasks.'));
-    for(const job of info.jobs){
-      const time=job.next?new Date(job.next).toLocaleString():job.status;
-      panelContent().append(el('div',job.title+' · '+(job.enabled?time:'Paused'),'result'));
-      button(job.enabled?'Pause':'Resume',()=>runPrompt('Please '+(job.enabled?'pause':'resume')+' my scheduled job with exact ID '+job.id+'. Verify its new state.'));
-    }
+    button('Automatic tasks · '+info.jobs.length,()=>openPanel('repeats'));
     function card(item){
       const box=el('details',null,item.read?'result':'result unread');
       box.addEventListener('toggle',async()=>{
@@ -2297,6 +2291,7 @@
     if(key==='settings' && desktop){lastPanel=key;return settingsPanel();}
     if(key==='setup' && desktop){lastPanel=key;return setupPanel(epoch);}
     if(key==='activity' && desktop){lastPanel=key;return activityPanel(epoch);}
+    if(key==='repeats' && desktop){lastPanel=key;return window.robinSchedule.panel({root:panelContent(),desktop,note,askRow,current:()=>epoch===historyEpoch});}
     if(key==='usage' && desktop?.tokenUsage){lastPanel=key;return usagePanel(epoch);}
     if(key==='sessions' && desktop){lastPanel=key;return conversations(epoch);}
     lastPanel = key;
@@ -2371,6 +2366,22 @@
             if (r?.ok) refreshPanel(); else note('Could not forget it.');
           };
           row.append(drop);
+          panelContent().append(row);
+        }
+      } catch {}
+      // Ways of working that Robin wrote down after asking, or after being corrected. The owner can read each one and take it back.
+      section('SKILLS ROBIN LEARNED');
+      try {
+        const d = await fetch('/api/skills/learned').then((r) => r.json());
+        if (!d.skills?.length) panelContent().append(el('p', 'None yet. When something keeps coming back, or you correct him, Robin writes down how you want it.'));
+        for (const s of d.skills || []) {
+          const row = el('details', null, 'result'), body = el('p', s.text), drop = el('button', 'Forget');
+          body.style.whiteSpace = 'pre-wrap'; body.dir = 'auto';
+          row.append(el('summary', s.name), el('small', s.about), body, drop);
+          drop.onclick = async () => {
+            const r = await fetch('/api/skills/learned?name=' + encodeURIComponent(s.name), { method: 'DELETE' }).catch(() => null);
+            if (r?.ok) refreshPanel(); else note('Could not forget it.');
+          };
           panelContent().append(row);
         }
       } catch {}
@@ -2888,6 +2899,8 @@
         quick.hidden=false;
         quick.onclick=()=>{if(!pending && !deskPermission)openPanel('quick');};
         desktop.quick(quick.onclick);
+        const repeats=$('repeatsButton');
+        if(repeats&&desktop.schedule){repeats.hidden=false;repeats.onclick=()=>{if(!pending && !deskPermission)openPanel('repeats');};}
         setInterval(checkTimers,1000);
       }
       const settings=$('settingsButton');

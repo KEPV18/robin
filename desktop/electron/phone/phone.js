@@ -267,7 +267,8 @@ $('mini').onclick=e=>{if(e.target.closest('span'))press('musicPlay');else go('mu
 // ---- control
 $('rows').append(...[
   ['voice','mic','Voice and microphone','Your voice and spoken replies'],['models','model','Model','Which one answers, and its limits'],
-  ['security','lock','Accounts and permissions','Google, GitHub and what needs you'],['activity','bell','Notifications','Messages and scheduled tasks'],
+  ['security','lock','Accounts and permissions','Google, GitHub and what needs you'],['activity','bell','Notifications','Messages and finished tasks'],
+  ['repeats','past','Automatic tasks','What runs by itself, and when'],
   ['sessions','past','Chats','Open, rename, pin or delete'],['quick','clock','To do and timers','Tasks of your own and countdowns'],
   ['memory','brain','Memory','What Robin remembers about you'],['usage','chart','Token usage','What each conversation used'],['capabilities','info','What Robin can do','Abilities and limits']
 ].map(([name,icon,title,about])=>{

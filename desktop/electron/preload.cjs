@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('robinDesktop',{
   level:fn=>{on('level',fn);},
   hide:()=>ipc.invoke('hide'),
   activity:read=>ipc.invoke('activity',read),
+  schedule:req=>ipc.invoke('schedule',req),
   morning:()=>ipc.invoke('morning'),
   backup:()=>ipc.invoke('backup'),
   watch:(update,permission)=>{on('activity',update);on('permissionState',permission);},

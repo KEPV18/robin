@@ -31,6 +31,9 @@ DEFAULT_MODEL = "gpt-6.2-astra"
 DISABLED = ("shell_tool", "unified_exec", "apps", "plugins", "browser_use", "browser_use_external",
             "browser_use_full_cdp_access", "computer_use", "image_generation", "multi_agent", "memories",
             "code_mode_host", "goals", "hooks", "tool_suggest", "view_image", "shell_snapshot", "sleep_tool", "sqlite", "skill_mcp_dependency_install", "in_app_browser")
+# Codex tells the model that its folder is read-only. That is true for its own tools, which are off; the model took it
+# for Robin's tools and refused to write files. The lock stays, only the sentence about it is left out.
+UNSAID = ("include_permissions_instructions", "include_environment_context")
 LIMIT = re.compile(r"out of credits|usage limit|rate limit|quota|too many requests|\b429\b", re.I)
 
 
@@ -196,7 +199,7 @@ class _Server:
     def start(self, model: str, system: str) -> str:
         return self.call("thread/start", {
             "model": model, "cwd": self.cwd, "approvalPolicy": "never", "sandbox": "read-only", "ephemeral": True,
-            "baseInstructions": system, "config": {"model_reasoning_effort": "low"}})["thread"]["id"]
+            "baseInstructions": system, "config": {"model_reasoning_effort": "low", **{name: False for name in UNSAID}}})["thread"]["id"]
 
     def turn(self, thread: str, text: str, deadline: float, closed) -> tuple[str, dict]:
         texts, problem, turn = [], "", None
@@ -342,6 +345,8 @@ class CodexCLIClient(base.OpenCodeCLIClient):
                     "--skip-git-repo-check", "--sandbox", "read-only", "--model", model,
                     "-c", f"model_instructions_file={json.dumps(rules.name)}", "-c", 'approval_policy="never"',
                     "-c", 'web_search="disabled"', "-c", 'model_reasoning_effort="low"', "-c", "project_doc_max_bytes=0"]
+            for name in UNSAID:
+                argv += ["-c", f"{name}=false"]
             for name in DISABLED:
                 argv += ["--disable", name]
             try:

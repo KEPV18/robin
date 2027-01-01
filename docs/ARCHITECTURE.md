@@ -94,6 +94,9 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 | `lib/agent.mjs` | عميل HTTP للمحرّك وترجمة أحداثه |
 | `lib/team.mjs` | الأدوار: `WORKER`، خطة Codex، `askInstinct` |
 | `lib/limits.mjs` | قراءة حدود الخطط |
+| `lib/router.mjs` | شغل الكود يروح لـ Codex طول ما خطته فيها مكان، والباقي على الموديل المعتاد. قاعدة كلمات مش موديل. اختيار المالك بإيده مابيتغيرش |
+| `lib/learning.mjs`، `untaught()` في `habits.mjs` | إمتى Robin يسأل عن طريقة المالك، وإمتى يكتب مهارة في `<agent>/skills/learned` (تكرار ٣ مرات أو تصليح). التعليمة بتتحط جنب الطلب نفسه، لأن الموديل الصغير مابياخدش باله منها فوق |
+| `lib/phone.mjs` | إشعار ورنة على الموبايل بـ KDE Connect |
 | `lib/send-request.mjs` | هل المالك نفسه طلب الإرسال؟ (يسمح بالإرسال بدون سؤال ثانٍ) |
 | `lib/memory.mjs` | `memory.json`: حقائق + سجل المهام |
 | `lib/brain.mjs`، `tools/brain.mjs`، `desktop/addons/brain` | العقل المشترك: ملاحظات Obsidian يقراها ويكتب فيها Robin وأي برنامج تاني (MCP أو التيرمنال)؛ `tools/setup-brain.sh` بيركّبه |
@@ -119,10 +122,12 @@ systemd (app-robin@autostart.service, Restart=on-failure)
 | `mail.cjs`, `accounts.py`, `google_easy.py`, `google_people.py`, `excel.py` | Gmail panel وحسابات Google/GitHub وأوامر Sheets المبسطة |
 | `music.cjs` | YouTube Music في صفحة مخفية + الكلمات المتزامنة |
 | `wechat.py`, `tv.cjs` | WeChat عبر accessibility، تلفزيون Sharp عبر ADB |
+| `schedule.cjs`، `jobs.py`، `public/schedule.js` | شاشة «Automatic tasks»: رسايل متكررة + مهام المحرّك + شغل Robin الثابت. الإيقاف لفترة في `<data>/schedule.json`. الإضافات الخاصة بتسجل شغلها بـ `host.auto()` |
 | `repeat.cjs` | رسائل WeChat بتتبعت لوحدها كل كام يوم بنص ثابت من غير موديل: الشات والنص والميعاد في `<data>/repeat-messages.json`. بتستنى لو في مكالمة، ولو مش أكيد إنها اتبعتت مش بتتبعت تاني |
 | `addons.cjs` | الإضافات الخاصة بصاحب الجهاز: كل فولدر في `<data>/addons` فيه `addon.json` (الأفعال والنصوص اللي بتشرحها للموديل) و`index.cjs`. الكود بتاعها مش في الريبو ده، وRobin شغال عادي من غيرها |
 | `canvas.cjs`, `activity.cjs`, `history.py` | البطاقات، تقارير المهام المجدولة، سجل المحادثات |
 | `heat.cjs`, `limits.cjs`, `external-screen.cjs`, `gaze.py`, `github.cjs` | تنبيه الحرارة، تنبيه الحدود، الفتح على الشاشة الخارجية، تتبع الماوس، دخول GitHub |
+| `../viewer/`، `tools/server.sh` | Robin من غير شاشة (Electron بـ `--ozone-platform=headless`) وشباك المتابعة على اللابتوب: بيستخدم نفس واجهة `phone/` ونفس كود الربط |
 | `phone/` | واجهة الآيفون (remote.cjs سيرفر TLS، phone.html/js/css، mirror.js، audio.cjs) |
 
 ### `desktop/` الباقي

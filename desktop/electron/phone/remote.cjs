@@ -126,7 +126,8 @@ class Phone{
     });
     this.server.on('error',error=>console.error('[Robin Agent] phone:',error.message));
     this.server.on('tlsClientError',(error,socket)=>this.met(socket?.remoteAddress,'no secure connection ('+(error.code||'error')+')'));
-    this.server.on('connection',socket=>this.met(socket.remoteAddress,'reached'));
+    // On a rented server the port may be open to the world: others are cut off before they can say a word.
+    this.server.on('connection',socket=>near(socket.remoteAddress)?this.met(socket.remoteAddress,'reached'):socket.destroy());
     this.server.keepAliveTimeout=30000;
     this.server.listen(PORT,'0.0.0.0');
   }
@@ -136,6 +137,8 @@ class Phone{
     if(line[0]===' '||Date.now()-(this.told?.[line]||0)<60000)return;
     (this.told||={})[line]=Date.now();console.log('[Robin Agent] phone: '+line);
   }
+  // Paired from a terminal (robin-agent pair) while Robin runs.
+  follows(){fs.watchFile(this.pairing.file,{interval:3000},(now,before)=>{if(now.mtimeMs!==before.mtimeMs&&createHash('sha256').update(this.pairing.read()?.token||'').digest().compare(this.token||Buffer.alloc(32))){this.stop();this.start();}}).unref();}
   stop(){this.rest();this.server?.close();this.server?.closeAllConnections();this.server=null;}
   async pair(){this.stop();const saved=this.pairing.create();this.start();return {picture:await picture(this.pairing.link(saved)),watching:false};}
   status(){return {paired:!!this.pairing.read(),watching:this.watching,hosts:hosts(),port:PORT};}

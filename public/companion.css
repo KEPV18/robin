@@ -1103,3 +1103,15 @@ body.free, html:has(body.free) { background: transparent; }
 .free:not(.free-solid) #moreMenu { left: var(--dock-x); top: var(--dock-menu); }
 .free:not(.free-solid):has(#hologram:not([hidden])) :is(.topbar, #quickChips, #commandBar) { display: none; }
 .free:not(.free-solid) #hologram { left: var(--dock-x); right: auto; }
+
+/* ---- Automatic tasks (schedule.js) ---- */
+.auto-task > summary small { display: block; margin: 3px 0 0 14px; color: #a9abb1; font-weight: 400; }
+.auto-task.is-off > summary { color: #a9abb1; }
+.auto-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+.auto-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: #c3c5ca; font-size: 12px; }
+.auto-field[hidden] { display: none; }
+.auto-form > .auto-field:has(textarea), .auto-form > .auto-field:has([type=text]), .auto-form > button { grid-column: 1 / -1; }
+#hologram .auto-field :is(input, textarea, select) { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; color: #eaecf2; background: #1f1f20; border: 1px solid #ced0d640; border-radius: 10px; padding: 9px 10px; color-scheme: dark; }
+#hologram .auto-field textarea { min-height: 92px; resize: vertical; }
+.auto-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 8px; }
+#hologram .auto-row button { width: auto; flex: 1 1 90px; margin: 0; text-align: center; }

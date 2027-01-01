@@ -105,11 +105,17 @@ If Robin restarts in the middle of a request, it picks the request up again by i
 
 ![Memory and skills](docs/screens/memory.jpg)
 
+**Automatic tasks** (Menu) shows all that Robin does by itself: repeating messages, repeating tasks and his own regular work. Change the time, pause one until a day, run it now, delete it or add another; it happens at once, with no model in between.
+
+**Robin learns how you work.** After the third time for the same kind of request he asks, one question at a time, how you want it, and writes it down as a skill. When you correct him he repairs the work first and then keeps the lesson. Memory shows every learned skill, and *Forget* takes it back. A skill is never a permission.
+
+**Your phone.** With [KDE Connect](https://kdeconnect.kde.org) Robin leaves a note on your phone when long work ends, and rings it when you say "call me when you finish". It is free and stays on your own network.
+
 ## Models and limits
 
 ![Model choice](docs/screens/models.jpg)
 
-Robin works through the command-line tools you already use — **Codex**, **OpenCode** (including free models) and **Claude Code** — signed in with your own accounts. The top bar shows what is left of each plan. It can also use **NVIDIA NIM** with a free API key (Nemotron 3.5 Lightning or Nemotron 3.5 Super VL; Nemotron 3 Ultra began answering every request with HTTP 400 `DEGRADED function cannot be invoked` on 2026-12-21, so Robin moved to the healthy models and detects that refusal). When one plan's limit is reached, Robin moves to the next on its own (Codex → NVIDIA Nemotron 3.5 Lightning → NVIDIA Nemotron 3.5 Super VL → OpenCode), keeps the conversation, and comes back when the limit resets.
+Robin works through the command-line tools you already use — **Codex**, **OpenCode** (including free models) and **Claude Code** — signed in with your own accounts. The top bar shows what is left of each plan. It can also use **NVIDIA NIM** with a free API key (Nemotron 3.5 Lightning or Nemotron 3.5 Super VL; Nemotron 3 Ultra began answering every request with HTTP 400 `DEGRADED function cannot be invoked` on 2026-12-21, so Robin moved to the healthy models and detects that refusal). When one plan's limit is reached, Robin moves to the next on its own (Codex → NVIDIA Nemotron 3.5 Lightning → NVIDIA Nemotron 3.5 Super VL → OpenCode), keeps the conversation, and comes back when the limit resets. Writing and repairing programs goes to Codex while its plan has room (`lib/router.mjs`); a model you choose by hand always does the work itself.
 
 ## The iPhone app
 
@@ -168,6 +174,20 @@ codex login           # sign in to ChatGPT from the terminal instead
 `robin` is a short name for `robin-agent`; the installer leaves it alone when another program already owns it.
 
 The server listens on `127.0.0.1:17170` only. The app also runs as the user service `app-robin@autostart.service`, which restarts it after a crash; after a restart Robin starts hidden, waiting for "Hey Robin".
+
+### On a home server or VPS
+
+Robin can work day and night on another computer, without a screen; the laptop and the phone only look in.
+
+```bash
+# on the server, after ./install.sh
+robin-agent server install     # runs as a service, 3% of one core while it waits
+robin-agent pair               # the link for the laptop, and the code for the iPhone app
+# on the laptop
+robin-agent watch 'robin://pair?…'
+```
+
+Only your own network and [Tailscale](https://tailscale.com) can reach it, over an encrypted connection with its own certificate; anybody else is cut off. What belongs to the laptop itself (its screen, its microphone, its apps) stays on the laptop. Do not run two Robins with the same accounts at once: both would send the same messages.
 
 ### One brain for all your programs
 

@@ -28,6 +28,7 @@ background=()
 case "${1:-open}" in
   --background) background=(--robin-background) ;;
   --version) echo 'Robin Agent 1.0.0'; exit 0 ;;
+  server|pair|watch) exec "$APP_DIR/tools/server.sh" "$@" ;;
   serve) cd "$APP_DIR"; exec "$ROBIN_NODE" server.mjs ;;
   login)
     provider="${2:-openai-codex}"
@@ -44,7 +45,7 @@ case "${1:-open}" in
     exit
     ;;
   --help|-h)
-    printf '%s\n' 'Robin Agent' '  robin           Open the desktop app' '  robin serve     Run the local server and gateway' '  robin status    Show gateway connection status' '  robin login     Sign in with a ChatGPT account' '  robin login PROVIDER  Sign in with another supported OAuth provider'
+    printf '%s\n' 'Robin Agent' '  robin           Open the desktop app' '  robin serve     Run the local server and gateway' '  robin status    Show gateway connection status' '  robin login     Sign in with a ChatGPT account' '  robin login PROVIDER  Sign in with another supported OAuth provider' '  robin-agent server    Run without a screen, on a home server or VPS' '  robin-agent pair      The link for a laptop or phone that looks in' '  robin-agent watch LINK  The window to a Robin that runs elsewhere'
     exit
     ;;
   open) ;;

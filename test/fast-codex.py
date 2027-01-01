@@ -34,6 +34,9 @@ with tempfile.TemporaryDirectory() as folder:
     client = module.CodexCLIClient(command=str(fake))
     tools = [{'type': 'function', 'function': {'name': 'clock', 'description': 'time', 'parameters': {'type': 'object', 'properties': {}}}}]
     history = [{'role': 'system', 'content': 'You are Robin.'}]
+    started = []
+    call_codex = module._Server.call
+    module._Server.call = lambda self, method, params, timeout=20: (started.append(params) if method == 'thread/start' else None, call_codex(self, method, params, timeout))[1]
     def ask(text=None):
         if text: history.append({'role': 'user', 'content': text})
         reply = client.chat.completions.create(messages=history, tools=tools).choices[0].message
@@ -42,6 +45,8 @@ with tempfile.TemporaryDirectory() as folder:
         history.append(record)
         return reply
     assert ask('hello').content == 't1 got 1 hello'
+    # Locked, but the model is not told that Robin's tools are.
+    assert started[0]['sandbox'] == 'read-only' and started[0]['config']['include_permissions_instructions'] is False
     client.close()  # the engine closes its client between turns; the conversation stays open
     assert ask('again').content == 't1 got 1 again'
     call = ask('time').tool_calls[0]

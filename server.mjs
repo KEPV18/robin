@@ -14,7 +14,8 @@ import { fileURLToPath } from 'node:url';
 
 import { transcribe, ensureVoice } from './lib/voice.mjs';
 import { DATA_DIR, recall, recentJobs, recordJob, formatFacts, formatJobs, memorySnapshot } from './lib/memory.mjs';
-import { learn, habits, relevantHabits, formatHabits, forget } from './lib/habits.mjs';
+import { learn, habits, relevantHabits, formatHabits, forget, untaught, taught } from './lib/habits.mjs';
+import { corrects, worthTeaching, teachNote, answerNote, correctionNote, bigNote, withLesson, learned, unlearn } from './lib/learning.mjs';
 import { skillsIndex } from './lib/skills.mjs';
 import { brain, search as searchBrain, formatBrain } from './lib/brain.mjs';
 import { loadSettings, saveSettings } from './lib/settings.mjs';
@@ -26,8 +27,10 @@ import {
   onEngineLine,
 } from './lib/agent-runtime.mjs';
 import { limitsReader, nvidiaWatch, nvidiaRefusal } from './lib/limits.mjs';
+import { route as routeModel } from './lib/router.mjs';
 import { loadJobs, saveJobs } from './lib/job-store.mjs';
 import { streamPilot } from './lib/pilot-model.mjs';
+import { afterJob, tell as tellPhone } from './lib/phone.mjs';
 import { topics, route, started as topicStarted, ended as topicEnded, forgotten as topicForgotten } from './lib/topics.mjs';
 
 
@@ -203,6 +206,34 @@ async function buildContext(prompt, conversationId) {
   };
 }
 
+// What this request can teach Robin. Conversations in which he asked how something is done, and about what.
+const asking = new Map();
+async function lessonFor(job) {
+  const text = ownWords(job.prompt), before = [...jobs.values()].some((j) => j !== job && j.ended && j.conversationId && j.conversationId === job.conversationId);
+  // A helper has nobody in front of it to ask.
+  if (job.worker) return '';
+  if (before && corrects(text)) { job.lesson = { kind: 'correction' }; return correctionNote(); }
+  // The checks and tests of Robin are no wish of the owner.
+  if (job.check) return '';
+  const open = asking.get(job.conversationId);
+  if (open && open.turns-- > 0) { job.lesson = { kind: 'answer', id: open.habit.id }; return answerNote(open.habit); }
+  asking.delete(job.conversationId);
+  const habit = await untaught(text);
+  if (!habit || !worthTeaching(habit)) return '';
+  job.lesson = { kind: 'habit', id: habit.id };
+  if (job.conversationId) asking.set(job.conversationId, { habit, turns: 3 });
+  await taught(habit.id);
+  return teachNote(habit);
+}
+
+// Programs go to the model that writes them best, while its plan has room. What is left is known already or is not waited for long.
+async function codingModel(text, selected) {
+  const [usual] = fallbackChain('claude-cli');
+  if (!routeModel(text, { selected, usual })) return null;
+  const line = await Promise.race([readLimits().then((l) => l.models.find((m) => m.id === 'codex-cli')).catch(() => null), new Promise((r) => setTimeout(r, 1500, null))]);
+  return routeModel(text, { selected, usual, left: line?.left ?? null, blocked: !line || line.state === 'finished' || line.state === 'unknown' });
+}
+
 async function runRobinJob(job) {
   const signal = job.session.controller.signal;
   if (job.worker === 'instinct') {
@@ -214,7 +245,8 @@ async function runRobinJob(job) {
   }
   const selected = await providerSettings();
   // The helpers work on the owner's choice unless team.mjs names another model for them.
-  const worker = job.worker === 'helper' && WORKER ? WORKER : null;
+  const worker = job.worker === 'helper' && WORKER ? WORKER : await codingModel(ownWords(job.prompt), selected);
+  if (worker && worker !== WORKER) job.model = worker.model;
   const instructions = (await fsp.readFile(path.join(AGENT_HOME, 'SOUL.md'), 'utf8').catch(() => '')).trim()
     || await loadPersona();
   const deadline = Date.now() + 20000;
@@ -230,7 +262,8 @@ async function runRobinJob(job) {
 
   // Carry local memory and verified tool proof from earlier turns into this request.
   const [ctx, steps] = await Promise.all([buildContext(job.prompt, job.conversationId),
-    worker && needsPlan(ownWords(job.prompt)) ? plan(ownWords(job.prompt), { home: AGENT_HOME, signal }).catch(() => '') : '']);
+    worker && worker === WORKER && needsPlan(ownWords(job.prompt)) ? plan(ownWords(job.prompt), { home: AGENT_HOME, signal }).catch(() => '') : '']);
+  const words = ownWords(job.prompt), notes = [await lessonFor(job).catch(() => ''), needsPlan(words) && words.split(/\s+/).length >= 25 ? bigNote() : ''].filter(Boolean);
   if (signal.aborted) return;
   job.context = ctx.meta;
   emitTo(job, 'context', ctx.meta);
@@ -238,7 +271,7 @@ async function runRobinJob(job) {
     ? `${instructions}\n\n--- what you already know (local memory) ---\n${ctx.text}`
     : instructions;
   // Keep the admission request alive during cancellation so we can stop any run it created.
-  const id = await startRun(withPlan(job.input || job.prompt, steps), {
+  const id = await startRun(withLesson(withPlan(job.input || job.prompt, steps), notes), {
     worker,
     sessionId: job.conversationId, instructions: scopedInstructions, signal: AbortSignal.timeout(10000),
   });
@@ -366,11 +399,17 @@ async function finishJob(job) {
     if (!job.check) await recordJob({ title: job.title, status: job.status, steps: job.steps, answer: job.answer });
     if (job.worker === 'helper' && job.conversationId) await topicEnded(job.conversationId.slice(6), { status: job.status, answer: agentText(job.answer) }).catch(() => {});
     if (job.worker !== 'instinct' && !job.check) {
+      if (job.lesson?.id && job.steps.some((s) => s.name === 'skill_manage' && s.status === 'done')) {
+        asking.delete(job.conversationId);
+        await taught(job.lesson.id, { done: true }).catch(() => {});
+      }
       await learn({ prompt: ownWords(job.prompt), status: job.status,
         tools: job.steps.filter((s) => s.status === 'done').map((s) => s.name) }).catch(() => {});
     }
   }
   finally {
+    if (!job.check) void afterJob({ status: job.status, title: job.title, createdAt: job.createdAt, words: ownWords(job.prompt) }, { data: DATA_DIR })
+      .then((r) => { if (r?.error) console.error('[Robin] phone: ' + r.error); }).catch(() => {});
     try { await persistJobs(job); }
     finally { emitTo(job, 'job_end', { status: job.status }); }
   }
@@ -610,11 +649,21 @@ export async function handleRequest(req, res) {
       return json(res, 200, { ok: true, name: slug });
     }
 
+    if (url.pathname === '/api/skills/learned') {
+      if (req.method === 'DELETE') return await unlearn(AGENT_HOME, url.searchParams.get('name')) ? json(res, 200, { ok: true }) : json(res, 400, { error: 'No such skill.' });
+      return json(res, 200, { skills: await learned(AGENT_HOME) });
+    }
+
     if (url.pathname === '/api/skills') {
       const dirs = await fsp.readdir(path.join(AGENT_HOME, 'skills'), { recursive: true }).catch(() => []);
       const skills = dirs.filter((file) => path.basename(file) === 'SKILL.md')
         .map((file) => ({ name: path.dirname(file) })).slice(0, 60);
       return json(res, 200, { source: 'robin', skills });
+    }
+
+    // The owner's own click in the panel tries it out.
+    if (url.pathname === '/api/phone' && req.method === 'POST') {
+      return json(res, 200, await tellPhone('Robin: this is how I call you when work is finished.', { ring: true }));
     }
 
     if (url.pathname === '/api/metrics') {
